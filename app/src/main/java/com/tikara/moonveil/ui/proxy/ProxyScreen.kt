@@ -13,6 +13,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,10 +23,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.clash.MihomoRuntimeFactory
 import com.tikara.moonveil.core.clash.MihomoRuntimeViewModel
+import com.tikara.moonveil.core.model.ProxyGroup
 
 private enum class ProxyMode {
     Rule,
@@ -37,6 +40,7 @@ private enum class ProxyMode {
 fun ProxyScreen(innerPadding: PaddingValues) {
     var mode by rememberSaveable { mutableStateOf(ProxyMode.Rule) }
     val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory())
+    val runtimeState by viewModel.state.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -101,10 +105,48 @@ fun ProxyScreen(innerPadding: PaddingValues) {
             text = stringResource(R.string.proxy_groups_title),
             style = MaterialTheme.typography.titleMedium,
         )
-        Card(modifier = Modifier.fillMaxWidth()) {
-            ListItem(
-            ) {
-                Text(stringResource(R.string.proxy_groups_empty))
+        if (runtimeState.groups.isEmpty()) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                ListItem {
+                    Text(stringResource(R.string.proxy_groups_empty))
+                }
+            }
+        } else {
+            runtimeState.groups.forEach { group ->
+                ProxyGroupCard(group = group, onSelect = viewModel::selectProxy)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProxyGroupCard(
+    group: ProxyGroup,
+    onSelect: (String, String) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(group.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = stringResource(
+                    R.string.proxy_group_current,
+                    group.now ?: stringResource(R.string.proxy_groups_empty),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.proxy_group_nodes),
+                modifier = Modifier.padding(top = 12.dp),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            group.proxies.forEach { proxy ->
+                TextButton(
+                    onClick = { onSelect(group.name, proxy) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(proxy)
+                }
             }
         }
     }

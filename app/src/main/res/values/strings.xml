@@ -55,6 +55,8 @@
     <string name="proxy_core_description">启动 Mihomo 核心后，代理组、节点和规则会显示在这里。</string>
     <string name="proxy_groups_title">代理组</string>
     <string name="proxy_groups_empty">当前配置没有可显示的代理组。</string>
+    <string name="proxy_group_current">当前节点：%s</string>
+    <string name="proxy_group_nodes">节点</string>
     <string name="settings_title">设置</string>
     <string name="settings_runtime_title">运行设置</string>
     <string name="settings_tun_title">TUN 模式</string>
