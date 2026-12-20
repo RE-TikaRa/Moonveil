@@ -8,8 +8,15 @@ import android.content.Intent
 import android.net.VpnService
 import androidx.core.app.NotificationCompat
 import com.tikara.moonveil.R
+import java.io.File
+
+private const val CONFIG_PATH_EXTRA = "config_path"
+private const val CORE_DIR = "mihomo"
+private const val CORE_LIBRARY = "libmihomo.so"
 
 class MoonveilVpnService : VpnService() {
+    private var coreProcess: Process? = null
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopSelf()
@@ -18,12 +25,47 @@ class MoonveilVpnService : VpnService() {
 
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, createNotification())
+        intent?.getStringExtra(CONFIG_PATH_EXTRA)?.let(::startCore)
         return START_STICKY
     }
 
     override fun onDestroy() {
+        coreProcess?.destroy()
+        coreProcess = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
+    }
+
+    private fun startCore(configuration: String) {
+        if (coreProcess?.isAlive == true) return
+
+        val executable = File(filesDir, "$CORE_DIR/$CORE_LIBRARY")
+        executable.parentFile?.mkdirs()
+        if (!executable.exists()) {
+            File(applicationInfo.nativeLibraryDir, CORE_LIBRARY).inputStream().use { input ->
+                executable.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+        }
+        executable.setExecutable(true, false)
+
+        val home = File(filesDir, CORE_DIR).apply { mkdirs() }
+        coreProcess = ProcessBuilder(
+            executable.absolutePath,
+            "-d", home.absolutePath,
+            "-f", configuration,
+            "-ext-ctl", "127.0.0.1:9090",
+        )
+            .directory(home)
+            .redirectErrorStream(true)
+            .start()
+        Thread {
+            coreProcess?.inputStream?.bufferedReader()?.use { reader ->
+                while (reader.readLine() != null) {
+                }
+            }
+        }.start()
     }
 
     private fun createNotificationChannel() {
@@ -53,6 +95,9 @@ class MoonveilVpnService : VpnService() {
 
         fun startIntent(context: Context): Intent =
             Intent(context, MoonveilVpnService::class.java).setAction(ACTION_START)
+
+        fun startProxyIntent(context: Context, configuration: String): Intent =
+            startIntent(context).putExtra(CONFIG_PATH_EXTRA, configuration)
 
         fun stopIntent(context: Context): Intent =
             Intent(context, MoonveilVpnService::class.java).setAction(ACTION_STOP)
