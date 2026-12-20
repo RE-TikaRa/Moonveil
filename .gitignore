@@ -1,0 +1,16 @@
+.gradle/
+.idea/
+*.iml
+local.properties
+
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+*.apk
+*.aab
+*.hprof
+
+.DS_Store
+Thumbs.db
