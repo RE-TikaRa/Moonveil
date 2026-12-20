@@ -1,0 +1,117 @@
+package com.tikara.moonveil.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.tikara.moonveil.R
+import com.tikara.moonveil.core.settings.AppSettingsFactory
+import com.tikara.moonveil.core.settings.AppSettingsViewModel
+
+@Composable
+fun SettingsScreen(innerPadding: PaddingValues) {
+    val context = LocalContext.current
+    val viewModel: AppSettingsViewModel = viewModel(factory = AppSettingsFactory(context))
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Text(
+                text = stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        }
+        item {
+            Text(
+                text = stringResource(R.string.settings_runtime_title),
+                modifier = Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        item {
+            ListItem(
+                supportingContent = { Text(stringResource(R.string.settings_tun_description)) },
+                trailingContent = {
+                    Switch(
+                        checked = settings.tunEnabled,
+                        onCheckedChange = viewModel::setTunEnabled,
+                    )
+                },
+            ) { Text(stringResource(R.string.settings_tun_title)) }
+        }
+        item {
+            ListItem(
+                supportingContent = {
+                    Text(stringResource(R.string.settings_notifications_description))
+                },
+                trailingContent = {
+                    Switch(
+                        checked = settings.notificationsEnabled,
+                        onCheckedChange = viewModel::setNotificationsEnabled,
+                    )
+                },
+            ) { Text(stringResource(R.string.settings_notifications_title)) }
+        }
+        item {
+            ListItem(
+                supportingContent = {
+                    Text(stringResource(R.string.settings_auto_start_description))
+                },
+                trailingContent = {
+                    Switch(
+                        checked = settings.autoStartEnabled,
+                        onCheckedChange = viewModel::setAutoStartEnabled,
+                    )
+                },
+            ) { Text(stringResource(R.string.settings_auto_start_title)) }
+        }
+        item { HorizontalDivider() }
+        item {
+            Text(
+                text = stringResource(R.string.settings_network_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        item {
+            ListItem(
+                supportingContent = { Text(stringResource(R.string.settings_dns_description)) },
+            ) { Text(stringResource(R.string.settings_dns_title)) }
+        }
+        item {
+            ListItem(
+                supportingContent = { Text(stringResource(R.string.settings_access_description)) },
+            ) { Text(stringResource(R.string.settings_access_title)) }
+        }
+        item {
+            ListItem(
+                supportingContent = { Text(stringResource(R.string.settings_backup_description)) },
+            ) { Text(stringResource(R.string.settings_backup_title)) }
+        }
+        item {
+            ListItem(
+                supportingContent = { Text(stringResource(R.string.settings_about_description)) },
+            ) { Text(stringResource(R.string.settings_about_title)) }
+        }
+    }
+}

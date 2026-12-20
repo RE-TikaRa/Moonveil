@@ -1,0 +1,98 @@
+package com.tikara.moonveil.ui.proxy
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.tikara.moonveil.R
+
+private enum class ProxyMode {
+    Rule,
+    Global,
+    Direct,
+}
+
+@Composable
+fun ProxyScreen(innerPadding: PaddingValues) {
+    var mode by rememberSaveable { mutableStateOf(ProxyMode.Rule) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.proxy_title),
+            modifier = Modifier.padding(top = 16.dp),
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        Text(
+            text = stringResource(R.string.proxy_mode_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ProxyMode.entries.forEach { item ->
+                FilterChip(
+                    selected = mode == item,
+                    onClick = { mode = item },
+                    label = {
+                        Text(
+                            stringResource(
+                                when (item) {
+                                    ProxyMode.Rule -> R.string.proxy_mode_rule
+                                    ProxyMode.Global -> R.string.proxy_mode_global
+                                    ProxyMode.Direct -> R.string.proxy_mode_direct
+                                },
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            ListItem(
+                supportingContent = {
+                    Text(stringResource(R.string.proxy_core_description))
+                },
+                overlineContent = {
+                    Text(stringResource(R.string.proxy_core_unavailable))
+                },
+            ) {
+                Text(stringResource(R.string.proxy_core_title))
+            }
+        }
+        Text(
+            text = stringResource(R.string.proxy_groups_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Card(modifier = Modifier.fillMaxWidth()) {
+            ListItem(
+            ) {
+                Text(stringResource(R.string.proxy_groups_empty))
+            }
+        }
+    }
+}

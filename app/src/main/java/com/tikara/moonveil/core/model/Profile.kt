@@ -7,6 +7,7 @@ data class Profile(
     val name: String,
     val source: Source,
     val updateIntervalMinutes: Long = 0,
+    val contentFile: String? = null,
 ) {
     sealed interface Source {
         data class File(val path: String) : Source

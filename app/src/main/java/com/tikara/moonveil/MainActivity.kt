@@ -30,9 +30,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,7 +44,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import com.tikara.moonveil.ui.theme.MoonveilTheme
+import com.tikara.moonveil.ui.profile.ProfilesScreen
+import com.tikara.moonveil.ui.proxy.ProxyScreen
+import com.tikara.moonveil.ui.settings.SettingsScreen
+import com.tikara.moonveil.ui.runtime.ConnectionsScreen
+import com.tikara.moonveil.ui.runtime.LogsScreen
+import com.tikara.moonveil.ui.runtime.RulesScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,6 +73,9 @@ private enum class MoonveilDestination(
     Proxy(R.string.nav_proxy, Icons.AutoMirrored.Filled.List),
     Profiles(R.string.nav_profiles, Icons.AutoMirrored.Filled.List),
     Settings(R.string.nav_settings, Icons.Filled.Settings),
+    Rules(R.string.nav_rules, Icons.AutoMirrored.Filled.List),
+    Connections(R.string.nav_connections, Icons.AutoMirrored.Filled.List),
+    Logs(R.string.nav_logs, Icons.AutoMirrored.Filled.List),
 }
 
 @Composable
@@ -95,36 +102,36 @@ private fun MoonveilApp() {
         vpnPermissionLauncher.launch(intent)
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                MoonveilDestination.entries.forEach { destination ->
-                    NavigationBarItem(
-                        selected = selectedDestination == destination,
-                        onClick = { selectedDestinationName = destination.name },
-                        icon = {
-                            Icon(
-                                imageVector = destination.icon,
-                                contentDescription = stringResource(destination.labelRes),
-                            )
-                        },
-                        label = { Text(stringResource(destination.labelRes)) },
-                    )
-                }
+    NavigationSuiteScaffold(
+        navigationSuiteItems = {
+            MoonveilDestination.entries.forEach { destination ->
+                item(
+                    selected = selectedDestination == destination,
+                    onClick = { selectedDestinationName = destination.name },
+                    icon = {
+                        Icon(
+                            imageVector = destination.icon,
+                            contentDescription = stringResource(destination.labelRes),
+                        )
+                    },
+                    label = { Text(stringResource(destination.labelRes)) },
+                )
             }
         },
-    ) { innerPadding ->
-        if (selectedDestination == MoonveilDestination.Home) {
-            HomeScreen(
+    ) {
+        val innerPadding = PaddingValues(0.dp)
+        when (selectedDestination) {
+            MoonveilDestination.Home -> HomeScreen(
                 innerPadding = innerPadding,
                 vpnPrepared = vpnPrepared,
                 onRequestVpnPermission = ::requestVpnPermission,
             )
-        } else {
-            SectionScreen(
-                label = stringResource(selectedDestination.labelRes),
-                innerPadding = innerPadding,
-            )
+            MoonveilDestination.Profiles -> ProfilesScreen(innerPadding)
+            MoonveilDestination.Proxy -> ProxyScreen(innerPadding)
+            MoonveilDestination.Settings -> SettingsScreen(innerPadding)
+            MoonveilDestination.Rules -> RulesScreen(innerPadding)
+            MoonveilDestination.Connections -> ConnectionsScreen(innerPadding)
+            MoonveilDestination.Logs -> LogsScreen(innerPadding)
         }
     }
 }
