@@ -2,6 +2,8 @@
 
 Moonveil 当前内置一个由 Mihomo Alpha 源码构建的 arm64 Android 核心，文件位于 `app/src/main/jniLibs/arm64-v8a/libmihomo.so`。
 
+当前 APK 只面向 `arm64-v8a` 设备。其他 ABI 需要单独构建对应核心并加入相应的 `jniLibs` 目录。
+
 核心以代理仅核心模式启动，运行目录位于应用私有目录。启动参数会指定：
 
 - Mihomo home directory
