@@ -61,6 +61,18 @@ class MihomoRuntimeViewModel(
         }
     }
 
+    fun setMode(mode: String) {
+        viewModelScope.launch {
+            runCatching { controller.setMode(mode) }
+                .onSuccess { refresh() }
+                .onFailure { error ->
+                    _state.value = _state.value.copy(
+                        error = error.message ?: "Unable to change proxy mode",
+                    )
+                }
+        }
+    }
+
     fun closeConnection(id: String) {
         viewModelScope.launch {
             runCatching { controller.closeConnection(id) }

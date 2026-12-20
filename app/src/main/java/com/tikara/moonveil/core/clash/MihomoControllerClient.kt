@@ -21,6 +21,14 @@ class MihomoControllerClient(
     override suspend fun currentConfiguration(): String =
         request(method = "GET", path = "/configs")
 
+    override suspend fun setMode(mode: String) {
+        request(
+            method = "PATCH",
+            path = "/configs",
+            body = JSONObject().put("mode", mode).toString(),
+        )
+    }
+
     override suspend fun proxyGroups(): List<ProxyGroup> =
         parseObjectList(request(method = "GET", path = "/proxies")) { item ->
             val proxies = item.optJSONArray("all")?.toStringList().orEmpty()

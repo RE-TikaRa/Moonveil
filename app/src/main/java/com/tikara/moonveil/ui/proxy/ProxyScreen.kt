@@ -22,7 +22,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
+import com.tikara.moonveil.core.clash.MihomoRuntimeFactory
+import com.tikara.moonveil.core.clash.MihomoRuntimeViewModel
 
 private enum class ProxyMode {
     Rule,
@@ -33,6 +36,7 @@ private enum class ProxyMode {
 @Composable
 fun ProxyScreen(innerPadding: PaddingValues) {
     var mode by rememberSaveable { mutableStateOf(ProxyMode.Rule) }
+    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory())
 
     Column(
         modifier = Modifier
@@ -57,7 +61,16 @@ fun ProxyScreen(innerPadding: PaddingValues) {
             ProxyMode.entries.forEach { item ->
                 FilterChip(
                     selected = mode == item,
-                    onClick = { mode = item },
+                    onClick = {
+                        mode = item
+                        viewModel.setMode(
+                            when (item) {
+                                ProxyMode.Rule -> "rule"
+                                ProxyMode.Global -> "global"
+                                ProxyMode.Direct -> "direct"
+                            },
+                        )
+                    },
                     label = {
                         Text(
                             stringResource(
