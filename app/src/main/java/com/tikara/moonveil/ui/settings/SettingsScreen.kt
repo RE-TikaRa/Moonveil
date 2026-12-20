@@ -4,15 +4,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Button
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +35,12 @@ fun SettingsScreen(innerPadding: PaddingValues) {
     val context = LocalContext.current
     val viewModel: AppSettingsViewModel = viewModel(factory = AppSettingsFactory(context))
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    var controllerAddress by remember { mutableStateOf(settings.controllerAddress) }
+    var controllerSecret by remember { mutableStateOf(settings.controllerSecret) }
+    LaunchedEffect(settings.controllerAddress, settings.controllerSecret) {
+        controllerAddress = settings.controllerAddress
+        controllerSecret = settings.controllerSecret
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -112,6 +125,46 @@ fun SettingsScreen(innerPadding: PaddingValues) {
             ListItem(
                 supportingContent = { Text(stringResource(R.string.settings_about_description)) },
             ) { Text(stringResource(R.string.settings_about_title)) }
+        }
+        item { HorizontalDivider() }
+        item {
+            Text(
+                text = stringResource(R.string.settings_controller_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        item {
+            Text(
+                text = stringResource(R.string.settings_controller_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = controllerAddress,
+                onValueChange = { controllerAddress = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.settings_controller_address)) },
+                singleLine = true,
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = controllerSecret,
+                onValueChange = { controllerSecret = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.settings_controller_secret)) },
+                singleLine = true,
+            )
+        }
+        item {
+            Button(
+                onClick = { viewModel.setController(controllerAddress.trim(), controllerSecret) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.settings_controller_save))
+            }
         }
     }
 }

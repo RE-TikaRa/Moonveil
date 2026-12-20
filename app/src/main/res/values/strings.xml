@@ -74,6 +74,11 @@
     <string name="settings_backup_description">管理本地备份和 WebDAV 设置。</string>
     <string name="settings_about_title">关于 Moonveil</string>
     <string name="settings_about_description">版本、许可证和第三方组件。</string>
+    <string name="settings_controller_title">Mihomo Controller</string>
+    <string name="settings_controller_description">配置本地 External Controller 地址和访问密钥。</string>
+    <string name="settings_controller_address">Controller 地址</string>
+    <string name="settings_controller_secret">访问密钥</string>
+    <string name="settings_controller_save">保存 Controller 设置</string>
     <string name="nav_rules">规则</string>
     <string name="nav_connections">连接</string>
     <string name="nav_logs">日志</string>

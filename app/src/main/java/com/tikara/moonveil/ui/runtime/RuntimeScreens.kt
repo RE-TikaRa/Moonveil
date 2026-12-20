@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -35,7 +36,7 @@ import com.tikara.moonveil.core.model.RuleInfo
 
 @Composable
 fun RulesScreen(innerPadding: PaddingValues) {
-    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory())
+    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(LocalContext.current))
     val state by viewModel.state.collectAsStateWithLifecycle()
     val emptyText = stringResource(R.string.rules_empty)
     RuntimeHeader(
@@ -55,7 +56,7 @@ fun RulesScreen(innerPadding: PaddingValues) {
 
 @Composable
 fun ConnectionsScreen(innerPadding: PaddingValues) {
-    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory())
+    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(LocalContext.current))
     val state by viewModel.state.collectAsStateWithLifecycle()
     val emptyText = stringResource(R.string.connections_empty)
     RuntimeHeader(
@@ -77,7 +78,7 @@ fun ConnectionsScreen(innerPadding: PaddingValues) {
 
 @Composable
 fun LogsScreen(innerPadding: PaddingValues) {
-    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory())
+    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(LocalContext.current))
     val state by viewModel.state.collectAsStateWithLifecycle()
     val emptyText = stringResource(R.string.logs_empty)
     RuntimeHeader(

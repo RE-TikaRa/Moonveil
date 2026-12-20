@@ -12,6 +12,8 @@ data class AppSettings(
     val tunEnabled: Boolean = false,
     val notificationsEnabled: Boolean = true,
     val autoStartEnabled: Boolean = false,
+    val controllerAddress: String = "http://127.0.0.1:9090",
+    val controllerSecret: String = "",
 )
 
 class AppSettingsStore(
@@ -20,12 +22,16 @@ class AppSettingsStore(
     private val tunKey = booleanPreferencesKey("settings_tun_enabled")
     private val notificationsKey = booleanPreferencesKey("settings_notifications_enabled")
     private val autoStartKey = booleanPreferencesKey("settings_auto_start_enabled")
+    private val controllerAddressKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_controller_address")
+    private val controllerSecretKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_controller_secret")
 
     val settings: Flow<AppSettings> = dataStore.data.map { preferences ->
         AppSettings(
             tunEnabled = preferences[tunKey] ?: false,
             notificationsEnabled = preferences[notificationsKey] ?: true,
             autoStartEnabled = preferences[autoStartKey] ?: false,
+            controllerAddress = preferences[controllerAddressKey] ?: "http://127.0.0.1:9090",
+            controllerSecret = preferences[controllerSecretKey] ?: "",
         )
     }
 
@@ -39,5 +45,12 @@ class AppSettingsStore(
 
     suspend fun setAutoStartEnabled(enabled: Boolean) {
         dataStore.edit { it[autoStartKey] = enabled }
+    }
+
+    suspend fun setController(address: String, secret: String) {
+        dataStore.edit {
+            it[controllerAddressKey] = address
+            it[controllerSecretKey] = secret
+        }
     }
 }

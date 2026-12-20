@@ -27,4 +27,8 @@ class AppSettingsViewModel(
     fun setAutoStartEnabled(enabled: Boolean) {
         viewModelScope.launch { store.setAutoStartEnabled(enabled) }
     }
+
+    fun setController(address: String, secret: String) {
+        viewModelScope.launch { store.setController(address, secret) }
+    }
 }
