@@ -8,6 +8,10 @@
 
 `MihomoController` 描述 External Controller 的运行时 API。代理组、规则、连接、日志、DNS、Provider 和流量数据都从这里进入应用状态。
 
+`MihomoControllerClient` 通过本地 HTTP Controller 访问 Mihomo，统一处理 Bearer 密钥、超时、JSON 请求和 HTTP 错误。页面不创建 `HttpURLConnection`，也不拼接 Controller URL。
+
+Mihomo 核心运行方式和当前 Android 接入边界见 [docs/MIHOMO_CORE.md](MIHOMO_CORE.md)。
+
 ## 配置处理
 
 原始配置文件始终保留。运行配置由配置处理器按以下顺序生成：
@@ -37,5 +41,9 @@
 
 - `core/model` 保存跨页面共享的数据模型
 - `core/clash` 保存 Mihomo 核心和控制器抽象
+- `core/profile` 保存 Profile 持久化、订阅元数据和页面状态
 - `core/vpn` 保存 Android VPN 服务边界
-- 后续功能按领域放入独立 package，页面只依赖领域接口
+- Profile 使用 Preferences DataStore 持久化，页面通过 ViewModel 读取 StateFlow
+- 功能按领域放入独立 package，页面只依赖领域接口
+
+界面实现遵循 [docs/UI_GUIDELINES.md](UI_GUIDELINES.md)，基础组件、图标、Token、自适应布局和动效均来自 Google Material 3、Material 3 Expressive 或 AndroidX 官方组件。
