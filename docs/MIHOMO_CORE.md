@@ -33,4 +33,6 @@ Mihomo 代码使用 GPL-3.0。发行包和源码发布内容需要附带上游�
 
 ## 当前边界
 
-当前核心进程接入代理仅核心模式。Android `VpnService` 的 TUN 文件描述符还需要官方 Android bridge 接入，不能把当前进程模式视为完整 TUN 实现。
+当前核心进程支持代理仅核心模式，Go bridge 已提供 `moonveilStartTun` 接口接收 Android `VpnService` 文件描述符。`MoonveilVpnService` 仍需要在获得 VPN 授权后创建 TUN、设置地址和路由，并调用该接口完成完整流量接管。
+
+仓库包含 `native/bridge` 和 `scripts/build-mihomo-bridge.ps1`，用于构建 Android arm64 的 Go bridge 与 JNI wrapper。构建脚本需要 Mihomo Alpha 源码、Go、Android NDK 和 CMake/Clang 工具链。

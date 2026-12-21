@@ -1,0 +1,125 @@
+package main
+
+/*
+#cgo LDFLAGS: -llog
+#include <stdlib.h>
+*/
+import "C"
+
+import (
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"strings"
+	"sync"
+
+	M "github.com/metacubex/mihomo/constant"
+	LC "github.com/metacubex/mihomo/listener/config"
+	"github.com/metacubex/mihomo/config"
+	"github.com/metacubex/mihomo/hub"
+	"github.com/metacubex/mihomo/hub/executor"
+	"github.com/metacubex/mihomo/listener/sing_tun"
+	"github.com/metacubex/mihomo/tunnel"
+)
+
+var tunLock sync.Mutex
+var tunCloser io.Closer
+
+func cstring(value *C.char) string {
+	if value == nil {
+		return ""
+	}
+	return C.GoString(value)
+}
+
+//export moonveilStart
+func moonveilStart(home, configPath *C.char) C.int {
+	homeDir := cstring(home)
+	path := cstring(configPath)
+	M.SetHomeDir(homeDir)
+	M.SetConfig(path)
+	if err := config.Init(homeDir); err != nil {
+		return 1
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return 2
+	}
+	if err := hub.Parse(content, hub.WithExternalController("127.0.0.1:9090")); err != nil {
+		return 3
+	}
+	return 0
+}
+
+//export moonveilStop
+func moonveilStop() {
+	tunLock.Lock()
+	if tunCloser != nil {
+		_ = tunCloser.Close()
+		tunCloser = nil
+	}
+	tunLock.Unlock()
+	executor.Shutdown()
+}
+
+//export moonveilStartTun
+func moonveilStartTun(fd C.int, stack, gateway, dns *C.char) C.int {
+	tunLock.Lock()
+	defer tunLock.Unlock()
+	if tunCloser != nil {
+		_ = tunCloser.Close()
+		tunCloser = nil
+	}
+
+	tunStack, ok := M.StackTypeMapping[strings.ToLower(cstring(stack))]
+	if !ok {
+		tunStack = M.TunSystem
+	}
+
+	var v4, v6 []netip.Prefix
+	for _, value := range strings.Split(cstring(gateway), ",") {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil {
+			return 4
+		}
+		if prefix.Addr().Is4() {
+			v4 = append(v4, prefix)
+		} else {
+			v6 = append(v6, prefix)
+		}
+	}
+
+	var hijack []string
+	for _, value := range strings.Split(cstring(dns), ",") {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			hijack = append(hijack, net.JoinHostPort(value, "53"))
+		}
+	}
+
+	options := LC.Tun{
+		Enable:              true,
+		Device:              sing_tun.InterfaceName,
+		Stack:               tunStack,
+		DNSHijack:           hijack,
+		AutoRoute:           false,
+		AutoDetectInterface: false,
+		Inet4Address:        v4,
+		Inet6Address:        v6,
+		MTU:                 9000,
+		FileDescriptor:      int(fd),
+	}
+	listener, err := sing_tun.New(options, tunnel.Tunnel)
+	if err != nil {
+		return 5
+	}
+	tunCloser = listener
+	return 0
+}
+
+func main() {}

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.VpnService
 import androidx.core.app.NotificationCompat
 import com.tikara.moonveil.R
+import com.tikara.moonveil.core.clash.NativeCore
 import java.io.File
 
 private const val CONFIG_PATH_EXTRA = "config_path"
@@ -16,6 +17,7 @@ private const val CORE_LIBRARY = "libmihomo.so"
 
 class MoonveilVpnService : VpnService() {
     private var coreProcess: Process? = null
+    private var nativeCoreStarted = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -32,12 +34,25 @@ class MoonveilVpnService : VpnService() {
     override fun onDestroy() {
         coreProcess?.destroy()
         coreProcess = null
+        if (nativeCoreStarted) {
+            NativeCore.nativeStop()
+            nativeCoreStarted = false
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
 
     private fun startCore(configuration: String) {
-        if (coreProcess?.isAlive == true) return
+        if (coreProcess?.isAlive == true || nativeCoreStarted) return
+
+        val home = File(filesDir, CORE_DIR).apply { mkdirs() }
+        val nativeResult = runCatching {
+            NativeCore.nativeStart(home.absolutePath, configuration)
+        }.getOrDefault(-1)
+        if (nativeResult == 0) {
+            nativeCoreStarted = true
+            return
+        }
 
         val executable = File(filesDir, "$CORE_DIR/$CORE_LIBRARY")
         executable.parentFile?.mkdirs()
@@ -50,7 +65,6 @@ class MoonveilVpnService : VpnService() {
         }
         executable.setExecutable(true, false)
 
-        val home = File(filesDir, CORE_DIR).apply { mkdirs() }
         coreProcess = ProcessBuilder(
             executable.absolutePath,
             "-d", home.absolutePath,
