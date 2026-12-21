@@ -79,6 +79,10 @@
     <string name="settings_controller_address">Controller 地址</string>
     <string name="settings_controller_secret">访问密钥</string>
     <string name="settings_controller_save">保存 Controller 设置</string>
+    <string name="settings_dns_enabled">启用 DNS</string>
+    <string name="settings_dns_mode">增强模式</string>
+    <string name="settings_dns_nameserver">Name Server</string>
+    <string name="settings_dns_save">保存 DNS 设置</string>
     <string name="nav_rules">规则</string>
     <string name="nav_connections">连接</string>
     <string name="nav_logs">日志</string>

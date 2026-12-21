@@ -21,6 +21,10 @@ class MihomoControllerClient(
     override suspend fun currentConfiguration(): String =
         request(method = "GET", path = "/configs")
 
+    override suspend fun patchConfiguration(payload: String) {
+        request(method = "PATCH", path = "/configs", body = payload)
+    }
+
     override suspend fun setMode(mode: String) {
         request(
             method = "PATCH",

@@ -14,6 +14,9 @@ data class AppSettings(
     val autoStartEnabled: Boolean = false,
     val controllerAddress: String = "http://127.0.0.1:9090",
     val controllerSecret: String = "",
+    val dnsEnabled: Boolean = false,
+    val dnsMode: String = "fake-ip",
+    val dnsNameserver: String = "223.5.5.5",
 )
 
 class AppSettingsStore(
@@ -24,6 +27,9 @@ class AppSettingsStore(
     private val autoStartKey = booleanPreferencesKey("settings_auto_start_enabled")
     private val controllerAddressKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_controller_address")
     private val controllerSecretKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_controller_secret")
+    private val dnsEnabledKey = booleanPreferencesKey("settings_dns_enabled")
+    private val dnsModeKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_dns_mode")
+    private val dnsNameserverKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_dns_nameserver")
 
     val settings: Flow<AppSettings> = dataStore.data.map { preferences ->
         AppSettings(
@@ -32,6 +38,9 @@ class AppSettingsStore(
             autoStartEnabled = preferences[autoStartKey] ?: false,
             controllerAddress = preferences[controllerAddressKey] ?: "http://127.0.0.1:9090",
             controllerSecret = preferences[controllerSecretKey] ?: "",
+            dnsEnabled = preferences[dnsEnabledKey] ?: false,
+            dnsMode = preferences[dnsModeKey] ?: "fake-ip",
+            dnsNameserver = preferences[dnsNameserverKey] ?: "223.5.5.5",
         )
     }
 
@@ -51,6 +60,14 @@ class AppSettingsStore(
         dataStore.edit {
             it[controllerAddressKey] = address
             it[controllerSecretKey] = secret
+        }
+    }
+
+    suspend fun setDns(enabled: Boolean, mode: String, nameserver: String) {
+        dataStore.edit {
+            it[dnsEnabledKey] = enabled
+            it[dnsModeKey] = mode
+            it[dnsNameserverKey] = nameserver
         }
     }
 }

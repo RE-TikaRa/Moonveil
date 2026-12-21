@@ -8,6 +8,8 @@ import com.tikara.moonveil.core.model.RuleInfo
 interface MihomoController {
     suspend fun currentConfiguration(): String
 
+    suspend fun patchConfiguration(payload: String)
+
     suspend fun setMode(mode: String)
 
     suspend fun proxyGroups(): List<ProxyGroup>

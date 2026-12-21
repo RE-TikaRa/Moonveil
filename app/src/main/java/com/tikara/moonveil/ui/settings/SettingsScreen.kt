@@ -37,9 +37,15 @@ fun SettingsScreen(innerPadding: PaddingValues) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var controllerAddress by remember { mutableStateOf(settings.controllerAddress) }
     var controllerSecret by remember { mutableStateOf(settings.controllerSecret) }
+    var dnsEnabled by remember { mutableStateOf(settings.dnsEnabled) }
+    var dnsMode by remember { mutableStateOf(settings.dnsMode) }
+    var dnsNameserver by remember { mutableStateOf(settings.dnsNameserver) }
     LaunchedEffect(settings.controllerAddress, settings.controllerSecret) {
         controllerAddress = settings.controllerAddress
         controllerSecret = settings.controllerSecret
+        dnsEnabled = settings.dnsEnabled
+        dnsMode = settings.dnsMode
+        dnsNameserver = settings.dnsNameserver
     }
 
     LazyColumn(
@@ -110,6 +116,43 @@ fun SettingsScreen(innerPadding: PaddingValues) {
             ListItem(
                 supportingContent = { Text(stringResource(R.string.settings_dns_description)) },
             ) { Text(stringResource(R.string.settings_dns_title)) }
+        }
+        item {
+            ListItem(
+                supportingContent = { Text(stringResource(R.string.settings_dns_description)) },
+                trailingContent = {
+                    Switch(
+                        checked = dnsEnabled,
+                        onCheckedChange = { dnsEnabled = it },
+                    )
+                },
+            ) { Text(stringResource(R.string.settings_dns_enabled)) }
+        }
+        item {
+            OutlinedTextField(
+                value = dnsMode,
+                onValueChange = { dnsMode = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.settings_dns_mode)) },
+                singleLine = true,
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = dnsNameserver,
+                onValueChange = { dnsNameserver = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.settings_dns_nameserver)) },
+                singleLine = true,
+            )
+        }
+        item {
+            Button(
+                onClick = { viewModel.setDns(dnsEnabled, dnsMode.trim(), dnsNameserver) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.settings_dns_save))
+            }
         }
         item {
             ListItem(
