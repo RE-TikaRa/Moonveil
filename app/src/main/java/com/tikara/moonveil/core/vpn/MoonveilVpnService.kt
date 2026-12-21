@@ -6,18 +6,21 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.clash.NativeCore
 import java.io.File
 
 private const val CONFIG_PATH_EXTRA = "config_path"
+private const val TUN_ENABLED_EXTRA = "tun_enabled"
 private const val CORE_DIR = "mihomo"
 private const val CORE_LIBRARY = "libmihomo.so"
 
 class MoonveilVpnService : VpnService() {
     private var coreProcess: Process? = null
     private var nativeCoreStarted = false
+    private var tunInterface: ParcelFileDescriptor? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -28,6 +31,9 @@ class MoonveilVpnService : VpnService() {
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, createNotification())
         intent?.getStringExtra(CONFIG_PATH_EXTRA)?.let(::startCore)
+        if (intent?.getBooleanExtra(TUN_ENABLED_EXTRA, false) == true) {
+            startTun()
+        }
         return START_STICKY
     }
 
@@ -38,8 +44,29 @@ class MoonveilVpnService : VpnService() {
             NativeCore.nativeStop()
             nativeCoreStarted = false
         }
+        tunInterface?.close()
+        tunInterface = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
+    }
+
+    private fun startTun() {
+        if (tunInterface != null) return
+        tunInterface = Builder()
+            .setSession(getString(R.string.app_name))
+            .setMtu(9000)
+            .addAddress("198.18.0.1", 30)
+            .addRoute("0.0.0.0", 0)
+            .addDnsServer("198.18.0.2")
+            .establish()
+        tunInterface?.let { descriptor ->
+            NativeCore.nativeStartTun(
+                descriptor.fd,
+                "system",
+                "198.18.0.1/30",
+                "198.18.0.2",
+            )
+        }
     }
 
     private fun startCore(configuration: String) {
@@ -112,6 +139,9 @@ class MoonveilVpnService : VpnService() {
 
         fun startProxyIntent(context: Context, configuration: String): Intent =
             startIntent(context).putExtra(CONFIG_PATH_EXTRA, configuration)
+
+        fun startTunIntent(context: Context, configuration: String): Intent =
+            startProxyIntent(context, configuration).putExtra(TUN_ENABLED_EXTRA, true)
 
         fun stopIntent(context: Context): Intent =
             Intent(context, MoonveilVpnService::class.java).setAction(ACTION_STOP)

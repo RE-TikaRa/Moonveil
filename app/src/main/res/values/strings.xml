@@ -40,6 +40,7 @@
     <string name="profile_delete">删除</string>
     <string name="profile_update">更新</string>
     <string name="profile_start">启动核心</string>
+    <string name="profile_start_tun">启动 TUN</string>
     <string name="profile_edit">编辑配置</string>
     <string name="profile_editor_title">编辑 YAML 配置</string>
     <string name="profile_editor_save">保存配置</string>

@@ -154,6 +154,15 @@ fun ProfilesScreen(innerPadding: PaddingValues) {
                                 editingProfileId = profile.id
                                 profileViewModel.readContent(profile)
                             },
+                            onStartTun = {
+                                profile.contentFile?.let { contentFile ->
+                                    val intent = MoonveilVpnService.startTunIntent(
+                                        context,
+                                        File(context.filesDir, contentFile).absolutePath,
+                                    )
+                                    context.startForegroundService(intent)
+                                }
+                            },
                         onStart = {
                             profile.contentFile?.let { contentFile ->
                                 val intent = MoonveilVpnService.startProxyIntent(
@@ -178,6 +187,7 @@ private fun ProfileCard(
     onUpdate: () -> Unit,
     onDelete: () -> Unit,
     onEdit: () -> Unit,
+    onStartTun: () -> Unit,
     onStart: () -> Unit,
 ) {
     val sourceLabel = when (profile.source) {
@@ -200,6 +210,9 @@ private fun ProfileCard(
                     if (profile.contentFile != null) {
                         TextButton(onClick = onStart) {
                             Text(stringResource(R.string.profile_start))
+                        }
+                        TextButton(onClick = onStartTun) {
+                            Text(stringResource(R.string.profile_start_tun))
                         }
                         TextButton(onClick = onEdit) {
                             Text(stringResource(R.string.profile_edit))
