@@ -4,10 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tikara.moonveil.core.model.Profile
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 sealed interface ProfileOperation {
     data object Idle : ProfileOperation
@@ -22,6 +22,8 @@ sealed interface ProfileOperation {
 class ProfileViewModel(
     private val repository: ProfileRepository,
 ) : ViewModel() {
+    private val _editingContent = MutableStateFlow<String?>(null)
+    val editingContent: StateFlow<String?> = _editingContent
     private val _operation = MutableStateFlow<ProfileOperation>(ProfileOperation.Idle)
     val operation: StateFlow<ProfileOperation> = _operation
 
@@ -57,5 +59,25 @@ class ProfileViewModel(
 
     fun clearOperation() {
         _operation.value = ProfileOperation.Idle
+    }
+
+    fun readContent(profile: Profile) {
+        viewModelScope.launch {
+            _editingContent.value = runCatching { repository.readContent(profile) }.getOrNull()
+        }
+    }
+
+    fun writeContent(profile: Profile, content: String) {
+        viewModelScope.launch {
+            try {
+                repository.writeContent(profile, content)
+            } catch (_: Exception) {
+            }
+            _editingContent.value = null
+        }
+    }
+
+    fun closeEditor() {
+        _editingContent.value = null
     }
 }

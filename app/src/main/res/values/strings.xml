@@ -40,6 +40,14 @@
     <string name="profile_delete">删除</string>
     <string name="profile_update">更新</string>
     <string name="profile_start">启动核心</string>
+    <string name="profile_edit">编辑配置</string>
+    <string name="profile_editor_title">编辑 YAML 配置</string>
+    <string name="profile_editor_save">保存配置</string>
+    <string name="profile_editor_close">关闭</string>
+    <string name="profile_editor_unavailable">请先更新配置文件。</string>
+    <string name="backup_create">创建本地备份</string>
+    <string name="backup_created">备份已创建：%s</string>
+    <string name="backup_failed">备份创建失败</string>
     <string name="profile_updated">配置更新完成</string>
     <string name="profile_update_failed">配置更新失败，请检查来源地址和网络。</string>
     <string name="profile_invalid">请填写名称和来源</string>
@@ -72,6 +80,9 @@
     <string name="settings_access_description">管理应用包含和排除规则。</string>
     <string name="settings_backup_title">备份与同步</string>
     <string name="settings_backup_description">管理本地备份和 WebDAV 设置。</string>
+    <string name="settings_backup_create">创建本地备份</string>
+    <string name="settings_backup_created">备份已创建：%s</string>
+    <string name="settings_backup_failed">备份失败：%s</string>
     <string name="settings_about_title">关于 Moonveil</string>
     <string name="settings_about_description">版本、许可证和第三方组件。</string>
     <string name="settings_controller_title">Mihomo Controller</string>

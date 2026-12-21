@@ -59,10 +59,12 @@ fun ProfilesScreen(innerPadding: PaddingValues) {
     val operation by profileViewModel.operation.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var editingProfileId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val updatedMessage = stringResource(R.string.profile_updated)
     val updateFailedMessage = stringResource(R.string.profile_update_failed)
     val updatingProfileId = (operation as? ProfileOperation.Updating)?.id
+    val editingContent by profileViewModel.editingContent.collectAsStateWithLifecycle()
     LaunchedEffect(operation) {
         when (operation) {
             ProfileOperation.Succeeded -> {
@@ -83,6 +85,18 @@ fun ProfilesScreen(innerPadding: PaddingValues) {
             onSave = { profile ->
                 profileViewModel.save(profile)
                 showAddDialog = false
+            },
+        )
+    }
+
+    if (editingContent != null) {
+        ProfileEditorDialog(
+            content = editingContent.orEmpty(),
+            onDismiss = profileViewModel::closeEditor,
+            onSave = { content ->
+                profiles.firstOrNull { it.id == editingProfileId }?.let { profile ->
+                    profileViewModel.writeContent(profile, content)
+                }
             },
         )
     }
@@ -136,6 +150,10 @@ fun ProfilesScreen(innerPadding: PaddingValues) {
                             updating = updatingProfileId == profile.id,
                             onUpdate = { profileViewModel.update(profile) },
                             onDelete = { profileViewModel.delete(profile) },
+                            onEdit = {
+                                editingProfileId = profile.id
+                                profileViewModel.readContent(profile)
+                            },
                         onStart = {
                             profile.contentFile?.let { contentFile ->
                                 val intent = MoonveilVpnService.startProxyIntent(
@@ -159,6 +177,7 @@ private fun ProfileCard(
     updating: Boolean,
     onUpdate: () -> Unit,
     onDelete: () -> Unit,
+    onEdit: () -> Unit,
     onStart: () -> Unit,
 ) {
     val sourceLabel = when (profile.source) {
@@ -181,6 +200,9 @@ private fun ProfileCard(
                     if (profile.contentFile != null) {
                         TextButton(onClick = onStart) {
                             Text(stringResource(R.string.profile_start))
+                        }
+                        TextButton(onClick = onEdit) {
+                            Text(stringResource(R.string.profile_edit))
                         }
                     }
                     TextButton(onClick = onUpdate, enabled = !updating) {
@@ -323,6 +345,37 @@ private fun AddProfileDialog(
                 enabled = canSave,
             ) {
                 Text(stringResource(R.string.profile_save))
+            }
+        },
+    )
+}
+
+@Composable
+private fun ProfileEditorDialog(
+    content: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var editedContent by rememberSaveable(content) { mutableStateOf(content) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.profile_editor_title)) },
+        text = {
+            OutlinedTextField(
+                value = editedContent,
+                onValueChange = { editedContent = it },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 12,
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.profile_editor_close))
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(editedContent) }) {
+                Text(stringResource(R.string.profile_editor_save))
             }
         },
     )

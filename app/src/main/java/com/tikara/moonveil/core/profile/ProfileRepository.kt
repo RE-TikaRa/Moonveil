@@ -12,6 +12,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class ProfileRepository(
     private val context: Context,
@@ -47,6 +49,40 @@ class ProfileRepository(
         )
 
         profile.copy(contentFile = contentFile).also { store.save(it) }
+    }
+
+    suspend fun readContent(profile: Profile): String = withContext(Dispatchers.IO) {
+        val contentFile = profile.contentFile ?: throw IOException("Profile has not been downloaded")
+        File(context.filesDir, contentFile).readText()
+    }
+
+    suspend fun writeContent(profile: Profile, content: String) = withContext(Dispatchers.IO) {
+        val contentFile = profile.contentFile ?: throw IOException("Profile has not been downloaded")
+        val destination = File(context.filesDir, contentFile)
+        val temporary = File(context.cacheDir, "${profile.id}.yaml.tmp")
+        temporary.writeText(content)
+        Files.move(
+            temporary.toPath(),
+            destination.toPath(),
+            StandardCopyOption.REPLACE_EXISTING,
+        )
+    }
+
+    suspend fun createBackup(): File = withContext(Dispatchers.IO) {
+        val directory = File(context.filesDir, "backups").apply { mkdirs() }
+        val backup = File(directory, "moonveil-${System.currentTimeMillis()}.zip")
+        ZipOutputStream(backup.outputStream().buffered()).use { archive ->
+            val root = context.filesDir
+            root.walkTopDown()
+                .filter { it.isFile && !it.startsWith(directory) }
+                .forEach { file ->
+                    val relative = file.relativeTo(root).invariantSeparatorsPath
+                    archive.putNextEntry(ZipEntry(relative))
+                    file.inputStream().use { input -> input.copyTo(archive) }
+                    archive.closeEntry()
+                }
+        }
+        backup
     }
 
     private fun openSource(source: Profile.Source) = when (source) {
