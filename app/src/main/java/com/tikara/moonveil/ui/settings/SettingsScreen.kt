@@ -29,11 +29,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.settings.AppSettingsFactory
 import com.tikara.moonveil.core.settings.AppSettingsViewModel
+import com.tikara.moonveil.core.backup.BackupFactory
+import com.tikara.moonveil.core.backup.BackupState
+import com.tikara.moonveil.core.backup.BackupViewModel
 
 @Composable
 fun SettingsScreen(innerPadding: PaddingValues) {
     val context = LocalContext.current
     val viewModel: AppSettingsViewModel = viewModel(factory = AppSettingsFactory(context))
+    val backupViewModel: BackupViewModel = viewModel(factory = BackupFactory(context))
+    val backupState by backupViewModel.state.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var controllerAddress by remember { mutableStateOf(settings.controllerAddress) }
     var controllerSecret by remember { mutableStateOf(settings.controllerSecret) }
@@ -163,6 +168,28 @@ fun SettingsScreen(innerPadding: PaddingValues) {
             ListItem(
                 supportingContent = { Text(stringResource(R.string.settings_backup_description)) },
             ) { Text(stringResource(R.string.settings_backup_title)) }
+        }
+        item {
+            Button(
+                onClick = backupViewModel::create,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = backupState !is BackupState.Creating,
+            ) {
+                Text(stringResource(R.string.settings_backup_create))
+            }
+        }
+        item {
+            when (val state = backupState) {
+                is BackupState.Created -> Text(
+                    stringResource(R.string.settings_backup_created, state.path),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                is BackupState.Failed -> Text(
+                    stringResource(R.string.settings_backup_failed, state.message),
+                    color = MaterialTheme.colorScheme.error,
+                )
+                else -> Unit
+            }
         }
         item {
             ListItem(
