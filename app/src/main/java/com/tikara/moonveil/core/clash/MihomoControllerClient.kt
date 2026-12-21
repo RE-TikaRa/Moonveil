@@ -5,6 +5,7 @@ import com.tikara.moonveil.core.model.ConnectionInfo
 import com.tikara.moonveil.core.model.LogEntry
 import com.tikara.moonveil.core.model.ProxyGroup
 import com.tikara.moonveil.core.model.RuleInfo
+import com.tikara.moonveil.core.model.ProviderInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -78,6 +79,35 @@ class MihomoControllerClient(
 
     override suspend fun logs(): List<LogEntry> =
         parseLineList(request(method = "GET", path = "/logs?level=info"))
+
+    override suspend fun providers(): List<ProviderInfo> {
+        return listOf("proxy", "rule").flatMap { type ->
+            val root = JSONObject(request(method = "GET", path = "/providers/$type"))
+            val values = root.optJSONObject("providers") ?: return@flatMap emptyList()
+            buildList(values.length()) {
+                val keys = values.keys()
+                while (keys.hasNext()) {
+                    val name = keys.next()
+                    val item = values.optJSONObject(name) ?: continue
+                    add(
+                        ProviderInfo(
+                            name = name,
+                            type = type,
+                            vehicleType = item.optString("vehicleType"),
+                            updatedAt = item.optString("updatedAt").ifBlank { null },
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    override suspend fun updateProvider(type: String, name: String) {
+        request(
+            method = "PUT",
+            path = "/providers/${Uri.encode(type)}/${Uri.encode(name)}",
+        )
+    }
 
     override suspend fun selectProxy(group: String, proxy: String) {
         request(

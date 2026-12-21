@@ -8,6 +8,7 @@ import com.tikara.moonveil.core.model.ConnectionInfo
 import com.tikara.moonveil.core.model.LogEntry
 import com.tikara.moonveil.core.model.ProxyGroup
 import com.tikara.moonveil.core.model.RuleInfo
+import com.tikara.moonveil.core.model.ProviderInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,7 @@ data class MihomoRuntimeState(
     val rules: List<RuleInfo> = emptyList(),
     val connections: List<ConnectionInfo> = emptyList(),
     val logs: List<LogEntry> = emptyList(),
+    val providers: List<ProviderInfo> = emptyList(),
     val error: String? = null,
 )
 
@@ -50,11 +52,13 @@ class MihomoRuntimeViewModel(
                 val rules = activeController.rules()
                 val connections = activeController.connections()
                 val logs = activeController.logs()
+                val providers = activeController.providers()
                 _state.value = MihomoRuntimeState(
                     groups = groups,
                     rules = rules,
                     connections = connections,
                     logs = logs,
+                    providers = providers,
                 )
             }.onFailure { error ->
                 _state.value = _state.value.copy(
@@ -97,6 +101,16 @@ class MihomoRuntimeViewModel(
                     _state.value = _state.value.copy(
                         error = error.message ?: "Unable to close connection",
                     )
+                }
+        }
+    }
+
+    fun updateProvider(type: String, name: String) {
+        viewModelScope.launch {
+            runCatching { controller().updateProvider(type, name) }
+                .onSuccess { refresh() }
+                .onFailure { error ->
+                    _state.value = _state.value.copy(error = error.message ?: "Unable to update provider")
                 }
         }
     }

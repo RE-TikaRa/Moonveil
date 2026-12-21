@@ -95,6 +95,7 @@
     <string name="nav_rules">规则</string>
     <string name="nav_connections">连接</string>
     <string name="nav_logs">日志</string>
+    <string name="nav_providers">Provider</string>
     <string name="runtime_refresh">刷新</string>
     <string name="runtime_error">读取 Mihomo 数据失败</string>
     <string name="rules_title">规则</string>
@@ -104,4 +105,6 @@
     <string name="connection_close">关闭</string>
     <string name="logs_title">日志</string>
     <string name="logs_empty">当前没有日志。</string>
+    <string name="providers_title">Provider</string>
+    <string name="provider_update">更新</string>
 </resources>

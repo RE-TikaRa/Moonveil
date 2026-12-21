@@ -53,6 +53,7 @@ import com.tikara.moonveil.ui.runtime.ConnectionsScreen
 import com.tikara.moonveil.ui.runtime.LogsScreen
 import com.tikara.moonveil.ui.runtime.RulesScreen
 import com.tikara.moonveil.ui.access.AppAccessScreen
+import com.tikara.moonveil.ui.provider.ProviderScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,6 +79,7 @@ private enum class MoonveilDestination(
     Connections(R.string.nav_connections, Icons.AutoMirrored.Filled.List),
     Logs(R.string.nav_logs, Icons.AutoMirrored.Filled.List),
     Access(R.string.settings_access_title, Icons.AutoMirrored.Filled.List),
+    Providers(R.string.nav_providers, Icons.AutoMirrored.Filled.List),
 }
 
 @Composable
@@ -135,6 +137,7 @@ private fun MoonveilApp() {
             MoonveilDestination.Connections -> ConnectionsScreen(innerPadding)
             MoonveilDestination.Logs -> LogsScreen(innerPadding)
             MoonveilDestination.Access -> AppAccessScreen(innerPadding)
+            MoonveilDestination.Providers -> ProviderScreen(innerPadding)
         }
     }
 }

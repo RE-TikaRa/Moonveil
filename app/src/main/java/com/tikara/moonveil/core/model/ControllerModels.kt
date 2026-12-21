@@ -28,3 +28,10 @@ data class LogEntry(
     val level: String,
     val message: String,
 )
+
+data class ProviderInfo(
+    val name: String,
+    val type: String,
+    val vehicleType: String,
+    val updatedAt: String?,
+)
