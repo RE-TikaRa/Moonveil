@@ -54,6 +54,7 @@ internal data class BackupArchive(
         require(originals.size == snapshots.size && snapshots.all { it.documentId in heads })
         val ids = resources.map { it.id }.toSet()
         require(ids.size == resources.size && versions.all { it.resourceId in ids && it.revision > 0 })
+        require(versions.map { it.resourceId to it.revision }.toSet().size == versions.size) { "资源版本重复" }
         return heads.values.toList()
     }
 
