@@ -216,6 +216,7 @@
     <string name="restore_settings">同时恢复应用设置</string>
     <string name="settings_backup_auto">每天自动备份到本机</string>
     <string name="settings_webdav_history">远程备份历史</string>
+    <string name="settings_webdav_empty">此目录没有备份记录</string>
     <string name="settings_webdav_hint">以 / 结尾的目录可保存多个版本。文件地址会覆盖同名备份。</string>
     <string name="sort_recent">按更新时间</string>
     <string name="sort_name">按名称排序</string>

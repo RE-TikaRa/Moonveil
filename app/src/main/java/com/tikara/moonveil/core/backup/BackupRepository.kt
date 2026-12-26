@@ -16,11 +16,8 @@ import com.tikara.moonveil.core.runtime.RuntimeUpdate
 import com.tikara.moonveil.core.settings.AppSettingsStore
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -29,7 +26,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONArray
 import org.json.JSONObject
 
 internal class RestoreRuntimeException(val backup: String, cause: Exception) : IOException(cause.message, cause)
@@ -168,91 +164,26 @@ class BackupRepository(context: Context) {
         settings.setAutoBackup(enabled)
     }
 
-    suspend fun history(url: String, username: String, password: String): List<String> = withContext(Dispatchers.IO) {
-        remoteIndex(url, username, password).first
-    }
-
-    private fun remoteIndex(url: String, username: String, password: String): Pair<List<String>, String?> {
-        require(url.endsWith('/')) { "远程历史需要 WebDAV 目录地址" }
-        val connection = open(url + "moonveil-index.json", username, password, "GET")
-        return try {
-            if (connection.responseCode == 404) return emptyList<String>() to null
-            checkResponse(connection)
-            val index = connection.inputStream.bufferedReader().use { JSONArray(it.readText()) }
-            val names = List(index.length()) { index.getString(it) }
-            require(names.all { remoteName.matches(it) }) { "WebDAV 备份目录无效" }
-            names to connection.getHeaderField("ETag")
-        } finally {
-            connection.disconnect()
-        }
+    suspend fun history(url: String, username: String, password: String) = withContext(Dispatchers.IO) {
+        WebDavClient(url, username, password).history()
     }
 
     suspend fun uploadWebDav(url: String, username: String, password: String) = withContext(Dispatchers.IO) {
-        val backup = createLocalBackup()
-        val collection = url.endsWith('/')
-        val connection = open(if (collection) url + backup.name else url, username, password, "PUT")
-        try {
-            connection.doOutput = true
-            connection.setFixedLengthStreamingMode(backup.length())
-            connection.setRequestProperty("Content-Type", "application/zip")
-            if (collection) connection.setRequestProperty("If-None-Match", "*")
-            connection.outputStream.use { stream -> backup.inputStream().use { it.copyTo(stream) } }
-            checkResponse(connection)
-        } finally {
-            connection.disconnect()
-        }
-        if (collection) {
-            val (previous, etag) = remoteIndex(url, username, password)
-            val index = open(url + "moonveil-index.json", username, password, "PUT")
-            try {
-                index.doOutput = true
-                index.setRequestProperty("Content-Type", "application/json")
-                if (etag != null) index.setRequestProperty("If-Match", etag)
-                else if (previous.isEmpty()) index.setRequestProperty("If-None-Match", "*")
-                index.outputStream.bufferedWriter().use { it.write(JSONArray(listOf(backup.name) + previous).toString()) }
-                checkResponse(index)
-            } finally {
-                index.disconnect()
-            }
-        }
+        WebDavClient(url, username, password).upload(createLocalBackup())
     }
 
     suspend fun downloadWebDav(url: String, username: String, password: String, includeSettings: Boolean) =
         withContext(Dispatchers.IO) {
             val temp = File.createTempFile("webdav-", ".zip", app.cacheDir)
-            val connection = open(url, username, password, "GET")
             try {
-                checkResponse(connection)
-                connection.inputStream.use { input -> temp.outputStream().use { input.copyTo(it) } }
+                WebDavClient(url, username, password).download(temp)
                 restore(temp, includeSettings)
             } finally {
-                connection.disconnect()
                 temp.delete()
             }
         }
 
-    private fun open(value: String, username: String, password: String, method: String): HttpURLConnection {
-        val url = URL(value)
-        require(url.protocol == "http" || url.protocol == "https")
-        return (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            useCaches = false
-            instanceFollowRedirects = false
-            if (username.isNotBlank()) {
-                val credentials = Base64.getEncoder().encodeToString("$username:$password".encodeToByteArray())
-                setRequestProperty("Authorization", "Basic $credentials")
-            }
-        }
-    }
-
-    private fun checkResponse(connection: HttpURLConnection) {
-        if (connection.responseCode !in 200..299) throw IOException("WebDAV · HTTP ${connection.responseCode}")
-    }
-
     private companion object {
         val lock = Mutex()
-        val remoteName = Regex("moonveil-[0-9]+\\.zip")
     }
 }

@@ -28,6 +28,8 @@ sealed interface BackupState {
     data class Failed(val message: String) : BackupState
 }
 
+data class WebDavHistory(val url: String, val username: String, val names: List<String>)
+
 class BackupViewModel(
     private val repository: BackupRepository,
 ) : ViewModel() {
@@ -35,7 +37,8 @@ class BackupViewModel(
     val state: StateFlow<BackupState> = _state
     private val _history = MutableStateFlow<List<File>>(emptyList())
     val history = _history.asStateFlow()
-    val remote = MutableStateFlow<List<String>>(emptyList())
+    private val _remote = MutableStateFlow<WebDavHistory?>(null)
+    val remote = _remote.asStateFlow()
 
     init {
         viewModelScope.launch { refreshHistory() }
@@ -86,13 +89,14 @@ class BackupViewModel(
     }
 
     fun listWebDav(url: String, username: String, password: String) = perform(BackupState.Downloading) {
-        remote.value = repository.history(url, username, password)
+        _remote.value = null
+        _remote.value = WebDavHistory(url, username, repository.history(url, username, password))
         BackupState.Idle
     }
 
     fun uploadWebDav(url: String, username: String, password: String) = perform(BackupState.Uploading) {
-        repository.uploadWebDav(url, username, password)
-        if (url.endsWith('/')) remote.value = repository.history(url, username, password)
+        _remote.value = null
+        _remote.value = WebDavHistory(url, username, repository.uploadWebDav(url, username, password))
         BackupState.Synced
     }
 

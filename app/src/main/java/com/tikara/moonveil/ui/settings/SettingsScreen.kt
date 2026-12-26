@@ -245,7 +245,7 @@ fun SettingsScreen(innerPadding: PaddingValues) {
             item {
                 Text(stringResource(R.string.settings_backup_title), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.settings_backup_description), style = MaterialTheme.typography.bodyMedium)
-                ListItem(trailingContent = { Switch(settings.autoBackupEnabled, backup::autoBackup) }) {
+                ListItem(trailingContent = { Switch(settings.autoBackupEnabled, backup::autoBackup, enabled = !busy) }) {
                     Text(stringResource(R.string.settings_backup_auto))
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -286,7 +286,7 @@ fun SettingsScreen(innerPadding: PaddingValues) {
                 }
             }
             item {
-                OutlinedTextField(url, { url = it; backup.remote.value = emptyList() }, Modifier.fillMaxWidth(),
+                OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.settings_webdav_url)) },
                     supportingText = { Text(stringResource(R.string.settings_webdav_hint)) }, singleLine = true)
                 OutlinedTextField(username, { username = it }, Modifier.fillMaxWidth(),
@@ -298,22 +298,26 @@ fun SettingsScreen(innerPadding: PaddingValues) {
                     TextButton(onClick = { viewModel.setWebDav(address, username.trim(), password.text.toString()) }) {
                         Text(stringResource(R.string.settings_webdav_save))
                     }
-                    TextButton(onClick = { backup.uploadWebDav(address, username, password.text.toString()) }, enabled = !busy && address.isNotEmpty()) {
+                    TextButton(onClick = { backup.uploadWebDav(address, username.trim(), password.text.toString()) }, enabled = !busy && address.isNotEmpty()) {
                         Text(stringResource(R.string.settings_webdav_upload))
                     }
                     if (address.endsWith('/')) {
-                        TextButton(onClick = { backup.listWebDav(address, username, password.text.toString()) }, enabled = !busy) {
+                        TextButton(onClick = { backup.listWebDav(address, username.trim(), password.text.toString()) }, enabled = !busy) {
                             Text(stringResource(R.string.settings_webdav_history))
                         }
                     } else {
-                        TextButton(onClick = { restore = { backup.downloadWebDav(address, username, password.text.toString(), it) } },
+                        TextButton(onClick = { restore = { backup.downloadWebDav(address, username.trim(), password.text.toString(), it) } },
                             enabled = !busy && address.isNotEmpty()) { Text(stringResource(R.string.settings_webdav_download)) }
                     }
                 }
             }
-            items(remote) { file ->
+            val collection = remote?.takeIf { it.url == url.trim() && it.username == username.trim() && it.url.endsWith('/') }
+            if (collection != null && collection.names.isEmpty()) item {
+                Text(stringResource(R.string.settings_webdav_empty))
+            }
+            items(collection?.names.orEmpty()) { file ->
                 ListItem(trailingContent = {
-                    TextButton(onClick = { restore = { backup.downloadWebDav(url.trim() + file, username, password.text.toString(), it) } },
+                    TextButton(onClick = { restore = { backup.downloadWebDav(url.trim() + file, username.trim(), password.text.toString(), it) } },
                         enabled = !busy) { Text(stringResource(R.string.restore_version)) }
                 }) { Text(file) }
             }
