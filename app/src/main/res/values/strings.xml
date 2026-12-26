@@ -272,4 +272,14 @@
     <string name="wg_mtu">MTU</string>
     <string name="wg_keepalive">保活间隔（秒）</string>
     <string name="ech_config">ECH 配置（Base64）</string>
+    <string name="share_qr">订阅二维码</string>
+    <string name="qr_too_long">链接过长，无法生成二维码。</string>
+    <string name="user_agent">User-Agent</string>
+    <string name="update_through_proxy">通过当前代理更新</string>
+    <string name="edit_source">编辑来源</string>
+    <string name="nav_tools">工具</string>
+    <string name="nav_subscriptions">订阅</string>
+    <string name="nav_status">状态</string>
+    <string name="import_subscription">添加订阅</string>
+    <string name="subscription_confirm">将 %1$s 添加为 %2$s 订阅，并从 %3$s 下载配置。</string>
 </resources>

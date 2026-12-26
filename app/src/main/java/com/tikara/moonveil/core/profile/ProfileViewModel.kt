@@ -16,14 +16,14 @@ sealed interface ProfileOperation {
 
     data object Succeeded : ProfileOperation
 
-    data object Failed : ProfileOperation
+    data class Failed(val detail: String) : ProfileOperation
 }
 
 class ProfileViewModel(
     private val repository: ProfileRepository,
 ) : ViewModel() {
-    private val _editingContent = MutableStateFlow<String?>(null)
-    val editingContent: StateFlow<String?> = _editingContent
+    private val _editingContent = MutableStateFlow<Pair<Profile, String>?>(null)
+    val editingContent: StateFlow<Pair<Profile, String>?> = _editingContent
     private val _operation = MutableStateFlow<ProfileOperation>(ProfileOperation.Idle)
     val operation: StateFlow<ProfileOperation> = _operation
 
@@ -34,29 +34,32 @@ class ProfileViewModel(
     )
 
     init {
-        viewModelScope.launch { repository.scheduleAll() }
+        perform { repository.scheduleAll() }
     }
 
-    fun save(profile: Profile) {
-        viewModelScope.launch {
-            repository.save(profile)
-        }
+    fun save(profile: Profile) = perform {
+        repository.save(profile)
+        if (profile.snapshotId == null) refresh(profile)
     }
 
-    fun delete(profile: Profile) {
-        viewModelScope.launch {
-            repository.delete(profile)
-        }
+    fun delete(profile: Profile) = perform { repository.delete(profile) }
+
+    fun update(profile: Profile) = perform { refresh(profile) }
+
+    private suspend fun refresh(profile: Profile) {
+        _operation.value = ProfileOperation.Updating(profile.id)
+        repository.update(profile)
+        _operation.value = ProfileOperation.Succeeded
     }
 
-    fun update(profile: Profile) {
+    private fun perform(action: suspend () -> Unit) {
         viewModelScope.launch {
-            _operation.value = ProfileOperation.Updating(profile.id)
             try {
-                repository.update(profile)
-                _operation.value = ProfileOperation.Succeeded
-            } catch (_: Exception) {
-                _operation.value = ProfileOperation.Failed
+                action()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _operation.value = ProfileOperation.Failed(com.tikara.moonveil.core.runtime.RuntimeLog.redact(error.message.orEmpty()))
             }
         }
     }
@@ -65,20 +68,14 @@ class ProfileViewModel(
         _operation.value = ProfileOperation.Idle
     }
 
-    fun readContent(profile: Profile) {
-        viewModelScope.launch {
-            _editingContent.value = runCatching { repository.readContent(profile) }.getOrNull()
-        }
+    fun readContent(profile: Profile) = perform {
+        _editingContent.value = profile to repository.readContent(profile)
     }
 
-    fun writeContent(profile: Profile, content: String) {
-        viewModelScope.launch {
-            try {
-                repository.writeContent(profile, content)
-            } catch (_: Exception) {
-            }
-            _editingContent.value = null
-        }
+    fun writeContent(content: String) = perform {
+        val original = requireNotNull(_editingContent.value).first
+        repository.writeContent(original, content)
+        _editingContent.value = null
     }
 
     fun closeEditor() {

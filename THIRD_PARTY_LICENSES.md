@@ -16,6 +16,7 @@ Moonveil 原创代码和项目素材（另有说明的内容除外）使用 Apac
 | sing-box / libbox | GPL-3.0 | [SagerNet/sing-box](https://github.com/SagerNet/sing-box) · [libbox-android](https://github.com/singbox-libbox/libbox-android) |
 | QuickJS-NG | MIT | [quickjs-ng/quickjs](https://github.com/quickjs-ng/quickjs) |
 | SnakeYAML | Apache-2.0 | [SnakeYAML](https://bitbucket.org/snakeyaml/snakeyaml) |
+| ZXing | Apache-2.0 | [ZXing](https://github.com/zxing/zxing) |
 
 发行包需要附带各组件适用的许可证、版权声明和 NOTICE。核心源码版本见 [core-versions.properties](gradle/core-versions.properties)，原生接口和构建脚本分别位于 [native](native) 和 [scripts](scripts)。
 

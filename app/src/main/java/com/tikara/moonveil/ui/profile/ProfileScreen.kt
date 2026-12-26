@@ -3,6 +3,12 @@ package com.tikara.moonveil.ui.profile
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Switch
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -59,45 +65,55 @@ fun ProfilesScreen(innerPadding: PaddingValues, onStart: (StartRequest) -> Unit)
     val operation by profileViewModel.operation.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
-    var editingProfileId by rememberSaveable { mutableStateOf<String?>(null) }
+    var sourceProfile by remember { mutableStateOf<Profile?>(null) }
+    var deleting by remember { mutableStateOf<Profile?>(null) }
+    var sharing by remember { mutableStateOf<Profile?>(null) }
 
     val updatedMessage = stringResource(R.string.profile_updated)
     val updateFailedMessage = stringResource(R.string.profile_update_failed)
     val updatingProfileId = (operation as? ProfileOperation.Updating)?.id
     val editingContent by profileViewModel.editingContent.collectAsStateWithLifecycle()
     LaunchedEffect(operation) {
-        when (operation) {
+        when (val event = operation) {
             ProfileOperation.Succeeded -> {
                 snackbarHostState.showSnackbar(updatedMessage)
                 profileViewModel.clearOperation()
             }
-            ProfileOperation.Failed -> {
-                snackbarHostState.showSnackbar(updateFailedMessage)
+            is ProfileOperation.Failed -> {
+                snackbarHostState.showSnackbar(event.detail.ifBlank { updateFailedMessage })
                 profileViewModel.clearOperation()
             }
             else -> Unit
         }
     }
 
-    if (showAddDialog) {
+    sharing?.let { profile -> SubscriptionCode(profile) { sharing = null } }
+    deleting?.let { profile ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            text = { Text(stringResource(R.string.delete_document, profile.name)) },
+            confirmButton = {
+                Button(onClick = { profileViewModel.delete(profile); deleting = null }) { Text(stringResource(R.string.profile_delete)) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.profile_cancel)) } },
+        )
+    }
+    if (showAddDialog || sourceProfile != null) {
         AddProfileDialog(
-            onDismissRequest = { showAddDialog = false },
+            existing = sourceProfile,
+            onDismissRequest = { showAddDialog = false; sourceProfile = null },
             onSave = { profile ->
                 profileViewModel.save(profile)
                 showAddDialog = false
+                sourceProfile = null
             },
         )
     }
-
-    if (editingContent != null) {
+    editingContent?.let { (_, content) ->
         ProfileEditorDialog(
-            content = editingContent.orEmpty(),
+            content = content,
             onDismiss = profileViewModel::closeEditor,
-            onSave = { content ->
-                profiles.firstOrNull { it.id == editingProfileId }?.let { profile ->
-                    profileViewModel.writeContent(profile, content)
-                }
-            },
+            onSave = profileViewModel::writeContent,
         )
     }
 
@@ -149,11 +165,10 @@ fun ProfilesScreen(innerPadding: PaddingValues, onStart: (StartRequest) -> Unit)
                             profile = profile,
                             updating = updatingProfileId == profile.id,
                             onUpdate = { profileViewModel.update(profile) },
-                            onDelete = { profileViewModel.delete(profile) },
-                            onEdit = {
-                                editingProfileId = profile.id
-                                profileViewModel.readContent(profile)
-                            },
+                            onDelete = { deleting = profile },
+                            onSource = { sourceProfile = profile },
+                            onShare = { sharing = profile },
+                            onEdit = { profileViewModel.readContent(profile) },
                             onStartTun = { onStart(StartRequest(profile.id, true)) },
                             onStart = { onStart(StartRequest(profile.id, false)) },
                         )
@@ -170,6 +185,8 @@ private fun ProfileCard(
     updating: Boolean,
     onUpdate: () -> Unit,
     onDelete: () -> Unit,
+    onSource: () -> Unit,
+    onShare: () -> Unit,
     onEdit: () -> Unit,
     onStartTun: () -> Unit,
     onStart: () -> Unit,
@@ -180,7 +197,7 @@ private fun ProfileCard(
     }
     val sourceValue = when (val source = profile.source) {
         is Profile.Source.File -> source.path
-        is Profile.Source.Url -> source.value
+        is Profile.Source.Url -> source.value.toUri().host.orEmpty()
     }
     val coreLabel = when (profile.coreType) {
         CoreType.Mihomo -> stringResource(R.string.profile_core_mihomo)
@@ -190,32 +207,35 @@ private fun ProfileCard(
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(profile.name, style = MaterialTheme.typography.titleMedium)
-                Row {
-                    if (profile.snapshotId != null) {
-                        TextButton(onClick = onStart) {
-                            Text(stringResource(R.string.profile_start))
-                        }
-                        if (profile.coreType.supportsTun) {
-                            TextButton(onClick = onStartTun) {
-                                Text(stringResource(R.string.profile_start_tun))
-                            }
-                        }
-                        TextButton(onClick = onEdit) {
-                            Text(stringResource(R.string.profile_edit))
+            Text(profile.name, style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = onSource) { Text(stringResource(R.string.edit_source)) }
+                if (profile.source is Profile.Source.Url) {
+                    TextButton(onClick = onShare) { Text(stringResource(R.string.share_qr)) }
+                }
+                if (profile.snapshotId != null) {
+                    TextButton(onClick = onStart) {
+                        Text(stringResource(R.string.profile_start))
+                    }
+                    if (profile.coreType.supportsTun) {
+                        TextButton(onClick = onStartTun) {
+                            Text(stringResource(R.string.profile_start_tun))
                         }
                     }
-                    TextButton(onClick = onUpdate, enabled = !updating) {
-                        Text(stringResource(R.string.profile_update))
-                    }
-                    TextButton(onClick = onDelete) {
-                        Text(stringResource(R.string.profile_delete))
+                    TextButton(onClick = onEdit) {
+                        Text(stringResource(R.string.profile_edit))
                     }
                 }
+                TextButton(onClick = onUpdate, enabled = !updating) {
+                    Text(stringResource(R.string.profile_update))
+                }
+                TextButton(onClick = onDelete) {
+                    Text(stringResource(R.string.profile_delete))
+                }
+            }
+            profile.lastUpdatedAt?.let { time ->
+                Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time)),
+                    style = MaterialTheme.typography.bodySmall)
             }
             Text(
                 text = stringResource(R.string.profile_core_summary, coreLabel),
@@ -249,17 +269,26 @@ private fun ProfileCard(
 
 @Composable
 private fun AddProfileDialog(
+    existing: Profile?,
     onDismissRequest: () -> Unit,
     onSave: (Profile) -> Unit,
 ) {
     val context = LocalContext.current
-    var name by rememberSaveable { mutableStateOf("") }
-    var sourceValue by rememberSaveable { mutableStateOf("") }
-    var sourceType by rememberSaveable { mutableStateOf(ProfileSourceType.Url) }
-    var coreTypeName by rememberSaveable { mutableStateOf(CoreType.Mihomo.name) }
-    var updateInterval by rememberSaveable { mutableStateOf("") }
-    val coreType = CoreType.entries.firstOrNull { it.name == coreTypeName } ?: CoreType.Mihomo
-    val canSave = name.isNotBlank() && sourceValue.isNotBlank()
+    var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
+    var sourceValue by rememberSaveable { mutableStateOf(when (val previous = existing?.source) {
+        is Profile.Source.Url -> previous.value
+        is Profile.Source.File -> previous.path
+        null -> ""
+    }) }
+    var sourceType by rememberSaveable {
+        mutableStateOf(if (existing?.source is Profile.Source.File) ProfileSourceType.File else ProfileSourceType.Url)
+    }
+    var coreType by rememberSaveable { mutableStateOf(existing?.coreType ?: CoreType.Mihomo) }
+    var updateInterval by rememberSaveable { mutableStateOf(existing?.updateIntervalMinutes?.toString().orEmpty()) }
+    var userAgent by rememberSaveable { mutableStateOf(existing?.userAgent.orEmpty()) }
+    var throughProxy by rememberSaveable { mutableStateOf(existing?.throughProxy == true) }
+    val canSave = name.isNotBlank() && sourceValue.isNotBlank() && (sourceType == ProfileSourceType.File ||
+        sourceValue.trim().toUri().let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() })
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -278,9 +307,9 @@ private fun AddProfileDialog(
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text(stringResource(R.string.profile_dialog_title)) },
+        title = { Text(stringResource(if (existing == null) R.string.profile_dialog_title else R.string.edit_source)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -310,7 +339,7 @@ private fun AddProfileDialog(
                     text = stringResource(R.string.profile_source_type),
                     style = MaterialTheme.typography.labelLarge,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = sourceType == ProfileSourceType.Url,
                         onClick = { sourceType = ProfileSourceType.Url },
@@ -326,11 +355,12 @@ private fun AddProfileDialog(
                     text = stringResource(R.string.profile_core_title),
                     style = MaterialTheme.typography.labelLarge,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CoreType.entries.forEach { item ->
                         FilterChip(
                             selected = coreType == item,
-                            onClick = { coreTypeName = item.name },
+                            onClick = { coreType = item },
+                            enabled = existing?.snapshotId == null,
                             label = {
                                 Text(
                                     when (item) {
@@ -379,6 +409,13 @@ private fun AddProfileDialog(
                     placeholder = { Text(stringResource(R.string.profile_update_interval_hint)) },
                     singleLine = true,
                 )
+                if (sourceType == ProfileSourceType.Url) {
+                    OutlinedTextField(userAgent, { userAgent = it }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.user_agent)) }, singleLine = true)
+                    ListItem(trailingContent = { Switch(throughProxy, { throughProxy = it }) }) {
+                        Text(stringResource(R.string.update_through_proxy))
+                    }
+                }
                 if (!canSave) {
                     Text(
                         text = stringResource(R.string.profile_invalid),
@@ -402,8 +439,10 @@ private fun AddProfileDialog(
                         Profile.Source.File(sourceValue.trim())
                     }
                     onSave(
-                        Profile(
+                        (existing ?: Profile(name = name.trim(), source = source)).copy(
                             name = name.trim(),
+                            userAgent = userAgent.trim(),
+                            throughProxy = throughProxy,
                             source = source,
                             coreType = coreType,
                             updateIntervalMinutes = updateInterval.toLongOrNull() ?: 0,
@@ -424,7 +463,7 @@ private fun ProfileEditorDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
-    var editedContent by rememberSaveable(content) { mutableStateOf(content) }
+    var editedContent by remember(content) { mutableStateOf(content) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.profile_editor_title)) },

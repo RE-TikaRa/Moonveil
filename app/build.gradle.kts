@@ -105,6 +105,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.snakeyaml)
+    implementation(libs.zxing)
     implementation(files(libbox).builtBy(prepareLibbox))
 
     implementation(platform(libs.androidx.compose.bom))

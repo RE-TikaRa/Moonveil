@@ -74,17 +74,25 @@ class ProfileRepository(context: Context) {
     }
 
     suspend fun save(profile: Profile) {
-        configs.save(profile.document(configs.find(profile.id)), "profile")
+        val current = configs.find(profile.id)
+        require(current?.nativeSnapshotId == profile.snapshotId) { "订阅有新版本，请重新编辑" }
+        if (profile.source is Profile.Source.Url) {
+            val url = profile.source.value.toUri()
+            require(url.scheme in setOf("http", "https") && !url.host.isNullOrBlank()) { "请填写有效的订阅地址" }
+        }
+        configs.save(profile.document(current), "profile")
         scheduler.schedule(profile)
     }
 
     suspend fun delete(profile: Profile) {
+        require(RuntimeMonitor.status.value.session?.profileId != profile.id) { "请先停止正在使用的配置" }
         configs.delete(profile.id)
         scheduler.schedule(profile.copy(updateIntervalMinutes = 0))
     }
 
     suspend fun update(profile: Profile) = withContext(Dispatchers.IO) {
         val document = requireNotNull(configs.find(profile.id))
+        require(profile == document.profile()) { "订阅来源已变化，请刷新后重试" }
         val raw = when (val source = profile.source) {
             is Profile.Source.File -> {
                 val input = if (source.path.startsWith("content://")) {
