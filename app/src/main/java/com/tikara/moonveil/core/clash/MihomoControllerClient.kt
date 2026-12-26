@@ -141,7 +141,7 @@ class MihomoControllerClient(
     }
 
     override suspend fun providers(): List<ProviderInfo> {
-        return listOf("proxy", "rule").flatMap { type ->
+        return listOf("proxies", "rules").flatMap { type ->
             val root = JSONObject(request(method = "GET", path = "/providers/$type"))
             val values = root.optJSONObject("providers") ?: return@flatMap emptyList()
             buildList(values.length()) {

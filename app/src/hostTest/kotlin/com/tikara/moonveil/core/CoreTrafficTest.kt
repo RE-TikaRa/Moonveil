@@ -227,6 +227,7 @@ class CoreTrafficTest {
                 val client = MihomoControllerClient("http://$controller", "", core)
                 assertTrue(client.version().isNotBlank())
                 assertTrue(client.rules().isNotEmpty())
+                if (core == CoreType.Mihomo) assertTrue(client.providers().any { it.type == "proxies" })
                 assertTrue(client.connectionSnapshot().first.download > 0)
             }
             return file.readText()

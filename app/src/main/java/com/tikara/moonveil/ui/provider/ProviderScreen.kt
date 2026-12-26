@@ -128,7 +128,9 @@ fun ProviderScreen(innerPadding: PaddingValues) {
 private fun ProviderCard(provider: ProviderInfo, onUpdate: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         ListItem(
-            overlineContent = { Text(provider.type) },
+            overlineContent = {
+                Text(stringResource(if (provider.type == "proxies") R.string.provider_kind_proxy else R.string.provider_kind_rule))
+            },
             supportingContent = { Text(provider.vehicleType) },
             trailingContent = {
                 TextButton(onClick = onUpdate) {
