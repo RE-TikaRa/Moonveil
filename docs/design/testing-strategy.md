@@ -1,0 +1,52 @@
+# Testing strategy
+
+## Build and execution
+
+Run the root Gradle wrapper in the Android build environment described in the [project README](../../README.md).
+
+```powershell
+.\gradlew.bat testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
+```
+
+[Local tests](../../app/src/test/java/com/tikara/moonveil/core) use JUnit with a JVM JSON implementation. [Android integration tests](../../app/src/androidTest/java/com/tikara/moonveil/core/AndroidIntegrationTest.kt) require an arm64 target with the installed package. On a designated test device run `.\gradlew.bat connectedDebugAndroidTest`. The Android suite uses disposable configuration files and an in-memory database. It never requests VPN permission or replaces the active library.
+
+Record the build revision, pinned core versions, ABI, API, mode, network family and observed outcome. Distinguish compilation, parser success, controller readiness, actual traffic and system VPN routing. Absence of a device or a compatible server leaves the corresponding result unverified.
+
+## Model and persistence
+
+* Round-trip all variants, UUID references, Unicode, absent optional fields and nested boolean expressions. Reject missing IDs, stale revisions, cycles, conflicting ports, conflicting package policies and malformed prefixes. Compare conjunction semantics independently of JSON object key order. Preserve list, rule and hop order exactly.
+* Upgrade documents from each supported schema. Keep IDs and raw bytes, isolate newer schemas and recover a readable historical version. For Room, create on-disk databases with each prior schema and representative rows, open via the production migrations, verify the resulting schema and read every row. Force a duplicate revision in a transaction and verify the old head remains unchanged.
+* Migrate URL and file profiles, including missing source files and a conflicting local document. Interrupt after the Room commit and before the DataStore flag. Relaunch and verify one revision per migrated profile. Deny a persisted file permission and verify that the previously validated snapshot still starts.
+* Exercise subscription changes, identical responses, invalid content, stale downloads, cancellation and failed core startup. Check job reconciliation after edits and restore. For providers, test 304 with and without a local file, changed content with an identical URL, malformed data, history selection and deletion while referenced.
+* Apply object patches, null removal and array replacement. Verify the exact [stage order](config-pipeline.md) with noncommuting edits. Test QuickJS mutation, explicit return, Unicode, a frozen context, rejection of asynchronous results, memory and output limits, interruption and a fresh invocation after an exception. Test age with an independent recipient, wrong identity and truncated input.
+
+## Cross-core behavior
+
+Use one graph containing a loopback mixed listener, two local HTTP test proxies that report their own identities, a selector, a chain and a nested rule tree. Use a local HTTP origin and synthetic hostnames. Assign distinct ports and private configuration directories. Keep the origin and proxies independent of the device's Internet connection. Capture the actual order of requests at the proxies.
+
+1. Generate with each target and assert supported mappings, required partial acknowledgements and field-specific refusals against the [matrix](core-generators.md). Compare native JSON structurally. Normalize generated IDs to their fixture names only for comparison.
+2. For independent Windows checks, the complete [core build script](../../scripts/build-core-binaries.ps1) accepts `-HostChecks`. Run Mihomo `-t -d <directory> -f <file>`, Xray `run -test -config <file>` and sing-box `check -c <file>`. Repeat with exported bundles extracted to a different directory. Use Android `Libbox.checkConfig` for the packaged binding.
+3. Start each core with an isolated local controller. Exercise the nested child, parent remainder, unrelated default and blocked route. Require the expected proxy or origin to record the request. A rejected request must never reach the origin. Verify a two-hop chain by observing both proxies in order.
+4. Select another group member and send a fresh connection. Exercise direct and global mode where advertised. Check the Xray balancer override with and without a previous selection. Rename a group, restart and remove the chosen member. No selection may cross profiles.
+5. Test HTTP, SOCKS and mixed listener accounts with accepted and rejected credentials. Check available counters on a second snapshot, rule labels and connection closure. Use Xray aggregate counters and tags. Repeat the traffic cases after reimporting the native output.
+6. Use controlled endpoints for TLS, REALITY, ECH, WebSocket and gRPC, WireGuard, DNS detours, provider updates and Geo matches. Require an actual handshake or DNS response for an interoperability claim. Parser acceptance alone covers syntax.
+
+## Android device matrix
+
+| Surface | Cases | Observable result |
+| --- | --- | --- |
+| Android 12 and 12L, API 31–32 | Positive routes, LAN bypass, IPv6 VPN DNS | Local subnets bypass the VPN and the DNS host remains reachable |
+| Android 13–14, API 33–34 | Excluded routes, notification permission, foreground service | Denial leaves VPN consent independent, notification action stops the active session |
+| Android 15–17, API 35–37 | Boot policy, background limits, 16 KiB pages, process recreation | Native libraries load, explicit stop persists, only authorized sessions resume |
+| Arm64 phone, tablet and foldable | Compact and expanded windows, tabletop, rotation, split screen | Navigation and selected document survive resizing, controls remain accessible |
+| IPv4, IPv6, dual stack | Wi-Fi and cellular transitions, UDP, TCP, DNS, LAN exclusions | Traffic uses the expected family and owner, loopback services remain reachable |
+
+For each core, grant and deny VPN permission, revoke it while running, then repeat start, reload, switch and stop. Validate the TUN descriptor under the actual Android process model. Verify traffic from one allowed and one excluded app with controlled endpoint receipts. Check for leaked descriptors, stale controllers and duplicate interfaces. Force a startup failure after the old runtime has stopped, verify that the old session can be reopened and that a failed recovery is visible.
+
+Exercise deep links, shortcuts, quick settings, search, selected and disabled states, nested rule editing, file pickers, QR round trips, dark mode, dynamic colors, large fonts, TalkBack and keyboard focus. Review diagnostics for sensitive text before export.
+
+## Backup and failure injection
+
+Round-trip repeated content, multiple revisions, optional preferences and resource histories. Reject missing or unexpected ZIP members, duplicate revisions, incorrect digests, low space and incompatible versions. Verify that the prior library remains usable after failures before commit. Interrupt after commit and confirm pending preferences and jobs recover once. Exercise a missing active profile, a successful switch, a rejected switch and a timeout. Retain the pre-restore archive.
+
+Use an isolated WebDAV collection and a separate single-file URL. Verify create, fetch, history, download, settings selection and restore. Exercise missing and empty indexes, conditional writes with competing clients, failed authentication, redirects, server errors, timeouts and interrupted uploads. The UI must report the failed operation and preserve the local backup. Record the server implementation and ETag behavior when claiming interoperability.
