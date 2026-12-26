@@ -6,11 +6,11 @@ Moonveil 使用 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) 的正�
 
 | 文件 | 职责 |
 | --- | --- |
-| `libmihomo.so` | `with_gvisor`、关闭 CGO 的 Android arm64 可执行文件，负责 `-t` 原生配置校验 |
+| `libmihomo.so` | 带 `with_gvisor` 的 Android 可执行文件，负责 `-t` 原生配置校验 |
 | `libmoonveil_core.so` | `with_gvisor,cmfa`、开启 CGO 的共享库，包含[核心桥](../native/bridge/bridge.go)与 [age 接口](../native/bridge/age.go) |
 | `libmoonveil_jni.so` | NDK 编译的 [JNI 入口](../native/bridge/jni_bridge.c)，由 [NativeCore](../app/src/main/java/com/tikara/moonveil/core/clash/NativeCore.kt) 和 [Age](../app/src/main/java/com/tikara/moonveil/core/config/Age.kt) 加载 |
 
-应用从 `app/native/arm64-v8a` 打包上述文件。Gradle 配置要求安装时提取原生库，校验程序从 `applicationInfo.nativeLibraryDir` 执行。构建依赖 Go、Android NDK 的 Clang 与项目记录的源码提交。源码与发行说明需遵循[第三方组件许可](../THIRD_PARTY_LICENSES.md)。
+应用从 `app/native/arm64-v8a` 和 `app/native/x86_64` 分别打包上述文件。Gradle 配置要求安装时提取原生库，校验程序从 `applicationInfo.nativeLibraryDir` 执行。构建按目标 ABI 设置 Go 架构、Android NDK Clang 和 CGO。每个 ABI 使用独立的共享库与生成头文件目录。源码与发行说明需遵循[第三方组件许可](../THIRD_PARTY_LICENSES.md)。
 
 ## 启动与停止
 

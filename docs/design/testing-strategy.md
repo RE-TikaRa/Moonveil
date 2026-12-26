@@ -8,7 +8,7 @@ Run the root Gradle wrapper in the Android build environment described in the [p
 .\gradlew.bat testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
 ```
 
-[Local tests](../../app/src/test/java/com/tikara/moonveil/core) use JUnit with a JVM JSON implementation. [Android integration tests](../../app/src/androidTest/java/com/tikara/moonveil/core/AndroidIntegrationTest.kt) require an arm64 target with the installed package. On a designated test device run `.\gradlew.bat connectedDebugAndroidTest`. The Android suite uses disposable configuration files and an in-memory database. It never requests VPN permission or replaces the active library.
+[Local tests](../../app/src/test/java/com/tikara/moonveil/core) use JUnit with a JVM JSON implementation. [Android integration tests](../../app/src/androidTest/java/com/tikara/moonveil/core/AndroidIntegrationTest.kt) run on arm64 hardware or an x86_64 Android Studio virtual device. Install the APK matching the primary ABI of the device. ARM translation on an x86_64 image can reject Go CPU instructions even when Android accepts the APK. On a designated test device run `.\gradlew.bat connectedDebugAndroidTest`. The Android suite uses disposable configuration files, a temporary database for schema upgrades and an in-memory database for transaction tests. It never requests VPN permission or replaces the active library.
 
 For Windows [host integration tests](../../app/src/hostTest/kotlin/com/tikara/moonveil/core/CoreTrafficTest.kt), add `-PhostChecks` to the root build command. The native build prepares the three Windows executables in the JVM temporary directory alongside the Android build. The tests allocate loopback ports, generate and check each configuration, start the real core, observe local proxy requests and query the controller. The same traffic sequence runs after native reimport. The tests stop their processes before returning.
 
@@ -40,7 +40,7 @@ Use one graph containing a loopback mixed listener, two local HTTP test proxies 
 | Android 12 and 12L, API 31–32 | Positive routes, LAN bypass, IPv6 VPN DNS | Local subnets bypass the VPN and the DNS host remains reachable |
 | Android 13–14, API 33–34 | Excluded routes, notification permission, foreground service | Denial leaves VPN consent independent, notification action stops the active session |
 | Android 15–17, API 35–37 | Boot policy, background limits, 16 KiB pages, process recreation | Native libraries load, explicit stop persists, only authorized sessions resume |
-| Arm64 phone, tablet and foldable | Compact and expanded windows, tabletop, rotation, split screen | Navigation and selected document survive resizing, controls remain accessible |
+| Arm64 and x86_64 phones, tablets and foldables | Compact and expanded windows, tabletop, rotation, split screen | Navigation and selected document survive resizing, controls remain accessible |
 | IPv4, IPv6, dual stack | Wi-Fi and cellular transitions, UDP, TCP, DNS, LAN exclusions | Traffic uses the expected family and owner, loopback services remain reachable |
 
 For each core, grant and deny VPN permission, revoke it while running, then repeat start, reload, switch and stop. Validate the TUN descriptor under the actual Android process model. Verify traffic from one allowed and one excluded app with controlled endpoint receipts. Check for leaked descriptors, stale controllers and duplicate interfaces. Force a startup failure after the old runtime has stopped, verify that the old session can be reopened and that a failed recovery is visible.

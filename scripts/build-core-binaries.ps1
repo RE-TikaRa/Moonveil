@@ -10,7 +10,7 @@ $ErrorActionPreference = "Stop"
 
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\")).Path
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
-    $OutputDirectory = Join-Path $projectRoot "app\native\arm64-v8a"
+    $OutputDirectory = Join-Path $projectRoot "app\native"
 }
 
 $versions = Get-Content -Raw (Join-Path $projectRoot "gradle\core-versions.properties") | ConvertFrom-StringData
@@ -35,7 +35,6 @@ $quickJsVersion = "v0.19.0"
 $quickJsSource = Join-Path $SourceRoot "quickjs-ng-$quickJsVersion"
 $xraySource = Join-Path $SourceRoot "xray-core-$xrayVersion"
 $singBoxSource = Join-Path $SourceRoot "sing-box-$singBoxVersion"
-$xrayBuildDirectory = Join-Path $BuildRoot "xray"
 
 $androidSdk = $env:ANDROID_HOME
 if ([string]::IsNullOrWhiteSpace($androidSdk)) {
@@ -52,15 +51,23 @@ if ($null -eq $ndkDirectory) {
     throw "Android NDK was not found under $androidSdk"
 }
 
-$clang = Join-Path $ndkDirectory.FullName "toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android31-clang.cmd"
-$clangxx = Join-Path $ndkDirectory.FullName "toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android31-clang++.cmd"
-if (-not (Test-Path $clang) -or -not (Test-Path $clangxx)) {
-    throw "Android arm64 clang tools were not found in $($ndkDirectory.FullName)"
+$toolchain = Join-Path $ndkDirectory.FullName "toolchains\llvm\prebuilt\windows-x86_64\bin"
+$targets = @(
+    @{ Abi = "arm64-v8a"; Arch = "arm64"; Triple = "aarch64" }
+    @{ Abi = "x86_64"; Arch = "amd64"; Triple = "x86_64" }
+)
+foreach ($target in $targets) {
+    $target.Clang = Join-Path $toolchain "$($target.Triple)-linux-android31-clang.cmd"
+    $target.ClangXX = Join-Path $toolchain "$($target.Triple)-linux-android31-clang++.cmd"
+    $target.Output = Join-Path $OutputDirectory $target.Abi
+    if (-not (Test-Path $target.Clang) -or -not (Test-Path $target.ClangXX)) {
+        throw "Android $($target.Abi) clang tools were not found in $toolchain"
+    }
+    New-Item -ItemType Directory -Force $target.Output | Out-Null
 }
 
 New-Item -ItemType Directory -Force $SourceRoot | Out-Null
 New-Item -ItemType Directory -Force $BuildRoot | Out-Null
-New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
 
 if (-not (Test-Path (Join-Path $xraySource "go.mod"))) {
     git clone --depth 1 --branch $xrayVersion https://github.com/XTLS/Xray-core.git $xraySource
@@ -108,28 +115,24 @@ if ($HostChecks) {
 }
 
 $quickJsFiles = "dtoa.c", "libregexp.c", "libunicode.c", "quickjs.c" | ForEach-Object { Join-Path $quickJsSource $_ }
-& $clang -O2 -fPIC -shared -D_GNU_SOURCE -DQUICKJS_NG_BUILD -I $quickJsSource @quickJsFiles (Join-Path $projectRoot "native\quickjs\script.c") -lm -ldl "-Wl,-z,max-page-size=16384" "-Wl,-soname,libmoonveil_runtime.so" -o (Join-Path $BuildRoot "libmoonveil_runtime.so")
-if ($LASTEXITCODE -ne 0) { throw "QuickJS build failed" }
-
-& (Join-Path $PSScriptRoot "build-mihomo-bridge.ps1") -SourceRoot $SourceRoot -BuildRoot $BuildRoot -OutputDirectory $OutputDirectory -HostChecks:$HostChecks
+& (Join-Path $PSScriptRoot "build-mihomo-bridge.ps1") -SourceRoot $SourceRoot -BuildRoot $BuildRoot -Targets $targets -HostChecks:$HostChecks
 
 $env:GOOS = "android"
-$env:GOARCH = "arm64"
 $env:CGO_ENABLED = "1"
-$env:CC = $clang
-$env:CXX = $clangxx
-
-New-Item -ItemType Directory -Force $xrayBuildDirectory | Out-Null
+$xrayLdflags = "-X github.com/xtls/xray-core/core.build=$xrayVersion -s -w -buildid= -checklinkname=0 -extldflags=-Wl,--pack-dyn-relocs=android"
 Push-Location $xraySource
 try {
-    $xrayLdflags = "-X github.com/xtls/xray-core/core.build=$xrayVersion -s -w -buildid= -checklinkname=0 -extldflags=-Wl,--pack-dyn-relocs=android"
-    & go build -overlay $overlay -o (Join-Path $xrayBuildDirectory "xray") -trimpath -buildvcs=false -ldflags $xrayLdflags ./main
-    if ($LASTEXITCODE -ne 0) {
-        throw "Xray build failed"
+    foreach ($target in $targets) {
+        $env:GOARCH = $target.Arch
+        $env:CC = $target.Clang
+        $env:CXX = $target.ClangXX
+        $runtime = Join-Path $target.Output "libmoonveil_runtime.so"
+        & $target.Clang -O2 -fPIC -shared -D_GNU_SOURCE -DQUICKJS_NG_BUILD -I $quickJsSource @quickJsFiles (Join-Path $projectRoot "native\quickjs\script.c") -lm -ldl "-Wl,-z,max-page-size=16384" "-Wl,-soname,libmoonveil_runtime.so" -o $runtime
+        if ($LASTEXITCODE -ne 0) { throw "QuickJS build failed for $($target.Abi)" }
+
+        & go build -overlay $overlay -o (Join-Path $target.Output "libxray.so") -trimpath -buildvcs=false -ldflags $xrayLdflags ./main
+        if ($LASTEXITCODE -ne 0) { throw "Xray build failed for $($target.Abi)" }
     }
 } finally {
     Pop-Location
 }
-
-Copy-Item (Join-Path $xrayBuildDirectory "xray") (Join-Path $OutputDirectory "libxray.so") -Force
-Copy-Item (Join-Path $BuildRoot "libmoonveil_runtime.so") (Join-Path $OutputDirectory "libmoonveil_runtime.so") -Force

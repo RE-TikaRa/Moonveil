@@ -15,7 +15,7 @@ val hostCores = File(System.getProperty("java.io.tmpdir"), "moonveil-core-build"
 
 val prepareCores = tasks.register<Exec>("prepareCores") {
     inputs.files(coreVersionsFile, rootProject.fileTree("native"), rootProject.fileTree("scripts"))
-    outputs.dir(file("native/arm64-v8a"))
+    outputs.dir(file("native"))
     commandLine("pwsh", "-File", rootProject.file("scripts/build-core-binaries.ps1"))
     if (hostChecks) {
         args("-HostChecks", "-BuildRoot", hostCores)
@@ -61,9 +61,12 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
-        ndk {
-            abiFilters += "arm64-v8a"
-        }
+    }
+
+    splits.abi {
+        isEnable = true
+        reset()
+        include("arm64-v8a", "x86_64")
     }
 
     buildTypes {

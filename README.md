@@ -1,6 +1,6 @@
 # Moonveil
 
-Moonveil 是面向 Android 12 及以上 arm64 设备的多核心代理客户端。配置编排使用统一的节点、出站、规则树和 DNS 模型，运行时可选 Mihomo、Xray 或 sing-box。应用支持本地代理和 Android VPN 两种模式。
+Moonveil 是面向 Android 12 及以上的 arm64 和 x86_64 设备的多核心代理客户端。配置编排使用统一的节点、出站、规则树和 DNS 模型，运行时可选 Mihomo、Xray 或 sing-box。应用支持本地代理和 Android VPN 两种模式。
 
 ## 使用
 
@@ -14,13 +14,13 @@ Moonveil 是面向 Android 12 及以上 arm64 设备的多核心代理客户端�
 
 ## 构建与验证
 
-使用 Windows、PowerShell 7、Git、Go 1.27、JDK、Android SDK 37.2 与 NDK。构建脚本通过 `ANDROID_HOME` 或 `ANDROID_SDK_ROOT` 定位 Android 工具链，在 Windows x64 上交叉编译 Android arm64 程序。Kotlin 与 Java 目标为 JVM 17。项目的依赖与工具版本见[版本目录](gradle/libs.versions.toml)和 [Gradle Wrapper](gradle/wrapper/gradle-wrapper.properties)。
+使用 Windows、PowerShell 7、Git、Go 1.27、JDK、Android SDK 37.2 与 NDK。构建脚本通过 `ANDROID_HOME` 或 `ANDROID_SDK_ROOT` 定位 Android 工具链，在 Windows x64 上交叉编译两种 Android 架构。Kotlin 与 Java 目标为 JVM 17。项目的依赖与工具版本见[版本目录](gradle/libs.versions.toml)和 [Gradle Wrapper](gradle/wrapper/gradle-wrapper.properties)。
 
 ```powershell
 .\gradlew.bat testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
 ```
 
-[应用构建配置](app/build.gradle.kts)在 `preBuild` 中准备原生组件。首次构建需要下载上游源码、Go 模块和 libbox。原生构建产物位于 `app/native/arm64-v8a`，libbox 位于 `app/libs`。软件包名为 `com.tikara.moonveil`。
+[应用构建配置](app/build.gradle.kts)在 `preBuild` 中准备原生组件。首次构建需要下载上游源码、Go 模块和 libbox。原生构建产物位于 `app/native/<ABI>`，libbox 位于 `app/libs`。软件包名为 `com.tikara.moonveil`。
 
 | 组件 | Android 接入 |
 | --- | --- |
@@ -29,7 +29,7 @@ Moonveil 是面向 Android 12 及以上 arm64 设备的多核心代理客户端�
 | [sing-box](docs/decisions/ADR-005-sing-box-libbox-runtime.md) | 与源码版本一致且校验摘要的 libbox AAR |
 | [QuickJS-NG](docs/design/script-system.md) | NDK 编译的受限配置转换环境 |
 
-核心版本、源码提交与 AAR 摘要见[版本文件](gradle/core-versions.properties)。调试安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。设备测试和实际流量验证见[测试策略](docs/design/testing-strategy.md)。
+核心版本、源码提交与 AAR 摘要见[版本文件](gradle/core-versions.properties)。Gradle 按 ABI 分别生成调试安装包。`app/build/outputs/apk/debug/` 下的 `app-arm64-v8a-debug.apk` 用于 arm64 设备，`app-x86_64-debug.apk` 用于 x86_64 设备和对应的 Android Studio 虚拟设备。设备测试和实际流量验证见[测试策略](docs/design/testing-strategy.md)。
 
 ## 项目文档
 
