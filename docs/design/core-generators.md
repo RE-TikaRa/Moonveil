@@ -10,7 +10,7 @@ An ordinary cell describes a supported translation. **Partial** requires an expl
 
 | Feature | Mihomo | Xray | sing-box |
 | --- | --- | --- | --- |
-| Direct and block | `DIRECT`, `REJECT` | `freedom`, `blackhole` | direct outbound, reject action |
+| Direct and block | `DIRECT`, `REJECT` | `freedom`, unconditional firewall block | direct outbound, reject action |
 | Node outbound | `proxies` | outbound handler | outbound or WireGuard endpoint |
 | Manual group | select | **Partial** balancer override for new connections | selector |
 | Latency group | url-test | **Partial** leastPing with shared Observatory probe | urltest |
@@ -39,6 +39,8 @@ REALITY needs a VLESS endpoint, TLS, a server name and a public key. ECH and REA
 The generator writes a JSON object compatible with YAML into `config.yaml`. It uses named listeners and resolves account IDs to username/password entries. Rules use the ordered Mihomo string syntax. Local providers use relative paths. Remote providers carry URL, interval and configured headers. The application injects the loopback controller and removes the native TUN section because the service owns its descriptor. See [Mihomo on Android](../MIHOMO_CORE.md).
 
 ## [Xray](../../app/src/main/java/com/tikara/moonveil/core/generator/XrayConfigGenerator.kt)
+
+An immediate block uses one [Freedom firewall rule](https://github.com/XTLS/Xray-core/blob/v26.12.22/infra/conf/freedom.go) with action `block`, delay zero and log level `none`. The [runtime](https://github.com/XTLS/Xray-core/blob/v26.12.22/proxy/freedom/freedom.go) otherwise delays closing by 30–90 seconds. A conditional firewall cannot be normalized as a universal block or a direct outbound.
 
 Use UUID tags because Xray selects candidate handlers by prefix. A conjunction becomes one field map. A disjunction expands into alternative rules with a stable suffix per alternative. Duplicate constraints on the same native field can accidentally widen a match. Reject combinations that cannot be encoded exactly. Limit the Cartesian expansion of a conjunction to 4096 alternatives.
 

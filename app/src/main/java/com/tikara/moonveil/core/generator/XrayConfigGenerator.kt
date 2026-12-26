@@ -41,13 +41,13 @@ class XrayConfigGenerator : TargetGenerator(CoreType.Xray) {
         for (item in graph.document.outbounds) {
             when (item) {
                 is OutboundDefinition.Direct -> outbound.put(handler(graph.tag(item.id), "freedom"))
-                is OutboundDefinition.Block -> outbound.put(handler(graph.tag(item.id), "blackhole"))
+                is OutboundDefinition.Block -> outbound.put(block(graph.tag(item.id)))
                 is OutboundDefinition.Dns -> outbound.put(handler(graph.tag(item.id), "dns"))
                 else -> Unit
             }
         }
         if (graph.direct == "direct") outbound.put(handler(graph.direct, "freedom"))
-        if (graph.block == "block") outbound.put(handler(graph.block, "blackhole"))
+        if (graph.block == "block") outbound.put(block(graph.block))
         graph.hops.forEach { outbound.put(encodeHop(it)) }
         val probes = linkedSetOf<String>()
         for (group in graph.groups) {
@@ -185,6 +185,12 @@ class XrayConfigGenerator : TargetGenerator(CoreType.Xray) {
 }
 
 private fun handler(tag: String, protocol: String) = JSONObject().put("tag", tag).put("protocol", protocol)
+
+private fun block(tag: String): JSONObject {
+    // Freedom otherwise waits 30–90 seconds before closing a blocked connection.
+    val rule = JSONObject().put("action", "block").put("delay", 0).put("logLevel", "none")
+    return handler(tag, "freedom").put("settings", JSONObject().put("firewall", JSONArray().put(rule)))
+}
 
 private fun sniffing() = JSONObject().put("enabled", true).put("routeOnly", true)
     .put("destOverride", JSONArray(listOf("http", "tls", "quic")))

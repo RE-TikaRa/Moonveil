@@ -88,6 +88,17 @@ class CoreGeneratorTest {
                 imported.nodes.single { it.id == proxy.nodeId }.port
             }
             assertEquals(listOf(8100, 8101), ports)
+            if (core == CoreType.Xray) {
+                val block = imported.routeRules.last().action as RouteAction.Outbound
+                assertTrue(imported.outbounds.single { it.id == block.outboundId } is OutboundDefinition.Block)
+                val handler = root.objects("outbounds").single { it.getString("tag") == "block" }
+                assertEquals("freedom", handler.getString("protocol"))
+                val firewall = handler.getJSONObject("settings").objects("firewall").single()
+                assertEquals("block", firewall.getString("action"))
+                assertEquals(0, firewall.getInt("delay"))
+                firewall.put("port", 80)
+                assertTrue(runCatching { RawConfigImporter().import(root.toString(), core, "Filtered") }.isFailure)
+            }
             if (core == CoreType.SingBox) {
                 val modes = root.getJSONObject("route").objects("rules").filter { it.has("clash_mode") }
                 assertEquals(listOf("Direct", "Global"), modes.map { it.getString("clash_mode") })

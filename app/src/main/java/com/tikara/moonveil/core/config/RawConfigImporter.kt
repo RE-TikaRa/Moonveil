@@ -83,7 +83,9 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             val path = if (mihomo) "proxies[$index]" else "outbounds[$index]"
             item.checkEndpoint(core, path, type)
             when (type) {
-                "freedom", "direct" -> outbounds += OutboundDefinition.Direct(id(tag), tag)
+                "freedom", "direct" -> outbounds += if (xray && item.optJSONObject("settings")?.has("firewall") == true) {
+                    OutboundDefinition.Block(id(tag), tag)
+                } else OutboundDefinition.Direct(id(tag), tag)
                 "blackhole", "block", "reject" -> outbounds += OutboundDefinition.Block(id(tag), tag)
                 "dns" -> outbounds += OutboundDefinition.Dns(id(tag), tag)
                 "selector", "urltest" -> group(item, tag, type, item.values("outbounds"))

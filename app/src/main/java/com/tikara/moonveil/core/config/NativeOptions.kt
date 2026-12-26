@@ -70,7 +70,14 @@ internal fun JSONObject.checkEndpoint(core: CoreType, path: String, type: String
             requireFields(path, "tag", "protocol", "settings", "streamSettings")
             val settings = optJSONObject("settings")
             if (type in setOf("freedom", "blackhole", "dns")) {
-                settings?.requireFields("$path.settings")
+                if (type == "freedom" && settings?.has("firewall") == true) {
+                    settings.requireFields("$path.settings", "firewall")
+                    val rule = settings.objects("firewall").singleOrNull()
+                    require(rule != null && rule.string("action") == "block" && rule.optInt("delay", -1) == 0 &&
+                        rule.string("logLevel") == "none"
+                    ) { "$path.settings.firewall · 自定义防火墙需要保留原文" }
+                    rule.requireFields("$path.settings.firewall", "action", "delay", "logLevel")
+                } else settings?.requireFields("$path.settings")
                 optJSONObject("streamSettings")?.requireFields("$path.streamSettings")
                 return
             }
