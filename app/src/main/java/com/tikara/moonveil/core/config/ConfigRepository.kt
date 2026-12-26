@@ -11,28 +11,51 @@ import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+
+internal data class UnreadableDocument(val id: String, val name: String, val revision: Long)
+
+internal data class ConfigLibrary(
+    val documents: List<ConfigDocument> = emptyList(),
+    val unreadable: List<UnreadableDocument> = emptyList(),
+) {
+    companion object {
+        fun read(entries: List<ConfigDocumentEntity>): ConfigLibrary {
+            val unreadable = mutableListOf<UnreadableDocument>()
+            val documents = entries.mapNotNull { entry ->
+                try {
+                    entry.decode()
+                } catch (_: Exception) {
+                    unreadable += UnreadableDocument(entry.id, entry.name, entry.revision)
+                    null
+                }
+            }
+            return ConfigLibrary(documents, unreadable)
+        }
+    }
+}
+
+private fun ConfigDocumentEntity.decode(): ConfigDocument {
+    val document = ConfigCodec.decode(ConfigMigration.migrate(payloadJson))
+    require(document.id == id && document.revision == revision) { "配置内容与版本记录不一致" }
+    return document
+}
 
 class ConfigRepository(context: Context) {
     private val app = context.applicationContext
     private val database = MoonveilDatabaseProvider.get(app)
     private val dao = database.configDocumentDao()
 
-    val documents: Flow<List<ConfigDocument>> = dao.observeDocuments().map { entities ->
-        entities.map { ConfigCodec.decode(ConfigMigration.migrate(it.payloadJson)) }
-    }.flowOn(Dispatchers.Default)
+    internal val library = dao.observeDocuments().map { ConfigLibrary.read(it) }.flowOn(Dispatchers.Default)
 
     fun revisions(documentId: String) = dao.observeRevisions(documentId)
 
     fun rawSnapshots(documentId: String) = dao.observeRawSnapshots(documentId)
 
-    suspend fun find(id: String): ConfigDocument? = dao.findDocument(id)?.let {
-        ConfigCodec.decode(ConfigMigration.migrate(it.payloadJson))
-    }
+    suspend fun find(id: String): ConfigDocument? = dao.findDocument(id)?.decode()
 
     suspend fun save(document: ConfigDocument, source: String = "editor"): ConfigDocument = database.withTransaction {
         ConfigValidator.validate(document).requireValid()
@@ -88,11 +111,12 @@ class ConfigRepository(context: Context) {
         File(app.filesDir, entry.filePath).readBytes()
     }
 
-    suspend fun restore(document: ConfigDocument, revision: Long): ConfigDocument {
-        val entry = requireNotNull(dao.findRevision(document.id, revision)) { "找不到配置版本" }
+    suspend fun restore(id: String, currentRevision: Long, revision: Long): ConfigDocument = withContext(Dispatchers.IO) {
+        val entry = requireNotNull(dao.findRevision(id, revision)) { "找不到配置版本" }
         val previous = ConfigCodec.decode(ConfigMigration.migrate(entry.payloadJson))
-        if (previous.nativeSnapshotId != null) raw(previous)
-        return save(previous.copy(revision = document.revision), "restore:$revision")
+        require(previous.id == id && previous.revision == revision) { "配置内容与版本记录不一致" }
+        if (previous.nativeSnapshotId != null) snapshot(previous)
+        save(previous.copy(revision = currentRevision), "restore:$revision")
     }
 
     suspend fun duplicate(document: ConfigDocument): ConfigDocument {

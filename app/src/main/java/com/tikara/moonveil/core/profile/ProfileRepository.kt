@@ -28,7 +28,7 @@ class ProfileRepository(context: Context) {
     private val app = context.applicationContext
     private val scheduler = ProfileScheduler(app)
     private val configs = ConfigRepository(app)
-    val profiles = configs.documents.map { documents -> documents.mapNotNull { it.profile() } }
+    val profiles = configs.library.map { library -> library.documents.mapNotNull { it.profile() } }
 
     private fun ConfigDocument.profile(): Profile? {
         val info = source ?: return null

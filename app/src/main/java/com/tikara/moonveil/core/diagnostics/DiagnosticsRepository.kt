@@ -25,7 +25,8 @@ class DiagnosticsRepository(
     private val settingsStore = AppSettingsStore(appContext.moonveilDataStore)
 
     suspend fun collect(): String = withContext(Dispatchers.IO) {
-        val documents = configRepository.documents.first()
+        val library = configRepository.library.first()
+        val documents = library.documents
         val settings = settingsStore.settings.first()
         val runtime = RuntimeMonitor.status.value
         val session = runtime.session
@@ -56,6 +57,7 @@ class DiagnosticsRepository(
             .put("logs", JSONArray(RuntimeLog.entries.value.takeLast(100).map {
                 JSONObject().put("time", it.timestamp).put("level", it.level).put("message", RuntimeLog.redact(it.message))
             }))
+            .put("unreadableConfigurations", library.unreadable.size)
             .put("configurations", JSONArray(documents.map { document ->
                 val validation = ConfigValidator.validate(document)
                 JSONObject()

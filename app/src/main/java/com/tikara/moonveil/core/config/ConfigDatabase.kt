@@ -34,6 +34,8 @@ data class ConfigRevisionEntity(
     val createdAt: Long,
 )
 
+data class ConfigRevisionInfo(val revision: Long, val createdAt: Long)
+
 @Entity(tableName = "raw_config_snapshots")
 data class RawConfigSnapshotEntity(
     @PrimaryKey val id: String,
@@ -88,8 +90,8 @@ interface ConfigDocumentDao {
     @Insert
     suspend fun insertRevision(revision: ConfigRevisionEntity)
 
-    @Query("SELECT * FROM config_revisions WHERE documentId = :documentId ORDER BY revision DESC")
-    fun observeRevisions(documentId: String): Flow<List<ConfigRevisionEntity>>
+    @Query("SELECT revision, createdAt FROM config_revisions WHERE documentId = :documentId ORDER BY revision DESC")
+    fun observeRevisions(documentId: String): Flow<List<ConfigRevisionInfo>>
 
     @Query("DELETE FROM config_revisions WHERE documentId = :documentId")
     suspend fun deleteRevisions(documentId: String)

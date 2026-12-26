@@ -46,7 +46,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.config.ConfigCodec
 import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.ConfigLibrary
 import com.tikara.moonveil.core.config.ConfigRepository
+import com.tikara.moonveil.core.config.ConfigRevisionInfo
 import com.tikara.moonveil.core.config.OutboundDefinition
 import com.tikara.moonveil.core.generator.CoreGeneratorFactory
 import com.tikara.moonveil.core.generator.GenerationContext
@@ -73,7 +75,7 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
     private val resolver = context.contentResolver
     val repository = ConfigRepository(context)
     val resources = ResourceRepository(context).resources
-    val documents = repository.documents.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val library = repository.library.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConfigLibrary())
     val error = MutableStateFlow<String?>(null)
     val publicKey = MutableStateFlow<String?>(null)
 
@@ -120,6 +122,11 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
         done()
     }
 
+    fun restore(id: String, current: Long, version: Long) = perform {
+        val restored = repository.restore(id, current, version)
+        if (restored.source != null) profiles.scheduleAll()
+    }
+
     fun savePublicKey(destination: Uri) = perform {
         withContext(Dispatchers.IO) {
             val key = requireNotNull(publicKey.value)
@@ -163,11 +170,14 @@ internal enum class ExportFormat { Document, Native, Encrypted }
 fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (String) -> Unit) {
     val app = LocalContext.current.applicationContext
     val model: ConfigStudioViewModel = viewModel { ConfigStudioViewModel(app) }
-    val documents by model.documents.collectAsStateWithLifecycle()
+    val library by model.library.collectAsStateWithLifecycle()
+    val documents = library.documents
     val error by model.error.collectAsStateWithLifecycle()
     val navigator = rememberListDetailPaneScaffoldNavigator<String>()
     val scope = rememberCoroutineScope()
-    val selected = documents.find { it.id == navigator.currentDestination?.contentKey }
+    val selectedId = navigator.currentDestination?.contentKey
+    val selected = documents.find { it.id == selectedId }
+    val unreadable = library.unreadable.find { it.id == selectedId }
     var create by rememberSaveable { mutableStateOf(false) }
     var importCore by rememberSaveable { mutableStateOf(CoreType.Mihomo) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -265,7 +275,18 @@ fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (Stri
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.config_search)) }, singleLine = true)
                     }
-                    if (documents.isEmpty()) item { Text(stringResource(R.string.config_studio_empty)) }
+                    if (documents.isEmpty() && library.unreadable.isEmpty()) item {
+                        Text(stringResource(R.string.config_studio_empty))
+                    }
+                    items(library.unreadable.filter { it.name.contains(query, true) }, key = { it.id }) { entry ->
+                        Card(onClick = {
+                            scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, entry.id) }
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            ListItem(supportingContent = {
+                                Text(stringResource(R.string.unreadable_revision, entry.revision), color = MaterialTheme.colorScheme.error)
+                            }) { Text(entry.name) }
+                        }
+                    }
                     val visible = documents.filter { it.name.contains(query, true) || it.nodes.any { n -> n.name.contains(query, true) } }
                     items(if (sortByName) visible.sortedBy { it.name.lowercase() } else visible, key = ConfigDocument::id) { document ->
                         Card(onClick = { open(document) }, modifier = Modifier.fillMaxWidth()) {
@@ -283,7 +304,21 @@ fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (Stri
         },
         detailPane = {
             AnimatedPane {
-                if (selected == null) {
+                if (unreadable != null) {
+                    val history by remember(unreadable.id) { model.repository.revisions(unreadable.id) }
+                        .collectAsStateWithLifecycle(emptyList())
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+                        item {
+                            Text(unreadable.name, style = MaterialTheme.typography.headlineSmall)
+                            Text(stringResource(R.string.recover_revision_info))
+                        }
+                        items(history, key = { it.revision }) { version ->
+                            RevisionItem(version, true) {
+                                model.restore(unreadable.id, unreadable.revision, version.revision)
+                            }
+                        }
+                    }
+                } else if (selected == null) {
                     Text(stringResource(R.string.select_config), modifier = Modifier.padding(24.dp))
                 } else key(selected.id) {
                     ConfigDetails(selected, model, tun, { onStart(selected.id) }, { target ->
@@ -363,8 +398,9 @@ private fun ConfigDetails(
             confirmButton = { Button(onClick = { deleting = false; model.delete(document, back) }) { Text(stringResource(R.string.profile_delete)) } },
             dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.profile_cancel)) } })
     }
-    val history by remember(document.id) { model.repository.revisions(document.id) }
-        .collectAsStateWithLifecycle(emptyList())
+    val history = if (section == Section.History) {
+        remember(document.id) { model.repository.revisions(document.id) }.collectAsStateWithLifecycle(emptyList()).value
+    } else emptyList()
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = rememberCoroutineScope()
     var dialog by remember { mutableStateOf<Editor?>(null) }
@@ -439,21 +475,24 @@ private fun ConfigDetails(
         }
         when (section) {
             Section.History -> items(history, key = { it.revision }) { version ->
-                ListItem(
-                    supportingContent = { Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(version.createdAt))) },
-                    trailingContent = {
-                        if (version.revision != document.revision) {
-                            TextButton(onClick = { model.perform { model.repository.restore(document, version.revision) } }) {
-                                Text(stringResource(R.string.restore_version))
-                            }
-                        }
-                    },
-                ) { Text(stringResource(R.string.config_studio_revision, version.revision)) }
+                RevisionItem(version, version.revision != document.revision) {
+                    model.restore(document.id, document.revision, version.revision)
+                }
             }
             Section.Resources -> resourceItems(document, resources, model::save)
             else -> editorItems(document, section, { dialog = it }, model::save)
         }
     }
+}
+
+@Composable
+private fun RevisionItem(version: ConfigRevisionInfo, canRestore: Boolean, restore: () -> Unit) {
+    ListItem(
+        supportingContent = { Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(version.createdAt))) },
+        trailingContent = {
+            if (canRestore) TextButton(onClick = restore) { Text(stringResource(R.string.restore_version)) }
+        },
+    ) { Text(stringResource(R.string.config_studio_revision, version.revision)) }
 }
 
 @Composable

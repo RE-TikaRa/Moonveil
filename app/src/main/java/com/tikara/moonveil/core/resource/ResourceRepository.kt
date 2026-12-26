@@ -68,7 +68,9 @@ class ResourceRepository(
     }
 
     suspend fun delete(resource: ManagedResource) = withContext(Dispatchers.IO) {
-        val linked = ConfigRepository(appContext).documents.first().filter { doc ->
+        val library = ConfigRepository(appContext).library.first()
+        require(library.unreadable.isEmpty()) { "有配置无法读取，请恢复后再检查资源引用" }
+        val linked = library.documents.filter { doc ->
             doc.providers.any { it.id == resource.id } || doc.geoResources.any { it.id == resource.id }
         }
         require(linked.isEmpty()) { "正在使用此资源 · ${linked.joinToString { it.name }}" }
