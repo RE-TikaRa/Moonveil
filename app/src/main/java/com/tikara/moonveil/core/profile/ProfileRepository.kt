@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 class ProfileRepository(context: Context) {
     private val app = context.applicationContext
@@ -136,16 +135,9 @@ class ProfileRepository(context: Context) {
         require(url.protocol == "https" || url.protocol == "http")
         val connection = if (profile.throughProxy) {
             val session = requireNotNull(RuntimeMonitor.status.value.session) { "请先启动代理" }
-            val config = JSONObject(File(session.configurationPath).readText())
-            val port = config.optInt("mixed-port").takeIf { it > 0 } ?: config.optInt("port").takeIf { it > 0 }
-                ?: listOfNotNull(config.optJSONArray("inbounds"), config.optJSONArray("listeners")).firstNotNullOfOrNull { items ->
-                    (0 until items.length()).firstNotNullOfOrNull { index ->
-                        val item = items.getJSONObject(index)
-                        val protocol = item.optString("type", item.optString("protocol"))
-                        item.optInt("listen_port", item.optInt("port")).takeIf { it > 0 && protocol in setOf("http", "mixed") }
-                    }
-                } ?: error("运行中的配置没有 HTTP 或混合入站")
-            url.openConnection(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port)))
+            val inbound = session.localProxies.firstOrNull { !it.socks }
+                ?: error("运行中的配置没有本机 HTTP 或混合入站")
+            url.openConnection(Proxy(Proxy.Type.HTTP, InetSocketAddress(inbound.host, inbound.port)))
         } else url.openConnection()
         connection as HttpURLConnection
         return try {

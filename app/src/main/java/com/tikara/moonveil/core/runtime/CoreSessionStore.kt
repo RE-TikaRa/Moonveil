@@ -21,6 +21,7 @@ data class CoreSession(
     val controllerAddress: String,
     val controllerSecret: String,
     val labels: Map<String, String> = emptyMap(),
+    val localProxies: List<LocalProxy> = emptyList(),
 ) {
     val profileId get() = request.profileId
     val tunEnabled get() = request.tunEnabled

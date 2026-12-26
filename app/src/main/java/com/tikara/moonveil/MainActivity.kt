@@ -26,6 +26,7 @@ import com.tikara.moonveil.core.settings.AppSettingsFactory
 import com.tikara.moonveil.core.settings.AppSettingsViewModel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,6 +55,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +73,7 @@ import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.model.Profile
 import com.tikara.moonveil.core.runtime.CoreSessionFactory
+import com.tikara.moonveil.core.runtime.LocalProxy
 import com.tikara.moonveil.core.runtime.CoreSessionViewModel
 import com.tikara.moonveil.core.vpn.MoonveilVpnService
 import com.tikara.moonveil.ui.theme.MoonveilTheme
@@ -82,7 +87,9 @@ import com.tikara.moonveil.ui.access.AppAccessScreen
 import com.tikara.moonveil.ui.provider.ProviderScreen
 import com.tikara.moonveil.ui.config.ConfigStudioScreen
 import com.tikara.moonveil.ui.diagnostics.DiagnosticsScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var subscription by mutableStateOf<Profile?>(null)
@@ -366,6 +373,48 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
 }
 
 @Composable
+private fun PacExport(proxies: List<LocalProxy>) {
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    var selection by remember(proxies) { mutableStateOf(0) }
+    var pending by rememberSaveable { mutableStateOf<String?>(null) }
+    var error by rememberSaveable { mutableStateOf(false) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ns-proxy-autoconfig")) { uri ->
+        val pac = pending
+        pending = null
+        if (uri != null && pac != null) scope.launch {
+            error = withContext(Dispatchers.IO) {
+                try {
+                    val output = resolver.openOutputStream(uri, "wt") ?: return@withContext true
+                    output.bufferedWriter().use { it.write(pac) }
+                    false
+                } catch (_: java.io.IOException) {
+                    true
+                } catch (_: SecurityException) {
+                    true
+                }
+            }
+        }
+    }
+    if (proxies.isEmpty()) {
+        Text(stringResource(R.string.pac_no_listener), style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        proxies.forEachIndexed { index, proxy ->
+            val protocol = if (proxy.socks) "SOCKS5" else "HTTP"
+            FilterChip(index == selection, { selection = index }, { Text("$protocol ${proxy.address}") })
+        }
+    }
+    TextButton(onClick = {
+        error = false
+        pending = proxies[selection].pac()
+        save.launch("moonveil.pac")
+    }) { Text(stringResource(R.string.pac_export)) }
+    if (error) Text(stringResource(R.string.pac_export_error), color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
 private fun HomeScreen(
     innerPadding: PaddingValues,
     vpnPrepared: Boolean,
@@ -465,6 +514,7 @@ private fun HomeScreen(
                             modifier = Modifier.padding(top = 8.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        PacExport(activeSession.localProxies)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

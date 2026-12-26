@@ -26,6 +26,7 @@ import com.tikara.moonveil.core.resource.ResourceRepository
 import com.tikara.moonveil.core.runtime.CoreSession
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.StartRequest
+import com.tikara.moonveil.core.runtime.localProxies
 import com.tikara.moonveil.core.settings.AppSettings
 import com.tikara.moonveil.core.settings.AppSettingsStore
 import java.io.File
@@ -170,7 +171,8 @@ class ConfigGenerationPipeline(context: Context) {
             }
         }
         return CoreSession(StartRequest(original.id, tun), file.absolutePath, core, document.revision,
-            document.name, effective, context.controllerAddress, context.controllerSecret, labels)
+            document.name, effective, context.controllerAddress, context.controllerSecret, labels,
+            localProxies(JSONObject(file.readText()), core))
     }
 
     private fun prepareNative(

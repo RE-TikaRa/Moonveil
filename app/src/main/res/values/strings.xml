@@ -25,6 +25,9 @@
     <string name="home_runtime_tun">TUN 模式正在运行</string>
     <string name="home_runtime_proxy">本地代理正在运行</string>
     <string name="home_runtime_reload">重载</string>
+    <string name="pac_export">导出 PAC</string>
+    <string name="pac_no_listener">添加本机 HTTP、混合或 SOCKS 入站后即可导出 PAC。</string>
+    <string name="pac_export_error">无法保存 PAC 文件。</string>
     <string name="home_runtime_stop">停止</string>
     <string name="profiles_title">配置</string>
     <string name="profiles_add">添加配置</string>
