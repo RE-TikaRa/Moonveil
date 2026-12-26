@@ -67,6 +67,7 @@ import com.tikara.moonveil.core.model.RuleInfo
 fun RulesScreen(innerPadding: PaddingValues) {
     val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(LocalContext.current))
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
     val emptyText = stringResource(R.string.rules_empty)
     RuntimeHeader(
         title = stringResource(R.string.rules_title),
@@ -77,7 +78,14 @@ fun RulesScreen(innerPadding: PaddingValues) {
         if (state.rules.isEmpty()) {
             emptyRuntimeCard(emptyText)
         } else {
-            items(state.rules) { rule -> RuleCard(rule) }
+            item {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.rules_search)) }, singleLine = true)
+            }
+            val matches = state.rules.filter {
+                it.type.contains(query, true) || it.payload.contains(query, true) || it.policy.contains(query, true)
+            }
+            items(matches) { rule -> RuleCard(rule) }
         }
     }
     LaunchedEffect(Unit) { viewModel.show(RuntimePage.Rules) }
@@ -315,7 +323,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.emptyRuntimeCard(text
 @Composable
 private fun RuleCard(rule: RuleInfo) {
     ListItem(
-        overlineContent = { Text(rule.type) },
+        overlineContent = {
+            Text(rule.hitCount?.let { stringResource(R.string.rules_hits, rule.type, it) } ?: rule.type)
+        },
         supportingContent = { Text(rule.payload) },
     ) {
         Text(rule.policy)

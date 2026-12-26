@@ -161,6 +161,8 @@
     <string name="runtime_refresh">刷新</string>
     <string name="runtime_error">无法读取核心数据</string>
     <string name="rules_title">规则</string>
+    <string name="rules_search">搜索规则类型、条件或策略</string>
+    <string name="rules_hits">%1$s · 命中 %2$d 次</string>
     <string name="rules_empty">当前没有可显示的规则。</string>
     <string name="connections_title">连接</string>
     <string name="connections_empty">当前没有活动连接。</string>

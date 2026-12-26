@@ -69,7 +69,7 @@ class MihomoControllerClient(
                 type = item.optString("type"),
                 payload = item.optString("payload"),
                 policy = item.optString("proxy"),
-                hitCount = item.optLong("hitCount"),
+                hitCount = item.optJSONObject("extra")?.takeUnless { it.isNull("hitCount") }?.getLong("hitCount"),
             )
         }
 

@@ -46,7 +46,7 @@ internal class XrayDashboard(
     val rules: List<RuleInfo>
         get() = data.objects("rules").map { item ->
             val tag = item.optString("ruleTag")
-            RuleInfo("Xray", tag, item.optString("tag").ifBlank { destinations[tag].orEmpty() }, 0)
+            RuleInfo("Xray", tag, item.optString("tag").ifBlank { destinations[tag].orEmpty() })
         }
 
     private fun JSONObject.tags(key: String): List<String> {

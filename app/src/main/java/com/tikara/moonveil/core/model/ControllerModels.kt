@@ -12,7 +12,7 @@ data class RuleInfo(
     val type: String,
     val payload: String,
     val policy: String,
-    val hitCount: Long,
+    val hitCount: Long? = null,
 )
 
 data class ConnectionInfo(
