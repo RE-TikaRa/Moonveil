@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,8 +17,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -28,6 +41,7 @@ import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
 import androidx.compose.material3.adaptive.navigation.NavigableListDetailPaneScaffold
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -66,6 +80,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -78,7 +93,9 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
     private val resolver = context.contentResolver
     val repository = ConfigRepository(context)
     val resources = ResourceRepository(context).resources
-    val library = repository.library.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConfigLibrary())
+    val loading = MutableStateFlow(true)
+    val library = repository.library.onEach { loading.value = false }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConfigLibrary())
     val error = MutableStateFlow<String?>(null)
     val publicKey = MutableStateFlow<String?>(null)
 
@@ -148,9 +165,17 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
 
 internal enum class ExportFormat { Document, Native, Bundle, Encrypted }
 
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@OptIn(ExperimentalMaterial3AdaptiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (String) -> Unit) {
+fun ConfigStudioScreen(
+    innerPadding: PaddingValues,
+    tun: Boolean,
+    importRequested: Boolean,
+    onImportHandled: () -> Unit,
+    onSubscribe: () -> Unit,
+    onImported: (String) -> Unit,
+    onStart: (String) -> Unit,
+) {
     val app = LocalContext.current.applicationContext
     val model: ConfigStudioViewModel = viewModel { ConfigStudioViewModel(app) }
     val library by model.library.collectAsStateWithLifecycle()
@@ -162,6 +187,9 @@ fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (Stri
     val selected = documents.find { it.id == selectedId }
     val unreadable = library.unreadable.find { it.id == selectedId }
     var create by rememberSaveable { mutableStateOf(false) }
+    var importing by rememberSaveable { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(false) }
+    var generateKeys by rememberSaveable { mutableStateOf(false) }
     var importCore by rememberSaveable { mutableStateOf(CoreType.Mihomo) }
     var query by rememberSaveable { mutableStateOf("") }
     var sortByName by rememberSaveable { mutableStateOf(false) }
@@ -172,20 +200,27 @@ fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (Stri
     var recipient by rememberSaveable { mutableStateOf<Uri?>(null) }
     var chooseRecipient by rememberSaveable { mutableStateOf(false) }
 
+    LaunchedEffect(importRequested) {
+        if (importRequested) {
+            importing = true
+            onImportHandled()
+        }
+    }
+
     fun open(document: ConfigDocument) {
         scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, document.id) }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.perform {
             val document = model.repository.import(uri, importCore)
-            if (document == null) encrypted = uri else open(document)
+            if (document == null) encrypted = uri else onImported(document.id)
         }
     }
     val identityLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val source = encrypted
         encrypted = null
         if (source != null && uri != null) model.perform {
-            open(requireNotNull(model.repository.import(source, importCore, uri)))
+            onImported(requireNotNull(model.repository.import(source, importCore, uri)).id)
         }
     }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -198,6 +233,27 @@ fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (Stri
         chooseRecipient = false
         recipient = uri
         if (uri == null) exportId = null else exportLauncher.launch("$exportName.age")
+    }
+    GenerateAgeKeys(model, generateKeys) { generateKeys = false }
+    if (importing) {
+        ModalBottomSheet(
+            onDismissRequest = { importing = false },
+            sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+        ) {
+                Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(stringResource(R.string.import_file), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.import_core_description))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CoreType.entries.forEach { core ->
+                            FilterChip(importCore == core, { importCore = core }, { Text(core.title()) })
+                        }
+                    }
+                Button(onClick = {
+                    importing = false
+                    importLauncher.launch(arrayOf("*/*"))
+                }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.profile_pick_file)) }
+                }
+        }
     }
     if (encrypted != null || chooseRecipient) {
         val decrypt = encrypted != null
@@ -227,36 +283,42 @@ fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (Stri
             }
         }
     }
-    error?.let { message ->
-        AlertDialog(onDismissRequest = { model.error.value = null }, text = { Text(message) },
-            confirmButton = { TextButton(onClick = { model.error.value = null }) { Text(stringResource(R.string.profile_editor_close)) } })
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    LaunchedEffect(error) {
+        error?.let { snackbar.showSnackbar(it, withDismissAction = true); model.error.value = null }
     }
+    androidx.compose.material3.Scaffold(snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) }) { screenPadding ->
     NavigableListDetailPaneScaffold(
         navigator = navigator,
-        modifier = Modifier.fillMaxSize().padding(innerPadding),
+        modifier = Modifier.fillMaxSize().padding(innerPadding).padding(screenPadding),
         listPane = {
             AnimatedPane {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
-                        Text(stringResource(R.string.config_studio_title), style = MaterialTheme.typography.headlineSmall)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { create = true }) { Text(stringResource(R.string.config_studio_create)) }
-                            TextButton(onClick = {
-                                importLauncher.launch(arrayOf("*/*"))
-                            }) { Text(stringResource(R.string.config_studio_import)) }
-                            GenerateAgeKeys(model)
-                            TextButton(onClick = { sortByName = !sortByName }) {
-                                Text(stringResource(if (sortByName) R.string.sort_recent else R.string.sort_name))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(stringResource(R.string.config_studio_title), style = MaterialTheme.typography.headlineSmall)
+                            androidx.compose.foundation.layout.Box {
+                                IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
+                                DropdownMenu(more, { more = false }) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.config_studio_create)) },
+                                        onClick = { more = false; create = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.age_generate)) },
+                                        onClick = { more = false; generateKeys = true })
+                                    DropdownMenuItem(text = { Text(stringResource(if (sortByName) R.string.sort_recent else R.string.sort_name)) },
+                                        onClick = { more = false; sortByName = !sortByName })
+                                }
                             }
                         }
+                        Text(stringResource(R.string.config_library_description), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CoreType.entries.forEach { core ->
-                                FilterChip(importCore == core, { importCore = core }, { Text(core.title()) })
-                            }
+                            Button(onClick = onSubscribe) { Text(stringResource(R.string.add_subscription)) }
+                            OutlinedButton(onClick = { importing = true }) { Text(stringResource(R.string.import_file)) }
                         }
-                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
-                            label = { Text(stringResource(R.string.config_search)) }, singleLine = true)
+                        if (documents.isNotEmpty() || library.unreadable.isNotEmpty()) {
+                            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                                label = { Text(stringResource(R.string.config_search)) }, singleLine = true)
+                        }
                     }
                     if (documents.isEmpty() && library.unreadable.isEmpty()) item {
                         Text(stringResource(R.string.config_studio_empty))
@@ -274,11 +336,11 @@ fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (Stri
                     items(if (sortByName) visible.sortedBy { it.name.lowercase() } else visible, key = ConfigDocument::id) { document ->
                         Card(onClick = { open(document) }, modifier = Modifier.fillMaxWidth()) {
                             ListItem(overlineContent = { Text(document.targetCore.title()) },
-                                supportingContent = { Text(stringResource(R.string.config_studio_revision, document.revision)) },
+                                supportingContent = { Text(stringResource(if (document.source != null) R.string.nav_subscriptions else R.string.profile_source_file_summary)) },
                                 trailingContent = {
                                     TextButton(onClick = { onStart(document.id) },
                                         enabled = document.source == null || document.nativeSnapshotId != null
-                                    ) { Text(stringResource(R.string.profile_start)) }
+                                    ) { Text(stringResource(R.string.home_connect)) }
                                 }) { Text(document.name) }
                         }
                     }
@@ -319,6 +381,7 @@ fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (Stri
             }
         },
     )
+    }
 }
 
 @Composable
@@ -357,6 +420,7 @@ private fun ConfigDetails(
     var section by rememberSaveable { mutableStateOf(sections.first()) }
     var editing by remember { mutableStateOf<Pair<ConfigDocument, String>?>(null) }
     var deleting by rememberSaveable { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(false) }
     val resources by model.resources.collectAsStateWithLifecycle(emptyList())
     val strings = LocalResources.current
     val usage = remember(document, strings.configuration.locales) { document.usage(strings::getString) }
@@ -392,6 +456,10 @@ private fun ConfigDetails(
     LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
+            TextButton(onClick = back) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                Text(stringResource(R.string.back_to_profiles))
+            }
             Text(document.name, style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.config_studio_revision, document.revision), color = MaterialTheme.colorScheme.primary)
             Text(stringResource(R.string.config_studio_core, document.targetCore.title()), style = MaterialTheme.typography.labelLarge)
@@ -404,33 +472,33 @@ private fun ConfigDetails(
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Button(onClick = onStart, enabled = available && validation?.isValid != false) {
-                    Text(stringResource(if (tun) R.string.profile_start_tun else R.string.config_studio_generate))
+                    Text(stringResource(R.string.home_connect))
                 }
                 TextButton(enabled = available, onClick = { model.perform { editing = document to model.read(document) } }) {
                     Text(stringResource(if (native) R.string.profile_editor_title else R.string.edit_json))
                 }
-                if (native) TextButton(onClick = { model.perform { open(model.normalize(document)) } }) {
-                    Text(stringResource(R.string.normalize_config))
-                }
-                TextButton(enabled = available, onClick = { export(ExportFormat.Document) }) {
-                    Text(stringResource(R.string.config_studio_export))
-                }
-                TextButton(enabled = available, onClick = { export(ExportFormat.Encrypted) }) {
-                    Text(stringResource(R.string.age_export))
-                }
-                if (!native) {
-                    val withResources = document.providers.isNotEmpty() || document.geoResources.isNotEmpty()
-                    if (!withResources) TextButton(enabled = available, onClick = { export(ExportFormat.Native) }) {
-                        Text(stringResource(R.string.export_native))
+                androidx.compose.foundation.layout.Box {
+                    IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
+                    DropdownMenu(more, { more = false }) {
+                        if (native) DropdownMenuItem(text = { Text(stringResource(R.string.normalize_config)) },
+                            onClick = { more = false; model.perform { open(model.normalize(document)) } })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.config_studio_export)) }, enabled = available,
+                            onClick = { more = false; export(ExportFormat.Document) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.age_export)) }, enabled = available,
+                            onClick = { more = false; export(ExportFormat.Encrypted) })
+                        if (!native) {
+                            val withResources = document.providers.isNotEmpty() || document.geoResources.isNotEmpty()
+                            if (!withResources) DropdownMenuItem(text = { Text(stringResource(R.string.export_native)) }, enabled = available,
+                                onClick = { more = false; export(ExportFormat.Native) })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.export_bundle)) }, enabled = available,
+                                onClick = { more = false; export(ExportFormat.Bundle) })
+                        }
+                        DropdownMenuItem(text = { Text(stringResource(R.string.copy_config)) }, enabled = available,
+                            onClick = { more = false; model.perform { open(model.repository.duplicate(document)) } })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.profile_delete)) },
+                            onClick = { more = false; deleting = true })
                     }
-                    TextButton(enabled = available, onClick = { export(ExportFormat.Bundle) }) {
-                        Text(stringResource(R.string.export_bundle))
-                    }
                 }
-                TextButton(enabled = available, onClick = { model.perform { open(model.repository.duplicate(document)) } }) {
-                    Text(stringResource(R.string.copy_config))
-                }
-                TextButton(onClick = { deleting = true }) { Text(stringResource(R.string.profile_delete)) }
             }
             if (!available) Text(stringResource(R.string.update_first))
             if (validation?.isValid == false) {
@@ -479,20 +547,18 @@ private fun RevisionItem(version: ConfigRevisionInfo, canRestore: Boolean, resto
 }
 
 @Composable
-private fun GenerateAgeKeys(model: ConfigStudioViewModel) {
-    var generate by rememberSaveable { mutableStateOf(false) }
+private fun GenerateAgeKeys(model: ConfigStudioViewModel, generate: Boolean, onDismiss: () -> Unit) {
     val publicKey by model.publicKey.collectAsStateWithLifecycle()
     val saveIdentity = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        generate = false
+        onDismiss()
         if (uri != null) model.perform { model.publicKey.value = model.repository.generateIdentity(uri) }
     }
     val saveRecipient = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) model.savePublicKey(uri)
     }
-    TextButton(onClick = { generate = true }) { Text(stringResource(R.string.age_generate)) }
     if (generate || publicKey != null) {
         fun dismiss() {
-            generate = false
+            onDismiss()
             model.publicKey.value = null
         }
         AlertDialog(

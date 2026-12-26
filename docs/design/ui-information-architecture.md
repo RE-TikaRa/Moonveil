@@ -6,19 +6,24 @@
 
 | Destination | Tabs and actions |
 | --- | --- |
-| Home | Status, current session, reconnect, VPN permission, PAC export, proxy groups, rule list |
-| Configuration | Document studio, subscription sources, application allow or deny policy |
-| Tools | Connections, resource management, logs, diagnostics, settings and backups |
+| Home | Connection status, profile selection, VPN or local proxy mode, connect, disconnect, reload, PAC export |
+| Proxies | Proxy groups, member selection, routing mode, search and latency |
+| Configuration | All profiles, subscription sources, application allow or deny policy |
+| Tools | Connections, live rules, resource management, logs, diagnostics, settings and backups |
+
+Home offers subscription and file import actions when no readable profiles exist. Successful imports select the profile and return to Home without starting network traffic. A saved runtime request supplies the initial selection when available. VPN permission is requested when connecting in VPN mode. The connection mode cannot change during a running session. Selecting another profile during a session exposes an explicit switch-and-connect action.
 
 ## Configuration
 
-The studio uses a navigable list-detail scaffold. Search matches the document title and node names. Name and recent-update sorting are view preferences. A corrupt head opens its history independently. The history query reads revision numbers and timestamps. Restore creates a new revision.
+The profile library uses a navigable list-detail scaffold. Subscription and file import are primary actions. The import dialog chooses the native configuration core. Profile creation, age key generation and sorting are in the library menu. Search matches the document title and node names. Name and recent-update sorting are view preferences. A corrupt head opens its history independently. The history query reads revision numbers and timestamps. Restore creates a new revision.
 
 A graph editor exposes nodes, outbounds, rules, inbounds, shared accounts, DNS, resources, merges, scripts and history. Adding the first node creates a proxy and a default route if the rule list is empty. Changing an existing proxy's target preserves its ID. References can be inspected before deletion. Group members are selectable by name and chain order is shown numerically.
 
 The rule list expands or collapses child branches. Moving rules respects sibling scope and keeps defaults last. The condition editor supports nested conjunctions and disjunctions. Its fields depend on the selected type. Inbound, user and provider references use choices from the document. The selected core and field path identify unsupported mappings, which block generation. A partial result presents its reason and a capability acknowledgement.
 
 Native documents offer an original-text editor, a separate normalized copy, transformations, export and history. Conversion applies enabled document patches and scripts once to the original format. Application settings remain global. The source remains a distinct subscription or local file. A subscription without a snapshot can be updated before starting. The file picker uses the Storage Access Framework. Subscription QR codes encode a URL, display name and core. Both supported install schemes display the source host and core for confirmation before downloading.
+
+The subscription dialog asks for its URL and configuration format. Names are optional and use the source host when empty. Update intervals, request headers, proxy downloads and file-backed sources are available under advanced options. Source cards emphasize connection or initial download and keep editing, updates, sharing and deletion in their menu. Profile details emphasize connection and editing, with export and document management in their menu.
 
 ## Runtime and tools
 

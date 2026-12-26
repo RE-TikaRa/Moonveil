@@ -37,9 +37,10 @@ class ProfileViewModel(
         perform { repository.scheduleAll() }
     }
 
-    fun save(profile: Profile) = perform {
+    fun save(profile: Profile, ready: (String) -> Unit = {}) = perform {
         repository.save(profile)
         if (profile.snapshotId == null) refresh(profile)
+        ready(profile.id)
     }
 
     fun delete(profile: Profile) = perform { repository.delete(profile) }
