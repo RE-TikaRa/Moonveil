@@ -254,4 +254,14 @@
     <string name="sort_delay">低延迟优先</string>
     <string name="test_delay">测速</string>
     <string name="proxy_unreachable">不可达</string>
+    <string name="connections_stats_only">Xray 提供入站、出站和流量统计，当前接口不提供逐条连接。</string>
+    <string name="connection_rule_notice">新规则会排在最前。原生配置会另存为编排副本，保存后自动启用。</string>
+    <string name="connections_search">搜索域名、地址、应用或规则</string>
+    <string name="runtime_memory">内存 %s</string>
+    <string name="runtime_uptime">已运行 %s</string>
+    <string name="handler_count">入站 %1$d · 出站 %2$d</string>
+    <string name="close_all">关闭全部连接</string>
+    <string name="logs_export">导出筛选结果</string>
+    <string name="logs_clear">清空日志</string>
+    <string name="logs_restart">重启日志服务</string>
 </resources>

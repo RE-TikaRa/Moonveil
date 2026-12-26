@@ -1,6 +1,30 @@
 package com.tikara.moonveil.ui.runtime
 
+import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.ConfigRepository
+import com.tikara.moonveil.core.config.ConfigValidator
+import com.tikara.moonveil.core.config.RawConfigImporter
+import com.tikara.moonveil.core.config.RouteCondition
+import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.runtime.RuntimeLog
+import com.tikara.moonveil.core.runtime.RuntimeMonitor
+import com.tikara.moonveil.core.runtime.StartRequest
+import com.tikara.moonveil.core.vpn.MoonveilVpnService
+import com.tikara.moonveil.ui.config.RuleEditor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +37,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
@@ -21,6 +46,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
@@ -29,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.clash.MihomoRuntimeFactory
+import com.tikara.moonveil.core.clash.RuntimePage
 import com.tikara.moonveil.core.clash.MihomoRuntimeViewModel
 import com.tikara.moonveil.core.model.ConnectionInfo
 import com.tikara.moonveil.core.model.LogEntry
@@ -51,49 +80,186 @@ fun RulesScreen(innerPadding: PaddingValues) {
             items(state.rules) { rule -> RuleCard(rule) }
         }
     }
-    LaunchedEffect(Unit) { viewModel.refresh() }
+    LaunchedEffect(Unit) { viewModel.show(RuntimePage.Rules) }
 }
 
 @Composable
 fun ConnectionsScreen(innerPadding: PaddingValues) {
-    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(LocalContext.current))
+    val app = LocalContext.current.applicationContext
+    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(app))
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val emptyText = stringResource(R.string.connections_empty)
+    val status by viewModel.status.collectAsStateWithLifecycle()
+    val active = status.session
+    val configs = remember { ConfigRepository(app) }
+    val scope = rememberCoroutineScope()
+    var selected by remember(active) { mutableStateOf<ConnectionInfo?>(null) }
+    var editing by remember(active) { mutableStateOf<ConfigDocument?>(null) }
+    var failure by remember(active) { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val emptyText = stringResource(if (state.core == CoreType.Xray) R.string.connections_stats_only else R.string.connections_empty)
+    LaunchedEffect(Unit) { viewModel.show(RuntimePage.Connections) }
+    selected?.let { connection ->
+        val doc = editing
+        if (doc != null) {
+            RuleEditor(doc, suggestions = connection.conditions(), onDismiss = { editing = null }) { rule ->
+                scope.launch {
+                    runCatching {
+                        check(active == RuntimeMonitor.status.value.session) { "运行中的配置已改变" }
+                        val next = doc.copy(routeRules = listOf(rule) + doc.routeRules)
+                        val context = com.tikara.moonveil.core.generator.GenerationContext(app.cacheDir, tunEnabled = active?.tunEnabled == true)
+                        com.tikara.moonveil.core.generator.CoreGeneratorFactory().create(next.targetCore).validate(next, context).requireValid()
+                        configs.save(next, "connection")
+                        if (next.id == active?.profileId) app.startService(MoonveilVpnService.reloadIntent(app))
+                        else app.startForegroundService(MoonveilVpnService.startIntent(app, StartRequest(next.id, active?.tunEnabled == true)))
+                    }.onSuccess { selected = null; editing = null }.onFailure { failure = it.message }
+                }
+            }
+        } else AlertDialog(
+            onDismissRequest = { selected = null },
+            title = { Text(connection.destination) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(listOf(connection.network.uppercase(), connection.source, connection.destinationIp,
+                        connection.packageName, connection.processPath, connection.startedAt).filter(String::isNotBlank).joinToString("\n"))
+                    Text(connection.chains.joinToString(" → "))
+                    Text(connection.rule)
+                    Text(traffic(app, connection.upload, connection.download))
+                    Text(stringResource(R.string.connection_rule_notice))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        runCatching {
+                            val current = requireNotNull(configs.find(requireNotNull(active).profileId))
+                            check(current.revision == active.revision) { "配置已有新版本，请重载后再添加规则" }
+                            editing = if (current.nativeSnapshotId == null) current else withContext(Dispatchers.IO) {
+                                RawConfigImporter().import(configs.raw(current), current.targetCore, "${current.name} · 编排")
+                                    .copy(platformPolicy = current.platformPolicy)
+                            }
+                        }.onFailure { failure = it.message }
+                    }
+                }) { Text(stringResource(R.string.config_studio_add_rule)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.closeConnection(connection.id); selected = null }) {
+                    Text(stringResource(R.string.connection_close))
+                }
+            },
+        )
+    }
+    failure?.let { message ->
+        AlertDialog(onDismissRequest = { failure = null }, text = { Text(RuntimeLog.redact(message)) },
+            confirmButton = { TextButton(onClick = { failure = null }) { Text(stringResource(R.string.profile_editor_close)) } })
+    }
     RuntimeHeader(
         title = stringResource(R.string.connections_title),
         innerPadding = innerPadding,
         error = state.error,
         onRefresh = viewModel::refresh,
     ) {
+        item {
+            val stats = state.statistics
+            Text(traffic(app, stats.upload, stats.download), style = MaterialTheme.typography.titleMedium)
+            stats.memory?.let { Text(stringResource(R.string.runtime_memory, Formatter.formatFileSize(app, it))) }
+            stats.uptimeSeconds?.let { Text(stringResource(R.string.runtime_uptime, android.text.format.DateUtils.formatElapsedTime(it))) }
+            if (state.core == CoreType.Xray) {
+                Text(stringResource(R.string.handler_count, stats.inbounds.size, stats.outbounds.size))
+            }
+        }
         if (state.connections.isEmpty()) {
             emptyRuntimeCard(emptyText)
         } else {
-            items(state.connections, key = ConnectionInfo::id) { connection ->
-                ConnectionCard(connection) { viewModel.closeConnection(connection.id) }
+            item {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.connections_search)) }, singleLine = true)
+                TextButton(onClick = viewModel::closeAll) { Text(stringResource(R.string.close_all)) }
+            }
+            val filtered = state.connections.filter {
+                listOf(it.destination, it.destinationIp, it.packageName, it.processPath, it.rule).any { field -> field.contains(query, true) }
+            }
+            items(filtered, key = ConnectionInfo::id) { connection ->
+                Card(onClick = { selected = connection }, modifier = Modifier.fillMaxWidth()) {
+                    ListItem(
+                        overlineContent = { Text(listOf(connection.packageName, connection.network, connection.rule)
+                            .filter(String::isNotEmpty).joinToString(" · ")) },
+                        supportingContent = { Text(connection.chains.joinToString(" → ") + "\n" + traffic(app, connection.upload, connection.download)) },
+                        trailingContent = {
+                            TextButton(onClick = { viewModel.closeConnection(connection.id) }) { Text(stringResource(R.string.connection_close)) }
+                        },
+                    ) { Text(connection.destination) }
+                }
             }
         }
     }
-    LaunchedEffect(Unit) { viewModel.refresh() }
+}
+
+private fun traffic(context: android.content.Context, upload: Long, download: Long) =
+    "↑ ${Formatter.formatFileSize(context, upload)}   ↓ ${Formatter.formatFileSize(context, download)}"
+
+private fun ConnectionInfo.conditions() = buildList {
+    if (host.isNotBlank()) {
+        add(RouteCondition.Domain(host))
+        add(RouteCondition.DomainSuffix(host))
+    }
+    if (destinationIp.isNotBlank()) {
+        val address = destinationIp + if (':' in destinationIp) "/128" else "/32"
+        if (ConfigValidator.validCidr(address)) add(RouteCondition.IpCidr(address))
+    }
+    if (packageName.isNotBlank()) add(RouteCondition.Package(packageName))
+    if (processPath.isNotBlank()) add(RouteCondition.ProcessPath(processPath))
+    if (destinationPort > 0) add(RouteCondition.Port(destinationPort))
+    if (network in setOf("tcp", "udp")) add(RouteCondition.Network(network))
 }
 
 @Composable
 fun LogsScreen(innerPadding: PaddingValues) {
-    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(LocalContext.current))
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(context))
+    val logs by viewModel.logs.collectAsStateWithLifecycle()
+    val status by viewModel.status.collectAsStateWithLifecycle()
     val emptyText = stringResource(R.string.logs_empty)
-    RuntimeHeader(
-        title = stringResource(R.string.logs_title),
-        innerPadding = innerPadding,
-        error = state.error,
-        onRefresh = viewModel::refresh,
-    ) {
-        if (state.logs.isEmpty()) {
-            emptyRuntimeCard(emptyText)
-        } else {
-            items(state.logs) { log -> LogCard(log) }
+    val scope = rememberCoroutineScope()
+    var query by rememberSaveable { mutableStateOf("") }
+    var level by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val visible = logs.asReversed().filter {
+        (level.isEmpty() || it.level == level) && (it.message.contains(query, true) || it.level.contains(query, true))
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { output ->
+                        visible.asReversed().forEach { log ->
+                            output.write("${java.time.Instant.ofEpochMilli(log.timestamp)} [${log.level}] ${RuntimeLog.redact(log.message)}\n")
+                        }
+                    }
+                }
+            }.onFailure { error = it.message }
         }
     }
-    LaunchedEffect(Unit) { viewModel.refresh() }
+    RuntimeHeader(title = stringResource(R.string.logs_title), innerPadding = innerPadding, error = error, onRefresh = null) {
+        item {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.logs_search)) }, singleLine = true)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("error", "warning", "info", "debug").forEach { name ->
+                    FilterChip(level == name, { level = if (level == name) "" else name }, { Text(name) })
+                }
+            }
+            FlowRow {
+                TextButton(onClick = { export.launch("moonveil.log") }, enabled = visible.isNotEmpty()) {
+                    Text(stringResource(R.string.logs_export))
+                }
+                TextButton(onClick = { scope.launch(Dispatchers.IO) { RuntimeLog.clear() } }) { Text(stringResource(R.string.logs_clear)) }
+                if (status.session?.coreType == CoreType.Xray) {
+                    TextButton(onClick = viewModel::restartLogger) { Text(stringResource(R.string.logs_restart)) }
+                }
+            }
+        }
+        if (visible.isEmpty()) emptyRuntimeCard(emptyText) else items(visible) { LogCard(it) }
+    }
 }
 
 @Composable
@@ -101,7 +267,7 @@ private fun RuntimeHeader(
     title: String,
     innerPadding: PaddingValues,
     error: String?,
-    onRefresh: () -> Unit,
+    onRefresh: (() -> Unit)?,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     Column(
@@ -116,7 +282,7 @@ private fun RuntimeHeader(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(title, style = MaterialTheme.typography.headlineSmall)
-            IconButton(onClick = onRefresh) {
+            if (onRefresh != null) IconButton(onClick = onRefresh) {
                 Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.runtime_refresh))
             }
         }
@@ -157,25 +323,8 @@ private fun RuleCard(rule: RuleInfo) {
 }
 
 @Composable
-private fun ConnectionCard(connection: ConnectionInfo, onClose: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        ListItem(
-            overlineContent = { Text(connection.source) },
-            supportingContent = {
-                Text(connection.destination + " · " + connection.rule)
-            },
-            trailingContent = {
-                TextButton(onClick = onClose) {
-                    Text(stringResource(R.string.connection_close))
-                }
-            },
-        ) { Text(connection.chains.joinToString(" → ")) }
-    }
-}
-
-@Composable
 private fun LogCard(log: LogEntry) {
     ListItem(
-        overlineContent = { Text(log.level) },
+        overlineContent = { Text("${java.text.DateFormat.getTimeInstance().format(java.util.Date(log.timestamp))} · ${log.level}") },
     ) { Text(log.message) }
 }

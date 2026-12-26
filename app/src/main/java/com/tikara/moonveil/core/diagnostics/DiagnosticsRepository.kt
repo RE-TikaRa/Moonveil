@@ -1,0 +1,80 @@
+package com.tikara.moonveil.core.diagnostics
+
+import android.content.Context
+import android.net.Uri
+import com.tikara.moonveil.core.config.ConfigRepository
+import com.tikara.moonveil.core.config.ConfigValidator
+import com.tikara.moonveil.core.profile.moonveilDataStore
+import com.tikara.moonveil.core.runtime.RuntimeMonitor
+import com.tikara.moonveil.core.runtime.RuntimeLog
+import com.tikara.moonveil.core.settings.AppSettingsStore
+import com.tikara.moonveil.BuildConfig
+import com.tikara.moonveil.core.model.CoreState
+import com.tikara.moonveil.core.resource.ResourceRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+class DiagnosticsRepository(
+    context: Context,
+) {
+    private val appContext = context.applicationContext
+    private val configRepository = ConfigRepository(appContext)
+    private val settingsStore = AppSettingsStore(appContext.moonveilDataStore)
+
+    suspend fun collect(): String = withContext(Dispatchers.IO) {
+        val documents = configRepository.documents.first()
+        val settings = settingsStore.settings.first()
+        val runtime = RuntimeMonitor.status.value
+        val session = runtime.session
+        val resources = ResourceRepository(appContext).resources.first()
+        JSONObject()
+            .put("generatedAt", System.currentTimeMillis())
+            .put("packageName", appContext.packageName)
+            .put("versions", JSONObject().put("app", BuildConfig.VERSION_NAME)
+                .put("mihomo", BuildConfig.MIHOMO_VERSION).put("xray", BuildConfig.XRAY_VERSION)
+                .put("singBox", BuildConfig.SINGBOX_VERSION).put("api", android.os.Build.VERSION.SDK_INT))
+            .put("status", runtime.state.javaClass.simpleName)
+            .put("runtime", (runtime.state as? CoreState.Running)?.version)
+            .put("error", runtime.error?.let(RuntimeLog::redact))
+            .put("coreSession", session?.let {
+                JSONObject()
+                    .put("profile", documents.indexOfFirst { doc -> doc.id == it.profileId })
+                    .put("coreType", it.coreType.name)
+                    .put("tunEnabled", it.tunEnabled)
+                    .put("revision", it.revision)
+                    .put("startedAt", runtime.startedAt)
+            } ?: JSONObject.NULL)
+            .put("settings", JSONObject()
+                .put("tunEnabled", settings.tunEnabled)
+                .put("ipv6Enabled", settings.ipv6Enabled)
+                .put("dnsEnabled", settings.dnsEnabled)
+                .put("dnsMode", settings.dnsMode)
+                .put("ipv4Enabled", settings.ipv4Enabled))
+            .put("logs", JSONArray(RuntimeLog.entries.value.takeLast(100).map {
+                JSONObject().put("time", it.timestamp).put("level", it.level).put("message", RuntimeLog.redact(it.message))
+            }))
+            .put("configurations", JSONArray(documents.map { document ->
+                val validation = ConfigValidator.validate(document)
+                JSONObject()
+                    .put("targetCore", document.targetCore.name)
+                    .put("revision", document.revision)
+                    .put("valid", validation.isValid)
+                    .put("issueCount", validation.issues.size)
+            }))
+            .put("resources", JSONArray(resources.map {
+                JSONObject().put("kind", it.kind.name).put("format", it.type)
+                    .put("lastUpdated", it.lastSuccessAt).put("failed", it.lastFailure != null)
+                    .put("revision", it.sha256?.take(12))
+            }))
+            .toString(2)
+    }
+
+    suspend fun export(destination: Uri, report: String) = withContext(Dispatchers.IO) {
+        val output = appContext.contentResolver.openOutputStream(destination)
+            ?: error("Unable to open diagnostics destination")
+        output.use { it.write(report.toByteArray()) }
+    }
+}
