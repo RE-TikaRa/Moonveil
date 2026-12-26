@@ -126,6 +126,12 @@ abstract class TargetGenerator(final override val coreType: CoreType) : CoreConf
             if (mihomo && item !is OutboundDefinition.Direct && item !is OutboundDefinition.Block &&
                 (item.name in setOf("DIRECT", "REJECT", "GLOBAL", "PASS", "COMPATIBLE") || ',' in item.name)
             ) reject("$path.name", "名称与内置策略或规则分隔符冲突")
+            if (singBox && item.name == "GLOBAL" && item !is OutboundDefinition.Group) {
+                reject("$path.name", "GLOBAL 用于全局代理组")
+            }
+            if (singBox && item.name == "direct" && outbounds.values.none { it is OutboundDefinition.Direct }) {
+                reject("$path.name", "direct 与默认直连出站冲突")
+            }
             if (item is OutboundDefinition.Group) {
                 val capability = capabilities.first { it.path == item.type.capability() }
                 val key = "${coreType.name}.${capability.path}"

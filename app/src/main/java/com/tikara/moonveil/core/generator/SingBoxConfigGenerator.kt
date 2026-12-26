@@ -44,6 +44,16 @@ class SingBoxConfigGenerator : TargetGenerator(CoreType.SingBox) {
         if (graph.context.tunEnabled || graph.routes.any { rule -> rule.condition.terms().any { it is RouteCondition.Protocol } }) {
             rules.put(JSONObject().put("action", "sniff"))
         }
+        rules.put(JSONObject().put("clash_mode", "Direct").put("outbound", graph.direct))
+        val proxies = graph.document.outbounds.filter {
+            it is OutboundDefinition.Proxy || it is OutboundDefinition.Chain || it is OutboundDefinition.Group
+        }.map { graph.tag(it.id) }
+        if (proxies.isNotEmpty()) {
+            if ("GLOBAL" !in proxies) {
+                outbounds.put(JSONObject().put("type", "selector").put("tag", "GLOBAL").put("outbounds", JSONArray(proxies)))
+            }
+            rules.put(JSONObject().put("clash_mode", "Global").put("outbound", "GLOBAL"))
+        }
         for (rule in graph.routes) {
             val target = (rule.action as? RouteAction.Outbound)?.let { graph.byId.getValue(it.outboundId) }
             val value = condition(rule.condition, graph)

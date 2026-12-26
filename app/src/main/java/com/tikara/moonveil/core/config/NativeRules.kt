@@ -30,7 +30,19 @@ internal class NativeRules(
                 }
             }
             CoreType.SingBox -> {
+                val direct = root.objects("outbounds").firstOrNull { it.string("type") == "direct" }?.string("tag")
                 for (rule in root.optJSONObject("route")?.objects("rules").orEmpty()) {
+                    if (rule.has("clash_mode")) {
+                        val expected = when (rule.string("clash_mode")) {
+                            "Direct" -> direct
+                            "Global" -> "GLOBAL"
+                            else -> null
+                        }
+                        require(rules.isEmpty() && rule.length() == 2 && expected != null &&
+                            rule.string("outbound") == expected && expected in outbounds
+                        ) { "自定义模式规则需要保留原文" }
+                        continue
+                    }
                     val action = when (val kind = rule.optString("action", "route")) {
                         "route" -> target(rule.getString("outbound"))
                         "reject" -> RouteAction.Block

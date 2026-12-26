@@ -30,6 +30,7 @@ data class MihomoRuntimeState(
     val loading: Boolean = false,
     val groups: List<ProxyGroup> = emptyList(),
     val mode: String? = null,
+    val modes: List<String> = emptyList(),
     val labels: Map<String, String> = emptyMap(),
     val rules: List<RuleInfo> = emptyList(),
     val connections: List<ConnectionInfo> = emptyList(),
@@ -80,10 +81,14 @@ class MihomoRuntimeViewModel(private val libraries: File) : ViewModel() {
             } else {
                 val client = session.clash()
                 when (section) {
-                    RuntimePage.Groups -> current.value.copy(
-                        groups = client.proxyGroups(),
-                        mode = JSONObject(client.currentConfiguration()).optString("mode").lowercase(),
-                    )
+                    RuntimePage.Groups -> {
+                        val config = JSONObject(client.currentConfiguration())
+                        val modes = if (session.coreType == CoreType.SingBox) {
+                            val list = config.getJSONArray("mode-list")
+                            List(list.length()) { list.getString(it) }
+                        } else listOf("rule", "global", "direct")
+                        current.value.copy(groups = client.proxyGroups(), mode = config.optString("mode"), modes = modes)
+                    }
                     RuntimePage.Rules -> current.value.copy(rules = client.rules())
                     RuntimePage.Connections -> {
                         val (statistics, connections) = client.connectionSnapshot()

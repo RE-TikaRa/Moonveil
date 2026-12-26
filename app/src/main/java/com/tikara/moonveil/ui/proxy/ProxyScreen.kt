@@ -78,12 +78,16 @@ fun ProxyScreen(innerPadding: PaddingValues) {
         }
         item {
             Text(state.core?.title().orEmpty(), style = MaterialTheme.typography.titleMedium)
-            if (state.core != CoreType.Xray && !state.mode.isNullOrBlank()) {
+            if (state.modes.size > 1) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val modes = listOf("rule" to R.string.proxy_mode_rule, "global" to R.string.proxy_mode_global,
-                        "direct" to R.string.proxy_mode_direct)
-                    for ((value, title) in modes) {
-                        FilterChip(value == state.mode, { viewModel.setMode(value) }, { Text(stringResource(title)) })
+                    for (mode in state.modes) {
+                        val title = when (mode.lowercase()) {
+                            "rule" -> stringResource(R.string.proxy_mode_rule)
+                            "global" -> stringResource(R.string.proxy_mode_global)
+                            "direct" -> stringResource(R.string.proxy_mode_direct)
+                            else -> mode
+                        }
+                        FilterChip(mode.equals(state.mode, true), { viewModel.setMode(mode) }, { Text(title) })
                     }
                 }
             }
@@ -93,6 +97,11 @@ fun ProxyScreen(innerPadding: PaddingValues) {
         }
         if (state.groups.isEmpty() && !state.loading) item { Text(stringResource(R.string.proxy_groups_empty)) }
         state.groups.forEach { group ->
+            val selectable = when (state.core) {
+                CoreType.SingBox -> group.type == "Selector"
+                CoreType.Mihomo -> group.type in setOf("Selector", "URLTest", "Fallback")
+                else -> true
+            }
             val all = group.proxies.filter { label(it).contains(query, true) || label(group.name).contains(query, true) }
             if (all.isEmpty()) return@forEach
             val members = if (fastestFirst) all.sortedBy { name ->
@@ -108,7 +117,8 @@ fun ProxyScreen(innerPadding: PaddingValues) {
                 val delay = group.delays[tag]
                 ListItem(
                     leadingContent = {
-                        RadioButton(selected = tag == group.now, onClick = { viewModel.selectProxy(group.name, tag) })
+                        RadioButton(selected = tag == group.now, enabled = selectable,
+                            onClick = { viewModel.selectProxy(group.name, tag) })
                     },
                     trailingContent = {
                         if (state.core != CoreType.Xray) {
