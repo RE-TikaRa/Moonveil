@@ -10,6 +10,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -52,13 +53,17 @@ class ConfigRepository(context: Context) {
 
     suspend fun saveNative(document: ConfigDocument, raw: String, source: String): ConfigDocument =
         withContext(Dispatchers.IO) {
-            ConfigValidator.validate(document).requireValid()
             parseNativeConfig(raw, document.targetCore)
+            saveSnapshot(document, raw.encodeToByteArray(), source)
+        }
+
+    internal suspend fun saveSnapshot(document: ConfigDocument, bytes: ByteArray, source: String): ConfigDocument =
+        withContext(Dispatchers.IO + NonCancellable) {
+            ConfigValidator.validate(document).requireValid()
             val id = UUID.randomUUID().toString()
             val path = "raw-configs/${document.id}/$id.${document.targetCore.configExtension}"
             val file = File(app.filesDir, path)
             file.parentFile?.mkdirs()
-            val bytes = raw.encodeToByteArray()
             val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
             file.writeBytes(bytes)
             try {
@@ -74,11 +79,13 @@ class ConfigRepository(context: Context) {
             }
         }
 
-    suspend fun raw(document: ConfigDocument): String = withContext(Dispatchers.IO) {
+    suspend fun raw(document: ConfigDocument): String = snapshot(document).decodeToString()
+
+    private suspend fun snapshot(document: ConfigDocument): ByteArray = withContext(Dispatchers.IO) {
         val id = requireNotNull(document.nativeSnapshotId) { "请先更新订阅" }
         val entry = requireNotNull(dao.rawSnapshot(document.id, id)) { "找不到配置原文" }
         require(entry.coreType == document.targetCore.name) { "配置原文与目标核心不匹配" }
-        File(app.filesDir, entry.filePath).readText()
+        File(app.filesDir, entry.filePath).readBytes()
     }
 
     suspend fun restore(document: ConfigDocument, revision: Long): ConfigDocument {
@@ -91,7 +98,7 @@ class ConfigRepository(context: Context) {
     suspend fun duplicate(document: ConfigDocument): ConfigDocument {
         val copy = document.copy(id = UUID.randomUUID().toString(), name = "${document.name} · 副本",
             revision = 0, source = null, nativeSnapshotId = null)
-        return if (document.nativeSnapshotId != null) saveNative(copy, raw(document), "copy") else save(copy, "copy")
+        return if (document.nativeSnapshotId != null) saveSnapshot(copy, snapshot(document), "copy") else save(copy, "copy")
     }
 
     suspend fun normalize(document: ConfigDocument): ConfigDocument = withContext(Dispatchers.IO) {
@@ -122,8 +129,7 @@ class ConfigRepository(context: Context) {
 
     suspend fun export(documentId: String, destination: Uri, recipient: Uri? = null) = withContext(Dispatchers.IO) {
         val document = requireNotNull(find(documentId)) { "找不到配置" }
-        val payload = if (document.nativeSnapshotId != null) raw(document) else ConfigCodec.encode(document)
-        val bytes = payload.encodeToByteArray()
+        val bytes = if (document.nativeSnapshotId != null) snapshot(document) else ConfigCodec.encode(document).encodeToByteArray()
         val data = if (recipient == null) bytes else Age.encrypt(bytes, readFile(recipient))
         output(destination).use { it.write(data) }
     }

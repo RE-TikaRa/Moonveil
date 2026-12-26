@@ -3,6 +3,7 @@ package com.tikara.moonveil.core.profile
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -25,6 +26,8 @@ val Context.moonveilDataStore: DataStore<Preferences> by preferencesDataStore(na
 class ProfileStore(
     private val dataStore: DataStore<Preferences>,
 ) {
+    private fun migratedKey(id: String) = booleanPreferencesKey("profile_migrated_$id")
+
     val previousProfiles: Flow<List<Profile>> = dataStore.data.map { preferences ->
         val ids = preferences[stringPreferencesKey(PROFILE_IDS)]
             ?.split('|')
@@ -32,6 +35,7 @@ class ProfileStore(
             .orEmpty()
 
         ids.mapNotNull { id ->
+            if (preferences[migratedKey(id)] == true) return@mapNotNull null
             val name = preferences[stringPreferencesKey(PROFILE_NAME + id)] ?: return@mapNotNull null
             val sourceType = preferences[stringPreferencesKey(PROFILE_SOURCE_TYPE + id)] ?: return@mapNotNull null
             val sourceValue = preferences[stringPreferencesKey(PROFILE_SOURCE_VALUE + id)] ?: return@mapNotNull null
@@ -57,19 +61,6 @@ class ProfileStore(
     }
 
     suspend fun migrated(id: String) {
-        dataStore.edit { preferences ->
-            val ids = preferences[stringPreferencesKey(PROFILE_IDS)]
-                ?.split('|')
-                ?.filter { it.isNotBlank() && it != id }
-                .orEmpty()
-            preferences[stringPreferencesKey(PROFILE_IDS)] = ids.joinToString("|")
-            preferences.remove(stringPreferencesKey(PROFILE_NAME + id))
-            preferences.remove(stringPreferencesKey(PROFILE_SOURCE_TYPE + id))
-            preferences.remove(stringPreferencesKey(PROFILE_SOURCE_VALUE + id))
-            preferences.remove(stringPreferencesKey(PROFILE_CORE_TYPE + id))
-            preferences.remove(stringPreferencesKey(PROFILE_INTERVAL + id))
-            preferences.remove(stringPreferencesKey(PROFILE_CONTENT_FILE + id))
-            preferences.remove(stringPreferencesKey(PROFILE_LAST_UPDATED + id))
-        }
+        dataStore.edit { it[migratedKey(id)] = true }
     }
 }

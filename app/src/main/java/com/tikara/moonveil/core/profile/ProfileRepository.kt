@@ -7,6 +7,7 @@ import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.ConfigSource
 import com.tikara.moonveil.core.model.Profile
 import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
+import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import java.io.File
 import java.io.IOException
@@ -14,6 +15,7 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -61,14 +63,22 @@ class ProfileRepository(context: Context) {
         migration.withLock {
             val store = ProfileStore(app.moonveilDataStore)
             for (profile in store.previousProfiles.first()) {
-                val previous = configs.find(profile.id)
-                if (previous?.source == null) {
-                    val document = profile.document(previous)
-                    val file = profile.snapshotId?.let { File(app.filesDir, it) }
-                    if (file != null && file.isFile) configs.saveNative(document, file.readText(), "profile")
-                    else configs.save(document, "profile")
+                try {
+                    val document = profile.document(null)
+                    val previous = configs.find(profile.id)
+                    if (previous == null) {
+                        val file = profile.snapshotId?.let { File(app.filesDir, it) }
+                        if (file != null && file.isFile) configs.saveSnapshot(document, file.readBytes(), "profile")
+                        else configs.save(document, "profile")
+                    } else {
+                        check(previous.source != null) { "同名标识已用于本地配置" }
+                    }
+                    store.migrated(profile.id)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    RuntimeLog.append("error", "迁移订阅失败 · ${profile.name} · ${error.javaClass.simpleName}")
                 }
-                store.migrated(profile.id)
             }
         }
     }
