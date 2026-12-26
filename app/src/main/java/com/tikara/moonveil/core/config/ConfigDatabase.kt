@@ -215,12 +215,13 @@ object MoonveilDatabaseProvider {
     private var instance: MoonveilDatabase? = null
 
     fun get(context: Context): MoonveilDatabase = instance ?: synchronized(this) {
-        instance ?: Room.databaseBuilder(
-            context.applicationContext,
-            MoonveilDatabase::class.java,
-            "moonveil-config.db",
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+        instance ?: open(context, "moonveil-config.db").also { instance = it }
     }
+
+    internal fun open(context: Context, name: String): MoonveilDatabase =
+        Room.databaseBuilder(context.applicationContext, MoonveilDatabase::class.java, name)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .build()
 
     private val MIGRATION_3_4 = object : Migration(3, 4) {
         override fun migrate(db: SupportSQLiteDatabase) {

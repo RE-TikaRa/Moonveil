@@ -1,5 +1,6 @@
 package com.tikara.moonveil.core
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -8,8 +9,11 @@ import com.tikara.moonveil.core.config.Age
 import com.tikara.moonveil.core.config.ConfigCodec
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigDocumentEntity
+import com.tikara.moonveil.core.config.ConfigLibrary
 import com.tikara.moonveil.core.config.ConfigRevisionEntity
 import com.tikara.moonveil.core.config.MoonveilDatabase
+import com.tikara.moonveil.core.config.MoonveilDatabaseProvider
+import com.tikara.moonveil.core.config.PendingPreferences
 import com.tikara.moonveil.core.config.ScriptDefinition
 import com.tikara.moonveil.core.config.ScriptStage
 import com.tikara.moonveil.core.generator.CoreGeneratorFactory
@@ -23,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -88,6 +93,51 @@ class AndroidIntegrationTest {
             assertTrue(source, runCatching { evaluate(source) }.exceptionOrNull() is IllegalArgumentException)
         }
         assertTrue(evaluate("return {ready:true}").getBoolean("ready"))
+    }
+
+    @Test
+    fun openingTheOriginalDatabaseKeepsItsDocumentAndHistory() = runBlocking {
+        val file = files.newFolder().resolve("profiles.db")
+        val doc = ConfigDocument(name = "旧订阅", targetCore = CoreType.Mihomo, revision = 1)
+        val payload = JSONObject(ConfigCodec.encode(doc)).apply {
+            put("schemaVersion", 1)
+            remove("merges")
+            remove("acknowledgedCapabilities")
+        }.toString()
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL("""CREATE TABLE config_documents (
+                id TEXT NOT NULL PRIMARY KEY, schemaVersion INTEGER NOT NULL, revision INTEGER NOT NULL,
+                name TEXT NOT NULL, targetCore TEXT NOT NULL, payloadJson TEXT NOT NULL, updatedAt INTEGER NOT NULL
+            )""")
+            db.execSQL("""CREATE TABLE config_revisions (
+                documentId TEXT NOT NULL, revision INTEGER NOT NULL, payloadJson TEXT NOT NULL, source TEXT NOT NULL,
+                createdAt INTEGER NOT NULL, PRIMARY KEY(documentId, revision)
+            )""")
+            db.execSQL("INSERT INTO config_documents VALUES (?, 1, 1, ?, ?, ?, 1)",
+                arrayOf(doc.id, doc.name, doc.targetCore.name, payload))
+            db.execSQL("INSERT INTO config_revisions VALUES (?, 1, ?, 'profile', 1)", arrayOf(doc.id, payload))
+            db.version = 1
+        }
+        val database = MoonveilDatabaseProvider.open(app, file.absolutePath)
+        try {
+            val dao = database.configDocumentDao()
+            val library = ConfigLibrary.read(dao.observeDocuments().first())
+            assertEquals(doc, library.documents.single())
+            assertTrue(library.unreadable.isEmpty())
+            assertEquals(payload, dao.findRevision(doc.id, 1)?.payloadJson)
+            val backup = database.backupDao()
+            assertTrue(backup.snapshots().isEmpty())
+            assertTrue(backup.resources().isEmpty())
+            assertTrue(backup.resourceRevisions().isEmpty())
+            assertNull(backup.pendingPreferences())
+            val preferences = PendingPreferences(payload = """{"settings_theme":"dark"}""")
+            backup.stagePreferences(preferences)
+            assertEquals(preferences, backup.pendingPreferences())
+            backup.finishRestore()
+            assertNull(backup.pendingPreferences())
+        } finally {
+            database.close()
+        }
     }
 
     @Test
