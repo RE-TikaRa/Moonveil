@@ -23,6 +23,7 @@ class ProfileUpdateJob : JobService() {
         running[params.jobId] = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
+                    BackupRepository(applicationContext).recoverPendingRestore()
                     val id = params.extras.getString("id")
                     when (params.extras.getString("kind")) {
                         "profile" -> {

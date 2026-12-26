@@ -2,14 +2,26 @@ package com.tikara.moonveil.core.backup
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.net.Uri
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 sealed interface BackupState {
     data object Idle : BackupState
     data object Creating : BackupState
+    data object Exporting : BackupState
+    data object Restoring : BackupState
+    data object Uploading : BackupState
+    data object Downloading : BackupState
     data class Created(val path: String) : BackupState
+    data object Exported : BackupState
+    data object Restored : BackupState
+    data object Synced : BackupState
     data class Failed(val message: String) : BackupState
 }
 
@@ -18,15 +30,67 @@ class BackupViewModel(
 ) : ViewModel() {
     private val _state = MutableStateFlow<BackupState>(BackupState.Idle)
     val state: StateFlow<BackupState> = _state
+    private val _history = MutableStateFlow<List<File>>(emptyList())
+    val history = _history.asStateFlow()
+    val remote = MutableStateFlow<List<String>>(emptyList())
 
-    fun create() {
+    init {
+        viewModelScope.launch { refreshHistory() }
+    }
+
+    private suspend fun refreshHistory() {
+        _history.value = withContext(Dispatchers.IO) { repository.listLocalBackups() }
+    }
+
+    private fun perform(busy: BackupState, operation: suspend () -> BackupState) {
         viewModelScope.launch {
-            _state.value = BackupState.Creating
-            try {
-                _state.value = BackupState.Created(repository.createLocalBackup().absolutePath)
+            _state.value = busy
+            _state.value = try {
+                operation()
             } catch (error: Exception) {
-                _state.value = BackupState.Failed(error.message ?: "Backup failed")
+                BackupState.Failed(error.message.orEmpty())
             }
+            refreshHistory()
         }
+    }
+
+    fun create() = perform(BackupState.Creating) {
+        BackupState.Created(repository.createLocalBackup().name)
+    }
+
+    fun export(destination: Uri, file: File?) = perform(BackupState.Exporting) {
+        repository.exportBackup(file ?: repository.createLocalBackup(), destination)
+        BackupState.Exported
+    }
+
+    fun restore(source: Uri, settings: Boolean) = perform(BackupState.Restoring) {
+        repository.restoreBackup(source, settings)
+        BackupState.Restored
+    }
+
+    fun restore(file: File, settings: Boolean) = perform(BackupState.Restoring) {
+        repository.restore(file, settings)
+        BackupState.Restored
+    }
+
+    fun autoBackup(enabled: Boolean) = perform(BackupState.Idle) {
+        repository.autoBackup(enabled)
+        BackupState.Idle
+    }
+
+    fun listWebDav(url: String, username: String, password: String) = perform(BackupState.Downloading) {
+        remote.value = repository.history(url, username, password)
+        BackupState.Idle
+    }
+
+    fun uploadWebDav(url: String, username: String, password: String) = perform(BackupState.Uploading) {
+        repository.uploadWebDav(url, username, password)
+        if (url.endsWith('/')) remote.value = repository.history(url, username, password)
+        BackupState.Synced
+    }
+
+    fun downloadWebDav(url: String, username: String, password: String, settings: Boolean) = perform(BackupState.Downloading) {
+        repository.downloadWebDav(url, username, password, settings)
+        BackupState.Restored
     }
 }

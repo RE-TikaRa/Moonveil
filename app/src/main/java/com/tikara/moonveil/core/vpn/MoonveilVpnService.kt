@@ -119,6 +119,7 @@ class MoonveilVpnService : VpnService() {
         val previous = active
         RuntimeMonitor.publish(RuntimeMonitor.status.value.copy(state = CoreState.Starting, error = null))
         if (request.tunEnabled) check(prepare(this) == null) { "请先授权 VPN" }
+        com.tikara.moonveil.core.backup.BackupRepository(this).recoverPendingRestore()
         ProfileRepository(this).migrate()
         val candidate = pipeline.generate(request)
         stopRuntime()

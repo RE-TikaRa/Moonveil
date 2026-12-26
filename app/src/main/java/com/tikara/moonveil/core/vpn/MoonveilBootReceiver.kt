@@ -22,6 +22,7 @@ class MoonveilBootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val applicationContext = context.applicationContext
+                com.tikara.moonveil.core.backup.BackupRepository(applicationContext).recoverPendingRestore()
                 val settings = AppSettingsStore(applicationContext.moonveilDataStore).settings.first()
                 val session = CoreSessionStore(applicationContext.moonveilDataStore).resumeRequest.first()
                 ProfileRepository(applicationContext).scheduleAll()

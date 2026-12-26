@@ -7,11 +7,14 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
+import org.json.JSONObject
 
 data class AppSettings(
     val tunEnabled: Boolean = false,
     val notificationsEnabled: Boolean = true,
     val autoStartEnabled: Boolean = false,
+    val autoBackupEnabled: Boolean = false,
     val controllerAddress: String = "http://127.0.0.1:9090",
     val controllerSecret: String = "",
     val dnsEnabled: Boolean = false,
@@ -44,6 +47,7 @@ class AppSettingsStore(
     private val tunKey = booleanPreferencesKey("settings_tun_enabled")
     private val notificationsKey = booleanPreferencesKey("settings_notifications_enabled")
     private val autoStartKey = booleanPreferencesKey("settings_auto_start_enabled")
+    private val autoBackupKey = booleanPreferencesKey("settings_auto_backup_enabled")
     private val controllerAddressKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_controller_address")
     private val controllerSecretKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_controller_secret")
     private val dnsEnabledKey = booleanPreferencesKey("settings_dns_enabled")
@@ -65,6 +69,7 @@ class AppSettingsStore(
             tunEnabled = preferences[tunKey] ?: false,
             notificationsEnabled = preferences[notificationsKey] ?: true,
             autoStartEnabled = preferences[autoStartKey] ?: false,
+            autoBackupEnabled = preferences[autoBackupKey] ?: false,
             controllerAddress = preferences[controllerAddressKey] ?: "http://127.0.0.1:9090",
             controllerSecret = preferences[controllerSecretKey] ?: "",
             dnsEnabled = preferences[dnsEnabledKey] ?: false,
@@ -81,6 +86,39 @@ class AppSettingsStore(
             webDavUsername = preferences[webDavUsernameKey] ?: "",
             webDavPassword = preferences[webDavPasswordKey] ?: "",
         )
+    }
+
+    private val flags = listOf(tunKey, notificationsKey, autoStartKey, autoBackupKey, dnsEnabledKey,
+        ipv4Key, ipv6Key, bypassLanKey, colorKey)
+    private val strings = listOf(controllerAddressKey, dnsModeKey, dnsNameserverKey, globalMergeKey, globalScriptKey,
+        themeKey, stringPreferencesKey("access_mode"), stringPreferencesKey("access_packages"))
+
+    suspend fun snapshot(): JSONObject {
+        val values = dataStore.data.first()
+        return JSONObject().apply {
+            flags.forEach { put(it.name, values[it]) }
+            strings.forEach { put(it.name, values[it]) }
+        }
+    }
+
+    fun validateSnapshot(json: JSONObject) {
+        flags.forEach { if (json.has(it.name)) require(json.get(it.name) is Boolean) }
+        strings.forEach { if (json.has(it.name)) require(json.get(it.name) is String) }
+        AppSettings(controllerAddress = json.optString(controllerAddressKey.name, AppSettings().controllerAddress)).localController()
+        require(json.optBoolean(ipv4Key.name, true) || json.optBoolean(ipv6Key.name, true))
+        json.optString(globalMergeKey.name).takeIf(String::isNotBlank)?.let { JSONObject(it) }
+    }
+
+    suspend fun restore(json: JSONObject) {
+        validateSnapshot(json)
+        dataStore.edit { prefs ->
+            flags.forEach { if (json.has(it.name)) prefs[it] = json.getBoolean(it.name) else prefs.remove(it) }
+            strings.forEach { if (json.has(it.name)) prefs[it] = json.getString(it.name) else prefs.remove(it) }
+        }
+    }
+
+    suspend fun setAutoBackup(enabled: Boolean) {
+        dataStore.edit { it[autoBackupKey] = enabled }
     }
 
     suspend fun setTunEnabled(enabled: Boolean) {

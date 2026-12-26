@@ -146,6 +146,48 @@ interface ManagedResourceDao {
     suspend fun deleteRevisions(id: String)
 }
 
+@Entity(tableName = "pending_preferences")
+data class PendingPreferences(@PrimaryKey val id: Int = 1, val payload: String)
+
+@Dao
+interface BackupDao {
+    @Query("SELECT * FROM config_revisions ORDER BY documentId, revision")
+    suspend fun revisions(): List<ConfigRevisionEntity>
+
+    @Query("SELECT * FROM raw_config_snapshots")
+    suspend fun snapshots(): List<RawConfigSnapshotEntity>
+
+    @Query("SELECT * FROM managed_resources")
+    suspend fun resources(): List<ManagedResourceEntity>
+
+    @Query("SELECT * FROM managed_resource_revisions")
+    suspend fun resourceRevisions(): List<ManagedResourceRevisionEntity>
+
+    @Query("DELETE FROM config_documents")
+    suspend fun clearDocuments()
+
+    @Query("DELETE FROM config_revisions")
+    suspend fun clearRevisions()
+
+    @Query("DELETE FROM raw_config_snapshots")
+    suspend fun clearSnapshots()
+
+    @Query("DELETE FROM managed_resources")
+    suspend fun clearResources()
+
+    @Query("DELETE FROM managed_resource_revisions")
+    suspend fun clearResourceRevisions()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun stagePreferences(value: PendingPreferences)
+
+    @Query("SELECT * FROM pending_preferences WHERE id = 1")
+    suspend fun pendingPreferences(): PendingPreferences?
+
+    @Query("DELETE FROM pending_preferences")
+    suspend fun finishRestore()
+}
+
 @Database(
     entities = [
         ConfigDocumentEntity::class,
@@ -153,14 +195,17 @@ interface ManagedResourceDao {
         RawConfigSnapshotEntity::class,
         ManagedResourceEntity::class,
         ManagedResourceRevisionEntity::class,
+        PendingPreferences::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class MoonveilDatabase : RoomDatabase() {
     abstract fun configDocumentDao(): ConfigDocumentDao
 
     abstract fun managedResourceDao(): ManagedResourceDao
+
+    abstract fun backupDao(): BackupDao
 }
 
 object MoonveilDatabaseProvider {
@@ -172,7 +217,13 @@ object MoonveilDatabaseProvider {
             context.applicationContext,
             MoonveilDatabase::class.java,
             "moonveil-config.db",
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+    }
+
+    private val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE TABLE pending_preferences (id INTEGER NOT NULL PRIMARY KEY, payload TEXT NOT NULL)")
+        }
     }
 
     private val MIGRATION_1_2 = object : Migration(1, 2) {
