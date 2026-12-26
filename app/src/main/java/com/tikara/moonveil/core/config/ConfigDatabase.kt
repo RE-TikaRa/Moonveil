@@ -133,6 +133,9 @@ interface ManagedResourceDao {
     @Query("SELECT * FROM managed_resource_revisions WHERE resourceId = :resourceId ORDER BY revision DESC")
     fun observeRevisions(resourceId: String): Flow<List<ManagedResourceRevisionEntity>>
 
+    @Query("SELECT DISTINCT localPath FROM managed_resource_revisions WHERE resourceId = :id AND localPath IS NOT NULL")
+    suspend fun revisionPaths(id: String): List<String>
+
     @Query("SELECT MAX(revision) FROM managed_resource_revisions WHERE resourceId = :resourceId")
     suspend fun latestRevision(resourceId: String): Long?
 
