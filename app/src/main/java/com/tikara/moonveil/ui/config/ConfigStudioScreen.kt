@@ -1,0 +1,435 @@
+package com.tikara.moonveil.ui.config
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.navigation.NavigableListDetailPaneScaffold
+import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.tikara.moonveil.R
+import com.tikara.moonveil.core.config.ConfigCodec
+import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.ConfigRepository
+import com.tikara.moonveil.core.config.OutboundDefinition
+import com.tikara.moonveil.core.generator.CoreGeneratorFactory
+import com.tikara.moonveil.core.generator.GenerationContext
+import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
+import com.tikara.moonveil.core.profile.ProfileRepository
+import com.tikara.moonveil.core.resource.ResourceRepository
+import com.tikara.moonveil.core.runtime.RuntimeLog
+import com.tikara.moonveil.core.runtime.RuntimeMonitor
+import com.tikara.moonveil.core.runtime.StartRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+
+internal class ConfigStudioViewModel(context: android.content.Context) : ViewModel() {
+    private val app = context.applicationContext
+    val repository = ConfigRepository(app)
+    val resources = ResourceRepository(app).resources
+    val documents = repository.documents.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val error = MutableStateFlow<String?>(null)
+
+    fun perform(action: suspend () -> Unit) {
+        viewModelScope.launch {
+            error.value = null
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error.value = RuntimeLog.redact(failure.message ?: failure.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun save(document: ConfigDocument) = perform { repository.save(document) }
+
+    suspend fun read(document: ConfigDocument) = withContext(Dispatchers.IO) {
+        if (document.nativeSnapshotId != null) repository.raw(document)
+        else JSONObject(ConfigCodec.encode(document)).toString(2)
+    }
+
+    fun write(document: ConfigDocument, text: String, onSaved: () -> Unit) = perform {
+        withContext(Dispatchers.IO) {
+            if (document.nativeSnapshotId != null) {
+                ConfigGenerationPipeline(app).validateNative(document, text)
+                repository.saveNative(document, text, "editor")
+            } else {
+                val edited = ConfigCodec.decode(text)
+                require(edited.id == document.id && edited.revision == document.revision &&
+                    edited.nativeSnapshotId == null && edited.source == document.source
+                ) { "文档 ID、版本号与来源须保持不变" }
+                repository.save(edited)
+            }
+        }
+        onSaved()
+    }
+
+    fun delete(document: ConfigDocument, done: () -> Unit) = perform {
+        require(RuntimeMonitor.status.value.session?.profileId != document.id) { "请先停止正在使用的配置" }
+        repository.delete(document.id)
+        if (document.source != null) ProfileRepository(app).scheduleAll()
+        done()
+    }
+
+    fun export(id: String, destination: Uri, generated: Boolean, tun: Boolean) = perform {
+        if (!generated) {
+            repository.export(id, destination)
+            return@perform
+        }
+        withContext(Dispatchers.IO) {
+            val session = ConfigGenerationPipeline(app).generate(StartRequest(id, tun))
+            val file = File(session.configurationPath)
+            try {
+                val json = JSONObject(file.readText())
+                when (session.coreType) {
+                    CoreType.Mihomo -> {
+                        json.remove("secret")
+                        json.remove("external-controller")
+                    }
+                    CoreType.SingBox -> json.optJSONObject("experimental")?.remove("clash_api")
+                    CoreType.Xray -> json.remove("api")
+                }
+                val stream = requireNotNull(app.contentResolver.openOutputStream(destination, "wt"))
+                stream.bufferedWriter().use { it.write(json.toString(2)) }
+            } finally {
+                file.parentFile?.deleteRecursively()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (String) -> Unit) {
+    val app = LocalContext.current.applicationContext
+    val model: ConfigStudioViewModel = viewModel { ConfigStudioViewModel(app) }
+    val documents by model.documents.collectAsStateWithLifecycle()
+    val error by model.error.collectAsStateWithLifecycle()
+    val navigator = rememberListDetailPaneScaffoldNavigator<String>()
+    val scope = rememberCoroutineScope()
+    val selected = documents.find { it.id == navigator.currentDestination?.contentKey }
+    var create by rememberSaveable { mutableStateOf(false) }
+    var importCore by rememberSaveable { mutableStateOf(CoreType.Mihomo) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var sortByName by rememberSaveable { mutableStateOf(false) }
+    var exportId by rememberSaveable { mutableStateOf<String?>(null) }
+    var generated by rememberSaveable { mutableStateOf(false) }
+
+    fun open(document: ConfigDocument) {
+        scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, document.id) }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) model.perform { open(model.repository.import(uri, importCore)) }
+    }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val id = exportId
+        if (uri != null && id != null) model.export(id, uri, generated, tun)
+        exportId = null
+    }
+    if (create) {
+        CreateConfigDialog(onDismiss = { create = false }) { title, target ->
+            create = false
+            model.perform {
+                open(model.repository.save(ConfigDocument(name = title, targetCore = target,
+                    outbounds = listOf(OutboundDefinition.Direct(), OutboundDefinition.Block()))))
+            }
+        }
+    }
+    error?.let { message ->
+        AlertDialog(onDismissRequest = { model.error.value = null }, text = { Text(message) },
+            confirmButton = { TextButton(onClick = { model.error.value = null }) { Text(stringResource(R.string.profile_editor_close)) } })
+    }
+    NavigableListDetailPaneScaffold(
+        navigator = navigator,
+        modifier = Modifier.fillMaxSize().padding(innerPadding),
+        listPane = {
+            AnimatedPane {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        Text(stringResource(R.string.config_studio_title), style = MaterialTheme.typography.headlineSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { create = true }) { Text(stringResource(R.string.config_studio_create)) }
+                            TextButton(onClick = {
+                                importLauncher.launch(arrayOf("application/json", "application/yaml", "text/*", "application/octet-stream"))
+                            }) { Text(stringResource(R.string.config_studio_import)) }
+                            TextButton(onClick = { sortByName = !sortByName }) {
+                                Text(stringResource(if (sortByName) R.string.sort_recent else R.string.sort_name))
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CoreType.entries.forEach { core ->
+                                FilterChip(importCore == core, { importCore = core }, { Text(core.title()) })
+                            }
+                        }
+                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(R.string.config_search)) }, singleLine = true)
+                    }
+                    if (documents.isEmpty()) item { Text(stringResource(R.string.config_studio_empty)) }
+                    val visible = documents.filter { it.name.contains(query, true) || it.nodes.any { n -> n.name.contains(query, true) } }
+                    items(if (sortByName) visible.sortedBy { it.name.lowercase() } else visible, key = ConfigDocument::id) { document ->
+                        Card(onClick = { open(document) }, modifier = Modifier.fillMaxWidth()) {
+                            ListItem(overlineContent = { Text(document.targetCore.title()) },
+                                supportingContent = { Text(stringResource(R.string.config_studio_revision, document.revision)) },
+                                trailingContent = {
+                                    TextButton(onClick = { onStart(document.id) },
+                                        enabled = document.source == null || document.nativeSnapshotId != null
+                                    ) { Text(stringResource(R.string.profile_start)) }
+                                }) { Text(document.name) }
+                        }
+                    }
+                }
+            }
+        },
+        detailPane = {
+            AnimatedPane {
+                if (selected == null) {
+                    Text(stringResource(R.string.select_config), modifier = Modifier.padding(24.dp))
+                } else key(selected.id) {
+                    ConfigDetails(selected, model, tun, { onStart(selected.id) }, { asNative ->
+                        generated = asNative
+                        exportId = selected.id
+                        val extension = if (generated || selected.nativeSnapshotId != null) selected.targetCore.configExtension else "json"
+                        exportLauncher.launch("${selected.name}.$extension")
+                    }, ::open) { scope.launch { navigator.navigateBack() } }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+internal fun CoreType.title() = stringResource(when (this) {
+    CoreType.Mihomo -> R.string.profile_core_mihomo
+    CoreType.Xray -> R.string.profile_core_xray
+    CoreType.SingBox -> R.string.profile_core_sing_box
+})
+
+internal enum class Section(val label: Int) {
+    Nodes(R.string.nodes_title),
+    Outbounds(R.string.outbounds_title),
+    Rules(R.string.nav_rules),
+    Inbounds(R.string.inbounds_title),
+    Dns(R.string.settings_dns_title),
+    Resources(R.string.provider_managed_title),
+    Transforms(R.string.transforms_title),
+    History(R.string.revision_history),
+}
+
+@Composable
+private fun ConfigDetails(
+    document: ConfigDocument,
+    model: ConfigStudioViewModel,
+    tun: Boolean,
+    onStart: () -> Unit,
+    export: (Boolean) -> Unit,
+    open: (ConfigDocument) -> Unit,
+    back: () -> Unit,
+) {
+    val context = LocalContext.current
+    val native = document.nativeSnapshotId != null
+    val available = document.source == null || native
+    val sections = Section.entries.filter { document.source == null && !native || it in setOf(Section.Transforms, Section.History) }
+    var section by rememberSaveable { mutableStateOf(sections.first()) }
+    var editing by remember { mutableStateOf<Pair<ConfigDocument, String>?>(null) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    val resources by model.resources.collectAsStateWithLifecycle(emptyList())
+    val validation = remember(document, tun, resources) {
+        if (native) null else CoreGeneratorFactory().create(document.targetCore).validate(document,
+            GenerationContext(context.cacheDir, tunEnabled = tun, platformPolicy = document.platformPolicy,
+                resourceFiles = resources.filter { it.localPath != null }.associate { it.id to File(context.filesDir, it.localPath!!) }))
+    }
+    editing?.let { (original, content) ->
+        var text by remember { mutableStateOf(content) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(original.name) },
+            text = {
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 10, maxLines = 20,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+            },
+            confirmButton = {
+                Button(onClick = { model.write(original, text) { editing = null } }) { Text(stringResource(R.string.profile_save)) }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.profile_cancel)) } },
+        )
+    }
+    if (deleting) {
+        AlertDialog(onDismissRequest = { deleting = false },
+            text = { Text(stringResource(R.string.delete_document, document.name)) },
+            confirmButton = { Button(onClick = { deleting = false; model.delete(document, back) }) { Text(stringResource(R.string.profile_delete)) } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.profile_cancel)) } })
+    }
+    val history by remember(document.id) { model.repository.revisions(document.id) }
+        .collectAsStateWithLifecycle(emptyList())
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var dialog by remember { mutableStateOf<Editor?>(null) }
+    dialog?.let { editor ->
+        ConfigEditor(document, editor, onDismiss = { dialog = null }) { updated ->
+            model.perform {
+                model.repository.save(updated)
+                dialog = null
+            }
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Text(document.name, style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.config_studio_revision, document.revision), color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.config_studio_core, document.targetCore.title()), style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!native && document.source == null) CoreType.entries.forEach { target ->
+                    FilterChip(target == document.targetCore, {
+                        model.save(document.copy(targetCore = target, acknowledgedCapabilities = emptySet()))
+                    }, { Text(target.title()) })
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Button(onClick = onStart, enabled = available && validation?.isValid != false) {
+                    Text(stringResource(if (tun) R.string.profile_start_tun else R.string.config_studio_generate))
+                }
+                TextButton(enabled = available, onClick = { model.perform { editing = document to model.read(document) } }) {
+                    Text(stringResource(if (native) R.string.profile_editor_title else R.string.edit_json))
+                }
+                if (native) TextButton(onClick = { model.perform { open(model.repository.normalize(document)) } }) {
+                    Text(stringResource(R.string.normalize_config))
+                }
+                TextButton(enabled = available, onClick = { export(false) }) { Text(stringResource(R.string.config_studio_export)) }
+                if (!native) TextButton(enabled = available, onClick = { export(true) }) {
+                    Text(stringResource(R.string.export_native))
+                }
+                TextButton(enabled = available, onClick = { model.perform { open(model.repository.duplicate(document)) } }) {
+                    Text(stringResource(R.string.copy_config))
+                }
+                TextButton(onClick = { deleting = true }) { Text(stringResource(R.string.profile_delete)) }
+            }
+            if (!available) Text(stringResource(R.string.update_first))
+            if (validation?.isValid == false) {
+                Text(stringResource(R.string.config_studio_invalid, validation.issues.size), color = MaterialTheme.colorScheme.error)
+                validation.issues.forEach { issue ->
+                    Text("${issue.path} · ${issue.message}", style = MaterialTheme.typography.bodyMedium)
+                    issue.capability?.let { capability ->
+                        TextButton(onClick = { model.save(document.copy(
+                            acknowledgedCapabilities = document.acknowledgedCapabilities + capability)) }) {
+                            Text(stringResource(R.string.accept_mapping))
+                        }
+                    }
+                }
+            }
+        }
+        stickyHeader {
+            androidx.compose.material3.Surface {
+                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(sections) { item ->
+                        FilterChip(item == section, { section = item; scope.launch { state.scrollToItem(1) } },
+                            { Text(stringResource(item.label)) })
+                    }
+                }
+            }
+        }
+        when (section) {
+            Section.History -> items(history, key = { it.revision }) { version ->
+                ListItem(
+                    supportingContent = { Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(version.createdAt))) },
+                    trailingContent = {
+                        if (version.revision != document.revision) {
+                            TextButton(onClick = { model.perform { model.repository.restore(document, version.revision) } }) {
+                                Text(stringResource(R.string.restore_version))
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.config_studio_revision, version.revision)) }
+            }
+            Section.Resources -> resourceItems(document, resources, model::save)
+            else -> editorItems(document, section, { dialog = it }, model::save)
+        }
+    }
+}
+
+@Composable
+private fun CreateConfigDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String, CoreType) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var coreName by rememberSaveable { mutableStateOf(CoreType.Mihomo.name) }
+    val core = CoreType.entries.firstOrNull { it.name == coreName } ?: CoreType.Mihomo
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.config_studio_create_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.config_studio_name)) },
+                    singleLine = true,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CoreType.entries.forEach { item ->
+                        FilterChip(
+                            selected = core == item,
+                            onClick = { coreName = item.name },
+                            label = { Text(item.title()) },
+                        )
+                    }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.profile_cancel)) } },
+        confirmButton = {
+            Button(onClick = { onCreate(name.trim(), core) }, enabled = name.isNotBlank()) {
+                Text(stringResource(R.string.config_studio_create))
+            }
+        },
+    )
+}

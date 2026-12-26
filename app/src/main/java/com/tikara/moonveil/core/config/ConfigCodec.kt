@@ -194,7 +194,7 @@ object ConfigCodec {
         children = decodeArray(value.optJSONArray("children")) { child -> decodeRule(child) },
     )
 
-    private fun encodeCondition(value: RouteCondition): JSONObject = when (value) {
+    internal fun encodeCondition(value: RouteCondition): JSONObject = when (value) {
         RouteCondition.Always -> JSONObject().put("type", "always")
         is RouteCondition.All -> JSONObject().put("type", "all").put("children", JSONArray(value.children.map(::encodeCondition)))
         is RouteCondition.Any -> JSONObject().put("type", "any").put("children", JSONArray(value.children.map(::encodeCondition)))
@@ -215,7 +215,7 @@ object ConfigCodec {
         is RouteCondition.Protocol -> JSONObject().put("type", "protocol").put("value", value.value)
     }
 
-    private fun decodeCondition(value: JSONObject?): RouteCondition {
+    internal fun decodeCondition(value: JSONObject?): RouteCondition {
         if (value == null) return RouteCondition.Always
         return when (value.optString("type")) {
             "all" -> RouteCondition.All(decodeArray(value.optJSONArray("children"), ::decodeCondition))

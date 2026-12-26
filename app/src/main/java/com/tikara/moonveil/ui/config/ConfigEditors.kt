@@ -1,0 +1,495 @@
+package com.tikara.moonveil.ui.config
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.tikara.moonveil.R
+import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.ConfigMerge
+import com.tikara.moonveil.core.config.ConfigValidator
+import com.tikara.moonveil.core.config.DnsRule
+import com.tikara.moonveil.core.config.DnsServer
+import com.tikara.moonveil.core.config.GeoResourceDefinition
+import com.tikara.moonveil.core.config.GroupType
+import com.tikara.moonveil.core.config.InboundDefinition
+import com.tikara.moonveil.core.config.InboundType
+import com.tikara.moonveil.core.config.MergeStage
+import com.tikara.moonveil.core.config.NodeDefinition
+import com.tikara.moonveil.core.config.NodeProtocol
+import com.tikara.moonveil.core.config.OutboundDefinition
+import com.tikara.moonveil.core.config.ProviderResourceDefinition
+import com.tikara.moonveil.core.config.RouteAction
+import com.tikara.moonveil.core.config.RouteCondition
+import com.tikara.moonveil.core.config.RouteRule
+import com.tikara.moonveil.core.config.ScriptDefinition
+import com.tikara.moonveil.core.config.ScriptStage
+import com.tikara.moonveil.core.config.TlsOptions
+import com.tikara.moonveil.core.config.TransportOptions
+import com.tikara.moonveil.core.config.insertBeforeDefault
+import com.tikara.moonveil.core.config.members
+import com.tikara.moonveil.core.resource.ManagedResource
+import com.tikara.moonveil.core.resource.ResourceKind
+import org.json.JSONObject
+
+internal data class Editor(
+    val section: Section,
+    val id: String? = null,
+    val parent: String? = null,
+    val secondary: Boolean = false,
+)
+
+private fun <T> List<T>.replace(original: T?, value: T) =
+    if (original == null) this + value else map { if (it == original) value else it }
+
+private fun List<RouteRule>.update(parent: String?, transform: (List<RouteRule>) -> List<RouteRule>): List<RouteRule> {
+    if (parent == null) return transform(this)
+    return map { item ->
+        when {
+            item.id == parent -> item.copy(children = transform(item.children))
+            item.children.isNotEmpty() -> item.copy(children = item.children.update(parent, transform))
+            else -> item
+        }
+    }
+}
+
+private fun List<RouteRule>.findRule(id: String?): RouteRule? =
+    firstNotNullOfOrNull { if (it.id == id) it else it.children.findRule(id) }
+
+internal fun LazyListScope.editorItems(
+    doc: ConfigDocument,
+    section: Section,
+    edit: (Editor) -> Unit,
+    save: (ConfigDocument) -> Unit,
+) {
+    val names = doc.outbounds.associate { it.id to it.name }
+    item {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { edit(Editor(section)) }) {
+                Text(stringResource(when (section) {
+                    Section.Nodes -> R.string.config_studio_add_node
+                    Section.Outbounds -> R.string.add_group
+                    Section.Rules -> R.string.config_studio_add_rule
+                    Section.Inbounds -> R.string.add_inbound
+                    Section.Dns -> R.string.add_dns
+                    Section.Transforms -> R.string.add_merge
+                    else -> error(section)
+                }))
+            }
+            if (section in setOf(Section.Outbounds, Section.Transforms, Section.Dns)) {
+                TextButton(onClick = { edit(Editor(section, secondary = true)) },
+                    enabled = section != Section.Dns || doc.dns.servers.isNotEmpty()) {
+                    Text(stringResource(when (section) {
+                        Section.Dns -> R.string.add_dns_rule
+                        Section.Transforms -> R.string.add_script
+                        else -> R.string.add_chain
+                    }))
+                }
+            }
+        }
+    }
+    when (section) {
+        Section.Nodes -> items(doc.nodes, key = { it.id }) { node ->
+            EditorItem(node.name, "${node.protocol} · ${node.server}:${node.port}", { edit(Editor(section, node.id)) }) {
+                save(doc.copy(nodes = doc.nodes - node, outbounds = doc.outbounds.filterNot {
+                    it is OutboundDefinition.Proxy && it.nodeId == node.id
+                }))
+            }
+        }
+        Section.Outbounds -> items(doc.outbounds, key = { it.id }) { out ->
+            val description = when (out) {
+                is OutboundDefinition.Proxy -> doc.nodes.first { it.id == out.nodeId }.name
+                is OutboundDefinition.Group -> out.type.name + " · " + out.members().mapNotNull(names::get).joinToString()
+                is OutboundDefinition.Chain -> out.members().mapNotNull(names::get).joinToString(" → ")
+                is OutboundDefinition.Direct -> stringResource(R.string.proxy_mode_direct)
+                is OutboundDefinition.Block -> stringResource(R.string.block)
+                is OutboundDefinition.Dns -> stringResource(R.string.settings_dns_title)
+            }
+            val editable = out is OutboundDefinition.Group || out is OutboundDefinition.Chain
+            EditorItem(out.name, description,
+                if (editable) ({ edit(Editor(section, out.id, secondary = out is OutboundDefinition.Chain)) }) else null
+            ) { save(doc.copy(outbounds = doc.outbounds - out)) }
+        }
+        Section.Rules -> {
+            fun addRules(list: List<RouteRule>, parent: RouteRule?) {
+                list.forEachIndexed { index, rule ->
+                    item(key = rule.id) {
+                        val label = when (val action = rule.action) {
+                            is RouteAction.Outbound -> names[action.outboundId].orEmpty()
+                            RouteAction.Direct -> stringResource(R.string.proxy_mode_direct)
+                            RouteAction.Block -> stringResource(R.string.block)
+                            is RouteAction.Dns -> doc.dns.servers.first { it.id == action.dnsId }.name
+                        }
+                        fun change(transform: (List<RouteRule>) -> List<RouteRule>) {
+                            save(doc.copy(routeRules = doc.routeRules.update(parent?.id, transform)))
+                        }
+                        Card(Modifier.fillMaxWidth()) {
+                            ListItem(
+                                overlineContent = { Text(listOfNotNull(parent?.name, rule.name).joinToString(" › ")) },
+                                supportingContent = {
+                                    FlowRow {
+                                        TextButton(onClick = { edit(Editor(section, rule.id, parent?.id)) }) { Text(stringResource(R.string.edit)) }
+                                        TextButton(onClick = { edit(Editor(section, parent = rule.id)) }) { Text(stringResource(R.string.add_child)) }
+                                        if (index > 0 && rule.condition != RouteCondition.Always) {
+                                            TextButton(onClick = { change { it.toMutableList().apply { add(index - 1, removeAt(index)) } } }) {
+                                                Text(stringResource(R.string.move_up))
+                                            }
+                                        }
+                                        TextButton(onClick = { change { it - rule } }) { Text(stringResource(R.string.profile_delete)) }
+                                    }
+                                },
+                            ) { Text("${rule.condition.summary()} → $label") }
+                        }
+                    }
+                    addRules(rule.children, rule)
+                }
+            }
+            addRules(doc.routeRules, null)
+        }
+        Section.Inbounds -> items(doc.inbounds, key = { it.id }) { listener ->
+            EditorItem(listener.name, "${listener.type} · ${listener.listenHost}:${listener.port}", { edit(Editor(section, listener.id)) }) {
+                save(doc.copy(inbounds = doc.inbounds - listener))
+            }
+        }
+        Section.Dns -> {
+            item {
+                ListItem(trailingContent = {
+                    Switch(doc.dns.fakeIpEnabled, { save(doc.copy(dns = doc.dns.copy(fakeIpEnabled = it))) })
+                }) { Text("Fake-IP") }
+            }
+            items(doc.dns.servers, key = { it.id }) { server ->
+                EditorItem(server.name, server.address, { edit(Editor(section, server.id)) }) {
+                    save(doc.copy(dns = doc.dns.copy(servers = doc.dns.servers - server)))
+                }
+            }
+            items(doc.dns.rules, key = { it.id }) { rule ->
+                val target = doc.dns.servers.first { it.id == rule.serverId }
+                EditorItem(rule.condition.summary(), target.name, { edit(Editor(section, rule.id, secondary = true)) }) {
+                    save(doc.copy(dns = doc.dns.copy(rules = doc.dns.rules - rule)))
+                }
+            }
+        }
+        Section.Transforms -> {
+            items(doc.merges, key = { it.id }) { merge ->
+                EditorItem(merge.name, "Merge · ${merge.stage}", { edit(Editor(section, merge.id)) }) {
+                    save(doc.copy(merges = doc.merges - merge))
+                }
+            }
+            items(doc.scripts, key = { it.id }) { script ->
+                EditorItem(script.name, "JavaScript · ${script.stage}", { edit(Editor(section, script.id, secondary = true)) }) {
+                    save(doc.copy(scripts = doc.scripts - script))
+                }
+            }
+        }
+        else -> error(section)
+    }
+}
+
+@Composable
+private fun EditorItem(title: String, summary: String, edit: (() -> Unit)?, delete: () -> Unit) {
+    ListItem(supportingContent = { Text(summary) }, trailingContent = {
+        FlowRow {
+            if (edit != null) TextButton(onClick = edit) { Text(stringResource(R.string.edit)) }
+            TextButton(onClick = delete) { Text(stringResource(R.string.profile_delete)) }
+        }
+    }) { Text(title) }
+}
+
+internal fun LazyListScope.resourceItems(doc: ConfigDocument, resources: List<ManagedResource>, save: (ConfigDocument) -> Unit) {
+    if (resources.isEmpty()) item { Text(stringResource(R.string.provider_empty)) }
+    items(resources, key = { it.id }) { resource ->
+        val geo = doc.geoResources.find { it.id == resource.id }
+        val provider = doc.providers.find { it.id == resource.id }
+        ListItem(supportingContent = { Text(resource.type) }, trailingContent = {
+            Switch(geo != null || provider != null, { enabled ->
+                if (resource.kind == ResourceKind.Geo) {
+                    val value = GeoResourceDefinition(resource.id, resource.name, resource.type, resource.url)
+                    save(doc.copy(geoResources = if (enabled) doc.geoResources + value else doc.geoResources.filterNot { it.id == resource.id }))
+                } else {
+                    val type = if (resource.kind == ResourceKind.ProxyProvider) "proxy" else "rule"
+                    val value = ProviderResourceDefinition(resource.id, resource.name, type, resource.url,
+                        resource.updateIntervalMinutes, resource.headers, resource.type)
+                    save(doc.copy(providers = if (enabled) doc.providers + value else doc.providers.filterNot { it.id == resource.id }))
+                }
+            })
+        }) { Text(resource.name) }
+    }
+}
+
+@Composable
+internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> Unit, save: (ConfigDocument) -> Unit) {
+    val node = doc.nodes.find { it.id == editor.id }
+    val outbound = doc.outbounds.find { it.id == editor.id }
+    val inbound = doc.inbounds.find { it.id == editor.id }
+    val server = doc.dns.servers.find { it.id == editor.id }
+    val dnsRule = doc.dns.rules.find { it.id == editor.id }
+    val merge = doc.merges.find { it.id == editor.id }
+    val script = doc.scripts.find { it.id == editor.id }
+    val rule = doc.routeRules.findRule(editor.id)
+    val secondary = editor.secondary
+    if (editor.section == Section.Rules) {
+        RuleEditor(doc, rule, onDismiss = onDismiss) { value ->
+            val updated = doc.routeRules.update(editor.parent) {
+                if (rule == null) it.insertBeforeDefault(value) else it.replace(rule, value)
+            }
+            save(doc.copy(routeRules = updated))
+        }
+        return
+    }
+    var name by remember { mutableStateOf(node?.name ?: outbound?.name ?: inbound?.name ?: server?.name
+        ?: merge?.name ?: script?.name.orEmpty()) }
+    var address by remember { mutableStateOf(node?.server ?: inbound?.listenHost ?: server?.address
+        ?: if (editor.section == Section.Inbounds) "127.0.0.1" else "") }
+    var port by remember { mutableStateOf((node?.port ?: inbound?.port ?: if (editor.section == Section.Inbounds) 7890 else 1080).toString()) }
+    var protocol by remember { mutableStateOf(node?.protocol ?: NodeProtocol.Socks) }
+    var username by remember { mutableStateOf(node?.username.orEmpty()) }
+    val credential = remember { TextFieldState(node?.credential.orEmpty()) }
+    var cipher by remember { mutableStateOf(node?.cipher.orEmpty()) }
+    var flow by remember { mutableStateOf(node?.flow.orEmpty()) }
+    var useTls by remember { mutableStateOf(node?.tls?.enabled == true) }
+    var sni by remember { mutableStateOf(node?.tls?.serverName.orEmpty()) }
+    var fingerprint by remember { mutableStateOf(node?.tls?.fingerprint.orEmpty()) }
+    var publicKey by remember { mutableStateOf(node?.tls?.realityPublicKey.orEmpty()) }
+    var shortId by remember { mutableStateOf(node?.tls?.realityShortId.orEmpty()) }
+    var transport by remember { mutableStateOf(node?.transport?.type ?: "tcp") }
+    var path by remember { mutableStateOf(node?.transport?.path.orEmpty()) }
+    var host by remember { mutableStateOf(node?.transport?.host.orEmpty()) }
+    var service by remember { mutableStateOf(node?.transport?.serviceName.orEmpty()) }
+    val group = outbound as? OutboundDefinition.Group
+    var groupType by remember { mutableStateOf(group?.type ?: GroupType.Selector) }
+    var members by remember { mutableStateOf(outbound?.members().orEmpty()) }
+    var providers by remember { mutableStateOf(group?.providerIds.orEmpty()) }
+    var testUrl by remember { mutableStateOf(group?.testUrl.orEmpty()) }
+    var listener by remember { mutableStateOf(inbound?.type ?: InboundType.Mixed) }
+    var participate by remember { mutableStateOf(inbound?.routeRulesEnabled ?: true) }
+    var via by remember { mutableStateOf(server?.outboundId) }
+    var resolve by remember { mutableStateOf(dnsRule?.serverId ?: doc.dns.servers.firstOrNull()?.id) }
+    var domain by remember { mutableStateOf(dnsRule?.condition?.valueText().orEmpty()) }
+    var suffix by remember { mutableStateOf(dnsRule?.condition !is RouteCondition.Domain) }
+    var source by remember { mutableStateOf(merge?.patchJson ?: script?.source ?: if (secondary) "" else "{}") }
+    var enabled by remember { mutableStateOf(merge?.enabled ?: script?.enabled ?: true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val isAuth = protocol == NodeProtocol.Socks || protocol == NodeProtocol.Http
+    val transports = protocol in setOf(NodeProtocol.Vmess, NodeProtocol.Vless, NodeProtocol.Trojan)
+    val requiresTls = protocol in setOf(NodeProtocol.Hysteria2, NodeProtocol.AnyTls, NodeProtocol.Trojan)
+    val tls = requiresTls || useTls && protocol != NodeProtocol.Shadowsocks
+    val chain = secondary || groupType == GroupType.Relay
+    fun apply(): ConfigDocument {
+        val title = name.trim()
+        return when (editor.section) {
+            Section.Nodes -> {
+                val value = (node ?: NodeDefinition(name = title, protocol = protocol, server = address.trim(), port = port.toInt())).copy(
+                    name = title, protocol = protocol, server = address.trim(), port = port.toInt(),
+                    username = username.takeIf { isAuth && it.isNotEmpty() },
+                    credential = credential.text.toString().ifEmpty { null },
+                    cipher = cipher.takeIf { it.isNotBlank() && protocol in setOf(NodeProtocol.Shadowsocks, NodeProtocol.Vmess) },
+                    flow = flow.takeIf { it.isNotBlank() && protocol == NodeProtocol.Vless },
+                    tls = if (!tls) null else TlsOptions(true, sni.ifBlank { null }, node?.tls?.allowInsecure ?: false,
+                        publicKey.takeIf { protocol == NodeProtocol.Vless && it.isNotBlank() },
+                        shortId.takeIf { protocol == NodeProtocol.Vless && it.isNotBlank() }, fingerprint.ifBlank { null }),
+                    transport = if (!transports) TransportOptions() else TransportOptions(transport,
+                        path.takeIf { transport in listOf("ws", "httpupgrade") && it.isNotBlank() },
+                        host.takeIf { transport in listOf("ws", "httpupgrade") && it.isNotBlank() },
+                        service.takeIf { transport == "grpc" && it.isNotBlank() }),
+                )
+                val proxy = OutboundDefinition.Proxy(name = value.name, nodeId = value.id)
+                val outbounds = if (node == null) doc.outbounds + proxy else doc.outbounds.map {
+                    if (it is OutboundDefinition.Proxy && it.nodeId == node.id && it.name == node.name) it.copy(name = title) else it
+                }
+                val rules = if (node == null && doc.routeRules.isEmpty()) listOf(
+                    RouteRule(name = "默认", action = RouteAction.Outbound(proxy.id)),
+                ) else doc.routeRules
+                doc.copy(nodes = doc.nodes.replace(node, value), outbounds = outbounds, routeRules = rules)
+            }
+            Section.Outbounds -> {
+                val value = if (secondary) {
+                    (outbound as? OutboundDefinition.Chain ?: OutboundDefinition.Chain(name = title, memberOutboundIds = members))
+                        .copy(name = title, memberOutboundIds = members)
+                } else {
+                    (group ?: OutboundDefinition.Group(name = title, type = groupType, memberOutboundIds = members)).copy(
+                        name = title, type = groupType, memberOutboundIds = members, providerIds = providers,
+                        testUrl = testUrl.takeIf { !chain && groupType != GroupType.Selector && it.isNotBlank() })
+                }
+                doc.copy(outbounds = doc.outbounds.replace(outbound, value))
+            }
+            Section.Inbounds -> {
+                val value = (inbound ?: InboundDefinition(name = title, type = listener)).copy(name = title,
+                    type = listener, listenHost = address.trim(), port = if (listener == InboundType.Tun) 0 else port.toInt(),
+                    routeRulesEnabled = listener == InboundType.Tun || participate)
+                doc.copy(inbounds = doc.inbounds.replace(inbound, value))
+            }
+            Section.Dns -> if (secondary) {
+                val condition = if (suffix) RouteCondition.DomainSuffix(domain.trim()) else RouteCondition.Domain(domain.trim())
+                val target = requireNotNull(resolve)
+                val value = dnsRule?.copy(condition = condition, serverId = target) ?: DnsRule(condition = condition, serverId = target)
+                doc.copy(dns = doc.dns.copy(rules = doc.dns.rules.replace(dnsRule, value)))
+            } else {
+                val value = (server ?: DnsServer(name = title, address = address.trim()))
+                    .copy(name = title, address = address.trim(), outboundId = via)
+                doc.copy(dns = doc.dns.copy(servers = doc.dns.servers.replace(server, value)))
+            }
+            Section.Transforms -> if (secondary) {
+                val value = script?.copy(name = title, source = source, enabled = enabled) ?:
+                    ScriptDefinition(name = title, source = source, stage = ScriptStage.Profile, enabled = enabled)
+                doc.copy(scripts = doc.scripts.replace(script, value))
+            } else {
+                JSONObject(source)
+                val value = merge?.copy(name = title, patchJson = source, enabled = enabled) ?:
+                    ConfigMerge(name = title, stage = MergeStage.Profile, patchJson = source, enabled = enabled)
+                doc.copy(merges = doc.merges.replace(merge, value))
+            }
+            else -> error(editor.section)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (editor.section == Section.Nodes && node == null) R.string.config_studio_add_node_title else editor.section.label)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (editor.section != Section.Dns || !secondary) {
+                    Field(if (editor.section == Section.Nodes) R.string.config_studio_node_name else R.string.config_studio_name, name) { name = it }
+                }
+                if (editor.section == Section.Nodes) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NodeProtocol.entries.forEach { item ->
+                            FilterChip(protocol == item, { protocol = item }, { Text(item.name) })
+                        }
+                    }
+                }
+                if (editor.section == Section.Inbounds) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(InboundType.Http, InboundType.Socks, InboundType.Mixed, InboundType.Tun).forEach { item ->
+                            FilterChip(listener == item, { listener = item }, { Text(item.name) })
+                        }
+                    }
+                    if (listener != InboundType.Tun) {
+                        ListItem(trailingContent = { Switch(participate, { participate = it }) }) { Text(stringResource(R.string.use_rules)) }
+                    }
+                }
+                if (editor.section == Section.Nodes || editor.section == Section.Inbounds && listener != InboundType.Tun) {
+                    Field(if (editor.section == Section.Nodes) R.string.config_studio_node_server else R.string.listen_address, address) { address = it }
+                    Field(R.string.config_studio_node_port, port) { port = it.filter(Char::isDigit) }
+                }
+                when (editor.section) {
+                    Section.Nodes -> {
+                        if (isAuth) Field(R.string.settings_webdav_username, username) { username = it }
+                        OutlinedSecureTextField(credential, Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(R.string.node_secret)) })
+                        if (protocol == NodeProtocol.Shadowsocks || protocol == NodeProtocol.Vmess) {
+                            Field(R.string.cipher, cipher) { cipher = it }
+                        }
+                        if (protocol == NodeProtocol.Vless) Field(R.string.vless_flow, flow) { flow = it }
+                        if (!requiresTls && protocol != NodeProtocol.Shadowsocks) {
+                            ListItem(trailingContent = { Switch(useTls, { useTls = it }) }) { Text("TLS") }
+                        }
+                        if (tls) {
+                            Field(R.string.server_name, sni) { sni = it }
+                            Field(R.string.fingerprint, fingerprint) { fingerprint = it }
+                            if (protocol == NodeProtocol.Vless) {
+                                Field(R.string.reality_public_key, publicKey) { publicKey = it }
+                                Field(R.string.reality_short_id, shortId) { shortId = it }
+                            }
+                        }
+                        if (transports) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("tcp", "ws", "grpc", "httpupgrade").forEach { mode ->
+                                    FilterChip(transport == mode, { transport = mode }, { Text(mode) })
+                                }
+                            }
+                            if (transport in listOf("ws", "httpupgrade")) {
+                                Field(R.string.transport_path, path) { path = it }
+                                Field(R.string.transport_host, host) { host = it }
+                            }
+                            if (transport == "grpc") Field(R.string.grpc_service, service) { service = it }
+                        }
+                    }
+                    Section.Outbounds -> {
+                        if (!secondary) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                GroupType.entries.forEach { type ->
+                                    FilterChip(groupType == type, { groupType = type }, { Text(type.name) })
+                                }
+                            }
+                            if (!chain && groupType != GroupType.Selector) Field(R.string.test_url, testUrl) { testUrl = it }
+                        }
+                        Text(stringResource(if (chain) R.string.chain_members else R.string.group_members))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            doc.outbounds.filter { it.id != editor.id }.forEach { member ->
+                                val index = members.indexOf(member.id)
+                                FilterChip(index >= 0, {
+                                    members = if (index < 0) members + member.id else members - member.id
+                                }, { Text(if (index < 0) member.name else "${index + 1} · ${member.name}") })
+                            }
+                            if (!chain) doc.providers.filter { it.type == "proxy" }.forEach { provider ->
+                                FilterChip(provider.id in providers, {
+                                    providers = if (provider.id in providers) providers - provider.id else providers + provider.id
+                                }, { Text(provider.name) })
+                            }
+                        }
+                    }
+                    Section.Dns -> if (secondary) {
+                        Field(if (suffix) R.string.config_studio_domain else R.string.domain_exact, domain) { domain = it }
+                        ListItem(trailingContent = { Switch(suffix, { suffix = it }) }) { Text(stringResource(R.string.match_suffix)) }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            doc.dns.servers.forEach { item -> FilterChip(item.id == resolve, { resolve = item.id }, { Text(item.name) }) }
+                        }
+                    } else {
+                        Field(R.string.dns_address, address) { address = it }
+                        Text(stringResource(R.string.outbounds_title))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            doc.outbounds.forEach { item ->
+                                FilterChip(item.id == via, { via = if (via == item.id) null else item.id }, { Text(item.name) })
+                            }
+                        }
+                    }
+                    Section.Transforms -> {
+                        ListItem(trailingContent = { Switch(enabled, { enabled = it }) }) { Text(stringResource(R.string.enabled)) }
+                        OutlinedTextField(source, { source = it }, Modifier.fillMaxWidth(),
+                            label = { Text(if (secondary) "JavaScript" else "JSON Merge Patch") }, minLines = 6, maxLines = 16)
+                    }
+                    else -> Unit
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.profile_cancel)) } },
+        confirmButton = {
+            Button(onClick = {
+                runCatching { apply().also { ConfigValidator.validate(it).requireValid() } }
+                    .onSuccess(save).onFailure { error = it.message }
+            }, enabled = if (editor.section == Section.Dns && secondary) domain.isNotBlank() else name.isNotBlank()) {
+                Text(stringResource(R.string.profile_save))
+            }
+        },
+    )
+}
+
+@Composable
+internal fun Field(label: Int, value: String, change: (String) -> Unit) {
+    OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(stringResource(label)) }, singleLine = true)
+}
