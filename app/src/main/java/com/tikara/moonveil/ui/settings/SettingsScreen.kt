@@ -1,5 +1,11 @@
 package com.tikara.moonveil.ui.settings
 
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +40,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.BuildConfig
@@ -43,7 +50,42 @@ import com.tikara.moonveil.core.backup.BackupState
 import com.tikara.moonveil.core.backup.BackupViewModel
 import com.tikara.moonveil.core.settings.AppSettingsFactory
 import com.tikara.moonveil.core.settings.AppSettingsViewModel
+import com.tikara.moonveil.core.vpn.MoonveilVpnService
 import java.io.File
+
+@Composable
+private fun NotificationSettings(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val manager = context.getSystemService(NotificationManager::class.java)
+    fun available() = manager.areNotificationsEnabled() &&
+        manager.getNotificationChannel(MoonveilVpnService.CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    var allowed by remember { mutableStateOf(available()) }
+    var requested by rememberSaveable { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        requested = true
+        allowed = available()
+    }
+    LifecycleResumeEffect(manager) {
+        allowed = available()
+        onPauseOrDispose { }
+    }
+    ListItem(
+        supportingContent = { Text(stringResource(R.string.settings_notifications_description)) },
+        trailingContent = { Switch(enabled, onChange) },
+    ) { Text(stringResource(R.string.settings_notifications_title)) }
+    if (!allowed) {
+        val request = !requested && Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ListItem(trailingContent = {
+            TextButton(onClick = {
+                if (request) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }) { Text(stringResource(if (request) R.string.allow_notifications else R.string.notification_settings)) }
+        }) { Text(stringResource(R.string.notifications_blocked)) }
+    }
+}
 
 @Composable
 fun SettingsScreen(innerPadding: PaddingValues) {
@@ -139,9 +181,7 @@ fun SettingsScreen(innerPadding: PaddingValues) {
                 ListItem(supportingContent = { Text(stringResource(R.string.settings_auto_start_description)) },
                     trailingContent = { Switch(settings.autoStartEnabled, viewModel::setAutoStartEnabled) }
                 ) { Text(stringResource(R.string.settings_auto_start_title)) }
-                ListItem(supportingContent = { Text(stringResource(R.string.settings_notifications_description)) },
-                    trailingContent = { Switch(settings.notificationsEnabled, viewModel::setNotificationsEnabled) }
-                ) { Text(stringResource(R.string.settings_notifications_title)) }
+                NotificationSettings(settings.notificationsEnabled, viewModel::setNotificationsEnabled)
             }
         }
         if (matches(R.string.settings_network_title, R.string.settings_ipv4_title, R.string.settings_ipv6_title, R.string.settings_bypass_lan)) {

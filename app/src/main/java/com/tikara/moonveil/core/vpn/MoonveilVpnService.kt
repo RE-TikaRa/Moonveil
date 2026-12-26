@@ -26,6 +26,7 @@ import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.RuntimeStatus
 import com.tikara.moonveil.core.runtime.StartRequest
+import com.tikara.moonveil.core.settings.AppSettingsStore
 import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.InetAddress
@@ -37,6 +38,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -59,6 +62,16 @@ class MoonveilVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        serviceScope.launch {
+            combine(RuntimeMonitor.status, AppSettingsStore(moonveilDataStore).settings) { status, settings ->
+                val session = status.session ?: return@combine null
+                val state = status.state as? CoreState.Running ?: return@combine null
+                if (settings.notificationsEnabled) "${session.name} · ${state.version}"
+                else getString(if (session.tunEnabled) R.string.home_runtime_tun else R.string.home_runtime_proxy)
+            }.distinctUntilChanged().collect { text ->
+                if (text != null) updateNotification(text)
+            }
+        }
         serviceScope.launch {
             RuntimeLog.open(filesDir)
             try {
@@ -185,7 +198,6 @@ class MoonveilVpnService : VpnService() {
         active = session
         RuntimeMonitor.publish(RuntimeStatus(state, session, System.currentTimeMillis()))
         RuntimeLog.append("info", "${state.version} · ${session.name} · #${session.revision}")
-        updateNotification("${session.name} · ${state.version}")
         watcher = serviceScope.launch {
             val failure = engine.state.first { it is CoreState.Failed } as CoreState.Failed
             commands.trySend {
@@ -208,7 +220,6 @@ class MoonveilVpnService : VpnService() {
         } else {
             RuntimeMonitor.publish(RuntimeMonitor.status.value.copy(state = requireNotNull(runtime).state.value,
                 session = session, error = message))
-            updateNotification(session.name)
         }
     }
 
@@ -333,11 +344,12 @@ class MoonveilVpnService : VpnService() {
             .setContentIntent(PendingIntent.getActivity(
                 this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
             ))
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
 
     companion object {
-        private const val CHANNEL_ID = "moonveil-vpn"
+        internal const val CHANNEL_ID = "moonveil-vpn"
         private const val NOTIFICATION_ID = 1001
         const val ACTION_START = "com.tikara.moonveil.action.START_VPN"
         const val ACTION_STOP = "com.tikara.moonveil.action.STOP_VPN"

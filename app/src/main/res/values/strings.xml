@@ -19,7 +19,7 @@
     <string name="home_vpn_permission_description">允许 Moonveil 接管设备流量后，才能建立 TUN 连接。</string>
     <string name="home_runtime_active">当前运行核心：%s</string>
     <string name="home_runtime_tun">TUN 模式正在运行</string>
-    <string name="home_runtime_proxy">代理仅核心模式正在运行</string>
+    <string name="home_runtime_proxy">本地代理正在运行</string>
     <string name="home_runtime_reload">重载</string>
     <string name="home_runtime_stop">停止</string>
     <string name="profiles_title">配置</string>
@@ -72,8 +72,11 @@
     <string name="settings_runtime_title">运行设置</string>
     <string name="settings_tun_title">TUN 模式</string>
     <string name="settings_tun_description">默认使用 Android VPN 运行编排配置。</string>
-    <string name="settings_notifications_title">运行通知</string>
-    <string name="settings_notifications_description">显示 VPN 和核心运行状态。</string>
+    <string name="settings_notifications_title">运行通知详情</string>
+    <string name="settings_notifications_description">在通知中显示配置名称和核心版本。关闭后只显示运行模式。</string>
+    <string name="notifications_blocked">系统已关闭运行通知</string>
+    <string name="allow_notifications">允许通知</string>
+    <string name="notification_settings">通知设置</string>
     <string name="settings_auto_start_title">开机启动</string>
     <string name="settings_auto_start_description">设备启动后恢复 Moonveil 服务。</string>
     <string name="settings_network_title">网络设置</string>
