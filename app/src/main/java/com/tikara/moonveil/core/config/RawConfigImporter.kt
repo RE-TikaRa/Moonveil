@@ -152,7 +152,8 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
                 CoreType.Mihomo -> item.requireFields(path, "type", "name", "listen", "port", "udp", "users")
                 CoreType.Xray -> {
                     item.requireFields(path, "protocol", "tag", "listen", "port", "settings", "sniffing")
-                    settings.requireFields("$path.settings", "auth", "udp", "users", "accounts", "mtu")
+                    if (type == InboundType.Tun) settings.requireFields("$path.settings", "name", "mtu")
+                    else settings.requireFields("$path.settings", "auth", "udp", "users", "accounts")
                     val sniffing = item.optJSONObject("sniffing")
                     if (sniffing != null) {
                         sniffing.requireFields("$path.sniffing", "enabled", "destOverride", "routeOnly")

@@ -209,8 +209,9 @@ internal fun prepareXray(config: JSONObject, context: GenerationContext, tunName
     val listeners = JSONArray(config.objects("inbounds").filterNot { it.optString("protocol") == "tun" })
     config.put("inbounds", listeners)
     if (context.tunEnabled) {
+        // An unnamed TUN makes Xray enumerate interfaces, which Android denies to apps.
         listeners.put(handler(tunName, "tun").put("port", 0)
-            .put("settings", JSONObject().put("mtu", 9000)).put("sniffing", sniffing()))
+            .put("settings", JSONObject().put("name", tunName).put("mtu", 9000)).put("sniffing", sniffing()))
         val resolver = "moonveil-dns"
         val existing = config.objects("outbounds").filter { it.optString("tag") == resolver }
         if (existing.isEmpty()) {

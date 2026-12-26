@@ -142,7 +142,10 @@ class CoreGeneratorTest {
         val context = GenerationContext(temp.newFolder(), tunEnabled = true)
         repeat(2) { prepareXray(config, context, "android") }
 
-        assertEquals("android", config.objects("inbounds").single().getString("tag"))
+        val tunnel = config.objects("inbounds").single()
+        assertEquals("android", tunnel.getString("tag"))
+        assertEquals("android", tunnel.getJSONObject("settings").getString("name"))
+        assertEquals("android", RawConfigImporter().import(config, CoreType.Xray, "VPN").inbounds.single().name)
         assertEquals(listOf("exit", "moonveil-dns"), config.objects("outbounds").map { it.getString("tag") })
         val rules = config.getJSONObject("routing").objects("rules")
         assertEquals(listOf("moonveil-dns", "exit"), rules.map { it.getString("outboundTag") })
