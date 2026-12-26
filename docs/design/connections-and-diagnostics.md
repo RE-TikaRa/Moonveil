@@ -44,4 +44,8 @@ Redaction shortens messages, masks URL-like text, known secret fields and UUIDs.
 
 ## Failure classification
 
-A diagnostic report for a failed native check must distinguish schema validation, target capabilities, native validation, VPN permission and runtime startup. Preserve the stage and exact failing field when available. A report for migration or restore should include counts and failure categories without original contents. When an operation exposes no structured code, show the redacted native error. Never synthesize a successful check from the presence of an APK or a saved revision.
+[OperationReport](../../app/src/main/java/com/tikara/moonveil/core/diagnostics/OperationReport.kt) retains one completed result per operation in process memory. A new report replaces only the previous result of the same operation. The stages identify decoding, transformations, policy, model checks, resource resolution, compilation, native validation and session construction. Activation separately records VPN consent, recovery, generation, stop, start and request persistence. Generation success alone cannot establish a running session.
+
+Each result includes time, duration, last stage and outcome. Validation failures include an exception type, issue count and at most twenty field paths. Migration reports count attempted and completed profiles and group failures by type. Restore reports resource and revision counts, preference selection and the stage of data commit, reconciliation or service confirmation. The active network summary includes the interface, MTU, address families, number of DNS servers and metering state. The report omits local addresses and DNS endpoint values.
+
+The named operations contain no source URLs, raw payloads or native error bodies. Redacted runtime errors and recent logs remain separate. A process restart clears operation reports. A missing result means the operation has not been observed in this process.

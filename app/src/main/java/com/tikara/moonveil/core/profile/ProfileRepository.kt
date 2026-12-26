@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.ConfigSource
+import com.tikara.moonveil.core.diagnostics.OperationReport
 import com.tikara.moonveil.core.model.Profile
 import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
 import com.tikara.moonveil.core.runtime.RuntimeLog
@@ -62,23 +63,34 @@ class ProfileRepository(context: Context) {
     suspend fun migrate() = withContext(Dispatchers.IO) {
         migration.withLock {
             val store = ProfileStore(app.moonveilDataStore)
-            for (profile in store.previousProfiles.first()) {
-                try {
-                    val document = profile.document(null)
-                    val previous = configs.find(profile.id)
-                    if (previous == null) {
-                        val file = profile.snapshotId?.let { File(app.filesDir, it) }
-                        if (file != null && file.isFile) configs.saveSnapshot(document, file.readBytes(), "profile")
-                        else configs.save(document, "profile")
-                    } else {
-                        check(previous.source != null) { "同名标识已用于本地配置" }
+            val profiles = store.previousProfiles.first()
+            if (profiles.isEmpty()) return@withLock
+            OperationReport.record("migration") { report ->
+                val failures = mutableMapOf<String, Int>()
+                report.stage = "profiles"
+                report.data.put("profiles", profiles.size)
+                for (profile in profiles) {
+                    try {
+                        val document = profile.document(null)
+                        val previous = configs.find(profile.id)
+                        if (previous == null) {
+                            val file = profile.snapshotId?.let { File(app.filesDir, it) }
+                            if (file != null && file.isFile) configs.saveSnapshot(document, file.readBytes(), "profile")
+                            else configs.save(document, "profile")
+                        } else {
+                            check(previous.source != null) { "同名标识已用于本地配置" }
+                        }
+                        store.migrated(profile.id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        val type = error.javaClass.simpleName
+                        failures[type] = failures.getOrDefault(type, 0) + 1
+                        RuntimeLog.append("error", "迁移订阅失败 · ${profile.name} · $type")
                     }
-                    store.migrated(profile.id)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    RuntimeLog.append("error", "迁移订阅失败 · ${profile.name} · ${error.javaClass.simpleName}")
                 }
+                report.data.put("migrated", profiles.size - failures.values.sum()).put("errors", org.json.JSONObject(failures))
+                report.partial = failures.isNotEmpty()
             }
         }
     }

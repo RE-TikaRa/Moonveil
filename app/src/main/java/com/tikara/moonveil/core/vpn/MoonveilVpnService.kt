@@ -12,6 +12,7 @@ import com.tikara.moonveil.MainActivity
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.clash.clash
 import com.tikara.moonveil.core.config.PlatformNetworkPolicy
+import com.tikara.moonveil.core.diagnostics.OperationReport
 import com.tikara.moonveil.core.engine.CoreRuntime
 import com.tikara.moonveil.core.engine.CoreRuntimeFactory
 import com.tikara.moonveil.core.engine.TunConfiguration
@@ -148,17 +149,25 @@ class MoonveilVpnService : VpnService() {
         stopSelfResult(startId)
     }
 
-    private suspend fun switchTo(request: StartRequest, revision: Long? = null) {
+    private suspend fun switchTo(request: StartRequest, revision: Long? = null) = OperationReport.record("activation") { report ->
+        report.data.put("tun", request.tunEnabled)
+        report.stage = "permission"
         val previous = active
         RuntimeMonitor.publish(RuntimeMonitor.status.value.copy(state = CoreState.Starting, error = null))
         if (request.tunEnabled) check(prepare(this) == null) { "请先授权 VPN" }
+        report.stage = "recovery"
         com.tikara.moonveil.core.backup.BackupRepository(this).recoverPendingRestore()
         ProfileRepository(this).migrate()
         val selections = sessionStore.selections(request.profileId)
+        report.stage = "generate"
         val candidate = pipeline.generate(request, selections, revision)
+        report.data.put("core", candidate.coreType.name).put("revision", candidate.revision)
         try {
+            report.stage = "stopPrevious"
             stopRuntime()
+            report.stage = "start"
             startRuntime(candidate, selections)
+            report.stage = "saveRequest"
             sessionStore.save(request)
         } catch (error: Exception) {
             stopRuntime()
@@ -166,7 +175,9 @@ class MoonveilVpnService : VpnService() {
             if (previous != null) {
                 try {
                     startRuntime(previous, sessionStore.selections(previous.profileId))
+                    report.data.put("previousRestored", true)
                 } catch (restore: Exception) {
+                    report.data.put("previousRestored", false)
                     stopRuntime()
                     if (restore is CancellationException) throw restore
                     throw IllegalStateException("${error.message} · 恢复失败 · ${restore.message}", error)

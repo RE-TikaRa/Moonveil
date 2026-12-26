@@ -12,11 +12,14 @@ data class ConfigIssue(
 
 enum class Severity { Error, Warning }
 
+internal class ConfigValidationException(val issues: List<ConfigIssue>) :
+    IllegalArgumentException(issues.joinToString("\n") { "${it.path} · ${it.message}" })
+
 data class ConfigValidationResult(val issues: List<ConfigIssue>) {
     val isValid: Boolean get() = issues.none { it.severity == Severity.Error }
 
     fun requireValid() {
-        require(isValid) { issues.joinToString("\n") { "${it.path} · ${it.message}" } }
+        if (!isValid) throw ConfigValidationException(issues)
     }
 }
 

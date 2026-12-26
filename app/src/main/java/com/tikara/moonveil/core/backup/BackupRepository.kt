@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.room.withTransaction
 import com.tikara.moonveil.core.config.MoonveilDatabaseProvider
 import com.tikara.moonveil.core.config.PendingPreferences
+import com.tikara.moonveil.core.diagnostics.OperationReport
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.profile.ProfileScheduler
@@ -80,6 +81,12 @@ class BackupRepository(context: Context) {
     }
 
     suspend fun restore(file: File, includeSettings: Boolean) = withContext(Dispatchers.IO) {
+        OperationReport.record("restore") { report -> restore(file, includeSettings, report) }
+    }
+
+    private suspend fun restore(file: File, includeSettings: Boolean, report: OperationReport) {
+        report.stage = "archive"
+        report.data.put("includeSettings", includeSettings)
         val (backup, request) = lock.withLock {
             val stage = Files.createTempDirectory(app.filesDir.toPath(), "library-").toFile()
             var committed = false
@@ -88,10 +95,15 @@ class BackupRepository(context: Context) {
                 val available = storage.getAllocatableBytes(storage.getUuidForPath(stage))
                 val archive = BackupArchive.read(file, stage, available)
                 val documents = archive.documents()
+                report.data.put("documents", documents.size).put("revisions", archive.revisions.size)
+                    .put("snapshots", archive.snapshots.size).put("resources", archive.resources.size)
+                report.stage = "preferences"
                 val preferences = if (includeSettings) archive.preferences else settings.snapshot()
                 settings.validateSnapshot(preferences)
+                report.stage = "backup"
                 val backup = create("pre-restore")
                 check(RuntimeMonitor.status.value.state != CoreState.Starting) { "正在切换配置，请稍后恢复备份" }
+                report.stage = "commit"
                 withContext(NonCancellable) {
                     database.withTransaction {
                         dao.clearRevisions()
@@ -109,6 +121,7 @@ class BackupRepository(context: Context) {
                         dao.stagePreferences(PendingPreferences(payload = preferences.toString()))
                     }
                     committed = true
+                    report.stage = "reconcile"
                     backup.name to finishRestore()
                 }
             } finally {
@@ -117,6 +130,7 @@ class BackupRepository(context: Context) {
         }
         // The service also acquires the restore lock before generating its configuration.
         if (request != null) {
+            report.stage = "activation"
             try {
                 withTimeoutOrNull(90_000) { request.result.await() } ?: error("等待核心确认超时")
             } catch (cancelled: CancellationException) {

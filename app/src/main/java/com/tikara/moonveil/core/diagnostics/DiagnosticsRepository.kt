@@ -31,7 +31,18 @@ class DiagnosticsRepository(
         val runtime = RuntimeMonitor.status.value
         val session = runtime.session
         val resources = ResourceRepository(appContext).resources.first()
+        val network = appContext.getSystemService(android.net.ConnectivityManager::class.java)
+        val link = network.getLinkProperties(network.activeNetwork)
         JSONObject()
+            .put("operations", OperationReport.snapshot())
+            .put("network", link?.let {
+                JSONObject().put("interface", it.interfaceName)
+                    .put("mtu", it.mtu)
+                    .put("ipv4", it.linkAddresses.any { address -> address.address is java.net.Inet4Address })
+                    .put("ipv6", it.linkAddresses.any { address -> address.address is java.net.Inet6Address })
+                    .put("dnsServers", it.dnsServers.size)
+                    .put("metered", network.isActiveNetworkMetered)
+            } ?: JSONObject.NULL)
             .put("generatedAt", System.currentTimeMillis())
             .put("packageName", appContext.packageName)
             .put("versions", JSONObject().put("app", BuildConfig.VERSION_NAME)
@@ -65,6 +76,7 @@ class DiagnosticsRepository(
                     .put("revision", document.revision)
                     .put("valid", validation.isValid)
                     .put("issueCount", validation.issues.size)
+                    .put("fields", JSONArray(validation.issues.take(20).map { RuntimeLog.redact(it.path) }))
             }))
             .put("resources", JSONArray(resources.map {
                 JSONObject().put("kind", it.kind.name).put("format", it.type)
@@ -76,7 +88,7 @@ class DiagnosticsRepository(
 
     suspend fun export(destination: Uri, report: String) = withContext(Dispatchers.IO) {
         val output = appContext.contentResolver.openOutputStream(destination)
-            ?: error("Unable to open diagnostics destination")
+            ?: error("无法写入诊断文件")
         output.use { it.write(report.toByteArray()) }
     }
 }

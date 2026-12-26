@@ -16,6 +16,7 @@ import com.tikara.moonveil.core.config.RawConfigImporter
 import com.tikara.moonveil.core.config.ScriptDefinition
 import com.tikara.moonveil.core.config.ScriptStage
 import com.tikara.moonveil.core.config.parseNativeConfig
+import com.tikara.moonveil.core.diagnostics.OperationReport
 import com.tikara.moonveil.core.generator.CompiledGraph
 import com.tikara.moonveil.core.generator.CoreGeneratorFactory
 import com.tikara.moonveil.core.generator.GenerationContext
@@ -148,12 +149,18 @@ class ConfigGenerationPipeline(context: Context) {
         tun: Boolean,
         directory: File,
         selections: Map<String, String>? = null,
-    ): Artifact {
+    ): Artifact = OperationReport.record(if (selections == null) "validation" else "generation") { report ->
+        report.data.put("core", original.targetCore.name).put("revision", original.revision)
+            .put("tun", tun).put("native", raw != null)
+        report.stage = "settings"
         val settings = AppSettingsStore(app.moonveilDataStore).settings.first()
         val access = AppAccessStore(app.moonveilDataStore).settings.first()
+        report.stage = "decode"
         val input = if (raw != null) parseNativeConfig(raw, original.targetCore) else JSONObject(ConfigCodec.encode(original))
+        report.stage = "transform"
         val payload = transform(original, input, settings, raw != null)
         val processed = if (raw != null) original else ConfigCodec.decode(payload.toString()).also(original::requireSameIdentity)
+        report.stage = "policy"
         val policy = processed.platformPolicy
         if (access.mode == AccessMode.AllowList) require(access.packages.isNotEmpty()) { "请先选择允许使用 VPN 的应用" }
         val effective = policy.copy(
@@ -181,6 +188,7 @@ class ConfigGenerationPipeline(context: Context) {
                 fakeIpEnabled = dns.fakeIpEnabled || (settings.dnsEnabled && settings.dnsMode == "fake-ip"),
             ),
         )
+        report.stage = "model"
         ConfigValidator.validate(document).requireValid()
         val selectors = if (raw == null && document.targetCore == CoreType.Xray) {
             document.outbounds.filterIsInstance<OutboundDefinition.Group>()
@@ -190,6 +198,7 @@ class ConfigGenerationPipeline(context: Context) {
         val initial = if (selections == null) emptyMap() else selectors.mapValues { (id, members) ->
             selections[id]?.takeIf { it in members } ?: members.first()
         }
+        report.stage = "resources"
         val context = GenerationContext(
             artifactDirectory = directory,
             controllerAddress = settings.localController(),
@@ -200,6 +209,8 @@ class ConfigGenerationPipeline(context: Context) {
             resourceFiles = resourceFiles(document, directory),
             selections = initial,
         )
+        report.data.put("resources", context.resourceFiles.size)
+        report.stage = "compile"
         val core = document.targetCore
         val file = if (raw == null) {
             CoreGeneratorFactory().create(core).generate(document, context).mainFile
@@ -207,7 +218,9 @@ class ConfigGenerationPipeline(context: Context) {
             val config = prepareNative(payload, document, context, settings)
             File(directory, "config.${core.configExtension}").apply { writeText(config.toString(2)) }
         }
+        report.stage = "nativeCheck"
         nativeValidator.validate(core, file)
+        report.stage = "session"
         val labels = buildMap {
             if (core == CoreType.Xray && raw == null) {
                 document.outbounds.forEach { put(it.id, it.name) }
@@ -219,7 +232,7 @@ class ConfigGenerationPipeline(context: Context) {
             localProxies(JSONObject(file.readText()), core),
             outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors,
             resourceIds = context.resourceFiles.keys)
-        return Artifact(session, context.resourceFiles)
+        Artifact(session, context.resourceFiles)
     }
 
     private fun prepareNative(
