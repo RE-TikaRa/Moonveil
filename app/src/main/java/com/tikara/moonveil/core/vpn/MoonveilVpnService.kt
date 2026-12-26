@@ -75,6 +75,15 @@ class MoonveilVpnService : VpnService() {
             }
         }
         serviceScope.launch {
+            RuntimeMonitor.updates.collect { update ->
+                commands.trySend {
+                    val session = active ?: return@trySend
+                    val revision = update.revisionFor(session) ?: return@trySend
+                    switchTo(session.request, revision)
+                }
+            }
+        }
+        serviceScope.launch {
             RuntimeLog.open(filesDir)
             try {
                 for (command in commands) {
@@ -131,14 +140,14 @@ class MoonveilVpnService : VpnService() {
         stopSelfResult(startId)
     }
 
-    private suspend fun switchTo(request: StartRequest) {
+    private suspend fun switchTo(request: StartRequest, revision: Long? = null) {
         val previous = active
         RuntimeMonitor.publish(RuntimeMonitor.status.value.copy(state = CoreState.Starting, error = null))
         if (request.tunEnabled) check(prepare(this) == null) { "请先授权 VPN" }
         com.tikara.moonveil.core.backup.BackupRepository(this).recoverPendingRestore()
         ProfileRepository(this).migrate()
         val selections = sessionStore.selections(request.profileId)
-        val candidate = pipeline.generate(request, selections)
+        val candidate = pipeline.generate(request, selections, revision)
         try {
             stopRuntime()
             startRuntime(candidate, selections)

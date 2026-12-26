@@ -9,6 +9,7 @@ import com.tikara.moonveil.core.model.Profile
 import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
+import com.tikara.moonveil.core.runtime.RuntimeUpdate
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -112,8 +113,7 @@ class ProfileRepository(context: Context) {
             is Profile.Source.Url -> download(source.value, profile)
         }
         val updated = document.copy(source = requireNotNull(document.source).copy(lastUpdatedAt = System.currentTimeMillis()))
-        ConfigGenerationPipeline(app).validateNative(updated, raw)
-        configs.saveNative(updated, raw, "update")
+        saveContent(updated, raw, "update")
     }
 
     suspend fun scheduleAll() {
@@ -126,8 +126,17 @@ class ProfileRepository(context: Context) {
     suspend fun writeContent(profile: Profile, content: String) {
         val document = requireNotNull(configs.find(profile.id))
         require(document.nativeSnapshotId == profile.snapshotId) { "订阅内容已更新，请重新打开编辑器" }
-        ConfigGenerationPipeline(app).validateNative(document, content)
-        configs.saveNative(document, content, "editor")
+        saveContent(document, content, "editor")
+    }
+
+    private suspend fun saveContent(document: ConfigDocument, raw: String, source: String) = withContext(Dispatchers.IO) {
+        val bytes = raw.encodeToByteArray()
+        if (configs.matchesSnapshot(document, bytes)) return@withContext
+        val running = RuntimeMonitor.status.value.session
+        val tun = running?.profileId == document.id && running.tunEnabled
+        ConfigGenerationPipeline(app).validateNative(document, raw, tun)
+        val saved = configs.saveSnapshot(document, bytes, source)
+        RuntimeMonitor.updates.emit(RuntimeUpdate.Profile(saved.id, saved.revision))
     }
 
     private fun download(address: String, profile: Profile): String {

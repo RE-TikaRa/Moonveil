@@ -80,10 +80,10 @@ class ConfigGenerationPipeline(context: Context) {
         return current
     }
 
-    suspend fun validateNative(document: ConfigDocument, raw: String) = withContext(Dispatchers.IO) {
+    suspend fun validateNative(document: ConfigDocument, raw: String, tun: Boolean = false) = withContext(Dispatchers.IO) {
         val directory = Files.createTempDirectory(app.cacheDir.toPath(), "validate-").toFile()
         try {
-            build(document, raw, false, directory)
+            build(document, raw, tun, directory)
             Unit
         } finally {
             directory.deleteRecursively()
@@ -105,8 +105,13 @@ class ConfigGenerationPipeline(context: Context) {
         }
     }
 
-    suspend fun generate(request: StartRequest, selections: Map<String, String>): CoreSession = withContext(Dispatchers.IO) {
+    suspend fun generate(
+        request: StartRequest,
+        selections: Map<String, String>,
+        revision: Long? = null,
+    ): CoreSession = withContext(Dispatchers.IO) {
         val document = requireNotNull(repository.find(request.profileId)) { "找不到要启动的配置" }
+        require(revision == null || revision == document.revision) { "配置已有新版本，请手动重载" }
         val raw = document.nativeSnapshotId?.let { repository.raw(document) }
         require(document.source == null || raw != null) { "请先更新订阅" }
         artifacts.mkdirs()
@@ -204,7 +209,8 @@ class ConfigGenerationPipeline(context: Context) {
         val session = CoreSession(StartRequest(original.id, tun), file.absolutePath, core, document.revision,
             document.name, effective, context.controllerAddress, context.controllerSecret, labels,
             localProxies(JSONObject(file.readText()), core),
-            outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors)
+            outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors,
+            resourceIds = context.resourceFiles.keys)
         return Artifact(session, context.resourceFiles)
     }
 

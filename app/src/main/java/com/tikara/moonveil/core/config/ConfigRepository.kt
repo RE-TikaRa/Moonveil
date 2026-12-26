@@ -80,6 +80,12 @@ class ConfigRepository(context: Context) {
             saveSnapshot(document, raw.encodeToByteArray(), source)
         }
 
+    internal suspend fun matchesSnapshot(document: ConfigDocument, bytes: ByteArray): Boolean {
+        val snapshot = dao.rawSnapshot(document.id, document.nativeSnapshotId ?: return false) ?: return false
+        val file = File(app.filesDir, snapshot.filePath)
+        return file.isFile && file.length() == bytes.size.toLong() && file.readBytes().contentEquals(bytes)
+    }
+
     internal suspend fun saveSnapshot(document: ConfigDocument, bytes: ByteArray, source: String): ConfigDocument =
         withContext(Dispatchers.IO + NonCancellable) {
             ConfigValidator.validate(document).requireValid()

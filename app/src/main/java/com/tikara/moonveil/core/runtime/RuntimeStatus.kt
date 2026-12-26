@@ -3,6 +3,7 @@ package com.tikara.moonveil.core.runtime
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.model.LogEntry
 import java.io.File
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
@@ -14,7 +15,18 @@ data class RuntimeStatus(
     val error: String? = null,
 )
 
+internal sealed interface RuntimeUpdate {
+    data class Profile(val id: String, val revision: Long) : RuntimeUpdate
+    data class Resource(val id: String) : RuntimeUpdate
+
+    fun revisionFor(session: CoreSession): Long? = when (this) {
+        is Profile -> revision.takeIf { session.profileId == id && it > session.revision }
+        is Resource -> session.revision.takeIf { id in session.resourceIds }
+    }
+}
+
 object RuntimeMonitor {
+    internal val updates = MutableSharedFlow<RuntimeUpdate>()
     private val current = MutableStateFlow(RuntimeStatus())
     val status = current.asStateFlow()
 

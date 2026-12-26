@@ -6,6 +6,8 @@ import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.parseNativeConfig
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.ProfileScheduler
+import com.tikara.moonveil.core.runtime.RuntimeMonitor
+import com.tikara.moonveil.core.runtime.RuntimeUpdate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import com.tikara.moonveil.core.config.ManagedResourceDao
@@ -74,6 +76,7 @@ class ResourceRepository(
             doc.providers.any { it.id == resource.id } || doc.geoResources.any { it.id == resource.id }
         }
         require(linked.isEmpty()) { "正在使用此资源 · ${linked.joinToString { it.name }}" }
+        require(RuntimeMonitor.status.value.session?.resourceIds?.contains(resource.id) != true) { "运行中的配置仍在使用此资源" }
         val files = database.withTransaction {
             val files = dao.revisionPaths(resource.id)
             dao.deleteResource(resource.id)
@@ -158,13 +161,19 @@ class ResourceRepository(
             lastModified = null, version = null, lastFailure = null, updatedAt = System.currentTimeMillis()))
     }
 
-    private suspend fun record(previous: ManagedResource, updated: ManagedResource) = database.withTransaction {
-        check(dao.findResource(previous.id)?.updatedAt == previous.updatedAt) { "资源已变更，请刷新后重试" }
-        dao.upsertResource(toEntity(updated))
-        dao.insertRevision(ManagedResourceRevisionEntity(
-            updated.id, (dao.latestRevision(updated.id) ?: 0) + 1,
-            updated.localPath, updated.sha256, updated.updatedAt, updated.lastFailure,
-        ))
+    private suspend fun record(previous: ManagedResource, updated: ManagedResource) {
+        val changed = previous.sha256 != updated.sha256
+        database.withTransaction {
+            check(dao.findResource(previous.id)?.updatedAt == previous.updatedAt) { "资源已变更，请刷新后重试" }
+            dao.upsertResource(toEntity(updated))
+            if (changed || updated.lastFailure != null) {
+                dao.insertRevision(ManagedResourceRevisionEntity(
+                    updated.id, (dao.latestRevision(updated.id) ?: 0) + 1,
+                    updated.localPath, updated.sha256, updated.updatedAt, updated.lastFailure,
+                ))
+            }
+        }
+        if (changed) RuntimeMonitor.updates.emit(RuntimeUpdate.Resource(updated.id))
     }
 
     private fun toEntity(resource: ManagedResource) = ManagedResourceEntity(

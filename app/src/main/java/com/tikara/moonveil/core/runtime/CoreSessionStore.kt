@@ -27,6 +27,7 @@ data class CoreSession(
     val localProxies: List<LocalProxy> = emptyList(),
     val outboundIds: Map<String, String> = emptyMap(),
     val selectors: Map<String, List<String>> = emptyMap(),
+    val resourceIds: Set<String> = emptySet(),
 ) {
     val profileId get() = request.profileId
     val tunEnabled get() = request.tunEnabled
