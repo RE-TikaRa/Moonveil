@@ -1,6 +1,8 @@
 # UI information architecture
 
-[MainActivity](../../app/src/main/java/com/tikara/moonveil/MainActivity.kt) hosts a Material 3 adaptive navigation suite. Each main destination retains its own selected tab. The official navigation suite and list-detail navigator handle changing window sizes. Compact windows use a navigation bar. Medium widths can show a rail. Expanded windows can use a permanent drawer. Posture and window size take precedence over device labels. See [UI guidelines](../UI_GUIDELINES.md) and [ADR-007](../decisions/ADR-007-material3-adaptive-ui.md).
+[MainActivity](../../app/src/main/java/com/tikara/moonveil/MainActivity.kt) hosts a Material 3 adaptive navigation suite. Each main destination retains its selected tab. The suite chooses a bar for compact windows and tabletop posture, and a rail for wider windows. When the suite selects a rail and the width reaches the official large breakpoint, it displays a permanent drawer. The list-detail navigator handles pane changes.
+
+[MoonveilTheme](../../app/src/main/java/com/tikara/moonveil/ui/theme/Theme.kt) uses MaterialExpressiveTheme, including the official motion scheme, component shapes and typography. With dynamic color disabled it uses the expressive light palette or the Material dark palette. See [UI guidelines](../UI_GUIDELINES.md) and [ADR-007](../decisions/ADR-007-material3-adaptive-ui.md).
 
 | Destination | Tabs and actions |
 | --- | --- |

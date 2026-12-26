@@ -70,7 +70,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.window.core.layout.WindowSizeClass
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.profile.ProfileRepository
@@ -324,7 +328,12 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
         )
     }
 
+    val window = currentWindowAdaptiveInfoV2()
+    val navigation = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(window)
     NavigationSuiteScaffold(
+        layoutType = if (navigation == NavigationSuiteType.NavigationRail &&
+            window.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_LARGE_LOWER_BOUND)
+        ) NavigationSuiteType.NavigationDrawer else navigation,
         navigationSuiteItems = {
             MoonveilDestination.entries.forEach { destination ->
                 item(
