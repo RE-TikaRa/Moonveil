@@ -129,7 +129,7 @@ class ProfileRepository(context: Context) {
         saveContent(document, content, "editor")
     }
 
-    private suspend fun saveContent(document: ConfigDocument, raw: String, source: String) = withContext(Dispatchers.IO) {
+    internal suspend fun saveContent(document: ConfigDocument, raw: String, source: String) = withContext(Dispatchers.IO) {
         val bytes = raw.encodeToByteArray()
         if (configs.matchesSnapshot(document, bytes)) return@withContext
         val running = RuntimeMonitor.status.value.session

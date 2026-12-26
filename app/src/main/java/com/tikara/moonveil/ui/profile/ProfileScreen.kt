@@ -48,7 +48,9 @@ import com.tikara.moonveil.core.model.Profile
 import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.profile.ProfileOperation
 import com.tikara.moonveil.core.profile.ProfileViewModel
+import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.StartRequest
+import com.tikara.moonveil.ui.config.ConfigTextEditor
 
 private enum class ProfileSourceType {
     Url,
@@ -63,6 +65,7 @@ fun ProfilesScreen(innerPadding: PaddingValues, onStart: (StartRequest) -> Unit)
     }
     val profiles by profileViewModel.profiles.collectAsStateWithLifecycle()
     val operation by profileViewModel.operation.collectAsStateWithLifecycle()
+    val status by RuntimeMonitor.status.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var sourceProfile by remember { mutableStateOf<Profile?>(null) }
@@ -110,7 +113,8 @@ fun ProfilesScreen(innerPadding: PaddingValues, onStart: (StartRequest) -> Unit)
         )
     }
     editingContent?.let { (_, content) ->
-        ProfileEditorDialog(
+        ConfigTextEditor(
+            title = stringResource(R.string.profile_editor_title),
             content = content,
             onDismiss = profileViewModel::closeEditor,
             onSave = profileViewModel::writeContent,
@@ -164,6 +168,7 @@ fun ProfilesScreen(innerPadding: PaddingValues, onStart: (StartRequest) -> Unit)
                         ProfileCard(
                             profile = profile,
                             updating = updatingProfileId == profile.id,
+                            active = status.session?.profileId == profile.id,
                             onUpdate = { profileViewModel.update(profile) },
                             onDelete = { deleting = profile },
                             onSource = { sourceProfile = profile },
@@ -183,6 +188,7 @@ fun ProfilesScreen(innerPadding: PaddingValues, onStart: (StartRequest) -> Unit)
 private fun ProfileCard(
     profile: Profile,
     updating: Boolean,
+    active: Boolean,
     onUpdate: () -> Unit,
     onDelete: () -> Unit,
     onSource: () -> Unit,
@@ -208,6 +214,7 @@ private fun ProfileCard(
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(profile.name, style = MaterialTheme.typography.titleMedium)
+            if (active) Text(stringResource(R.string.profile_active), color = MaterialTheme.colorScheme.primary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(onClick = onSource) { Text(stringResource(R.string.edit_source)) }
                 if (profile.source is Profile.Source.Url) {
@@ -229,7 +236,7 @@ private fun ProfileCard(
                 TextButton(onClick = onUpdate, enabled = !updating) {
                     Text(stringResource(R.string.profile_update))
                 }
-                TextButton(onClick = onDelete) {
+                TextButton(onClick = onDelete, enabled = !active && !updating) {
                     Text(stringResource(R.string.profile_delete))
                 }
             }
@@ -452,37 +459,6 @@ private fun AddProfileDialog(
                 enabled = canSave,
             ) {
                 Text(stringResource(R.string.profile_save))
-            }
-        },
-    )
-}
-
-@Composable
-private fun ProfileEditorDialog(
-    content: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
-) {
-    var editedContent by remember(content) { mutableStateOf(content) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.profile_editor_title)) },
-        text = {
-            OutlinedTextField(
-                value = editedContent,
-                onValueChange = { editedContent = it },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 12,
-            )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.profile_editor_close))
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onSave(editedContent) }) {
-                Text(stringResource(R.string.profile_editor_save))
             }
         },
     )

@@ -72,10 +72,8 @@ class ProfileViewModel(
         _editingContent.value = profile to repository.readContent(profile)
     }
 
-    fun writeContent(content: String) = perform {
-        val original = requireNotNull(_editingContent.value).first
-        repository.writeContent(original, content)
-        _editingContent.value = null
+    suspend fun writeContent(content: String) {
+        repository.writeContent(requireNotNull(_editingContent.value).first, content)
     }
 
     fun closeEditor() {

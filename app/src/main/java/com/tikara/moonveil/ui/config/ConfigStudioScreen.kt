@@ -102,20 +102,16 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
         else JSONObject(ConfigCodec.encode(document)).toString(2)
     }
 
-    fun write(document: ConfigDocument, text: String, onSaved: () -> Unit) = perform {
-        withContext(Dispatchers.IO) {
-            if (document.nativeSnapshotId != null) {
-                pipeline.validateNative(document, text)
-                repository.saveNative(document, text, "editor")
-            } else {
-                val edited = ConfigCodec.decode(text)
-                require(edited.id == document.id && edited.revision == document.revision &&
-                    edited.nativeSnapshotId == null && edited.source == document.source
-                ) { "文档 ID、版本号与来源须保持不变" }
-                repository.save(edited)
-            }
+    suspend fun write(document: ConfigDocument, text: String) = withContext(Dispatchers.IO) {
+        if (document.nativeSnapshotId != null) {
+            profiles.saveContent(document, text, "editor")
+        } else {
+            val edited = ConfigCodec.decode(text)
+            require(edited.id == document.id && edited.revision == document.revision &&
+                edited.nativeSnapshotId == null && edited.source == document.source
+            ) { "文档 ID、版本号与来源须保持不变" }
+            repository.save(edited)
         }
-        onSaved()
     }
 
     fun delete(document: ConfigDocument, done: () -> Unit) = perform {
@@ -368,19 +364,7 @@ private fun ConfigDetails(
                 resourceFiles = resources.filter { it.localPath != null }.associate { it.id to File(context.filesDir, it.localPath!!) }))
     }
     editing?.let { (original, content) ->
-        var text by remember { mutableStateOf(content) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(original.name) },
-            text = {
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 10, maxLines = 20,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
-            },
-            confirmButton = {
-                Button(onClick = { model.write(original, text) { editing = null } }) { Text(stringResource(R.string.profile_save)) }
-            },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.profile_cancel)) } },
-        )
+        ConfigTextEditor(original.name, content, onDismiss = { editing = null }) { model.write(original, it) }
     }
     if (deleting) {
         AlertDialog(onDismissRequest = { deleting = false },

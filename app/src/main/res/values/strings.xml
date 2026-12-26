@@ -52,6 +52,8 @@
     <string name="profile_start_tun">启动 TUN</string>
     <string name="profile_edit">编辑配置</string>
     <string name="profile_editor_title">编辑配置原文</string>
+    <string name="profile_active">运行中</string>
+    <string name="profile_save_failed">无法保存配置</string>
     <string name="profile_editor_save">保存配置</string>
     <string name="profile_editor_close">关闭</string>
     <string name="profile_updated">配置更新完成</string>
