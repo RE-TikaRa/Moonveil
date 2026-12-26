@@ -350,7 +350,7 @@ class MoonveilVpnService : VpnService() {
         policy.disallowedApplications.forEach(builder::addDisallowedApplication)
         return TunConfiguration(
             descriptor = requireNotNull(builder.establish()) { "无法建立 VPN，请检查授权" },
-            stack = "system",
+            stack = policy.tunStack,
             gateway = policy.tunAddresses.joinToString(","),
             dns = policy.tunDns.joinToString(","),
             allowedApplications = policy.allowedApplications,

@@ -163,7 +163,7 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
                     }
                 }
                 CoreType.SingBox -> if (type == InboundType.Tun) {
-                    item.requireFields(path, "type", "tag", "address", "mtu", "auto_route", "dns_mode")
+                    item.requireFields(path, "type", "tag", "address", "mtu", "stack", "auto_route", "dns_mode")
                 } else item.requireFields(path, "type", "tag", "listen", "listen_port", "users")
             }
             val field = if (xray && settings.has("accounts")) "accounts" else "users"

@@ -216,7 +216,7 @@ internal fun prepareSingBox(config: JSONObject, context: GenerationContext, tunN
     if (context.tunEnabled) {
         val listener = tun ?: JSONObject().put("type", "tun").put("tag", tunName).also { inbounds.put(it) }
         listener.put("mtu", 9000).put("address", JSONArray(context.platformPolicy.tunAddresses))
-            .put("auto_route", true).put("dns_mode", "hijack")
+            .put("stack", context.platformPolicy.tunStack).put("auto_route", true).put("dns_mode", "hijack")
         listener.remove("include_package")
         listener.remove("exclude_package")
         config.objectAt("route").put("auto_detect_interface", true)

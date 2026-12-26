@@ -44,6 +44,9 @@ data class PlatformNetworkPolicy(
     val ipv4Enabled: Boolean = true,
     val ipv6Enabled: Boolean = true,
 ) {
+    // Kernel TCP replies from the excluded VPN process would bypass the tunnel.
+    val tunStack get() = "gvisor"
+
     val tunAddresses get() = buildList {
         if (ipv4Enabled) add("198.18.0.1/30")
         if (ipv6Enabled) add("fd00:198:18::1/126")
