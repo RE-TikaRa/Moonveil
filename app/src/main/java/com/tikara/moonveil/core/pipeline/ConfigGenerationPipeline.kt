@@ -8,6 +8,8 @@ import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.ConfigValidator
 import com.tikara.moonveil.core.config.DnsServer
+import com.tikara.moonveil.core.config.GroupType
+import com.tikara.moonveil.core.config.OutboundDefinition
 import com.tikara.moonveil.core.config.MergeStage
 import com.tikara.moonveil.core.config.ScriptDefinition
 import com.tikara.moonveil.core.config.ScriptStage
@@ -20,6 +22,7 @@ import com.tikara.moonveil.core.generator.objectAt
 import com.tikara.moonveil.core.generator.prepareMihomo
 import com.tikara.moonveil.core.generator.prepareSingBox
 import com.tikara.moonveil.core.generator.prepareXray
+import com.tikara.moonveil.core.generator.tag
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.resource.ResourceRepository
@@ -86,14 +89,14 @@ class ConfigGenerationPipeline(context: Context) {
         }
     }
 
-    suspend fun generate(request: StartRequest): CoreSession = withContext(Dispatchers.IO) {
+    suspend fun generate(request: StartRequest, selections: Map<String, String>? = null): CoreSession = withContext(Dispatchers.IO) {
         val document = requireNotNull(repository.find(request.profileId)) { "找不到要启动的配置" }
         val raw = document.nativeSnapshotId?.let { repository.raw(document) }
         require(document.source == null || raw != null) { "请先更新订阅" }
         artifacts.mkdirs()
         val staging = Files.createTempDirectory(artifacts.toPath(), "staging-").toFile()
         try {
-            val session = build(document, raw, request.tunEnabled, staging)
+            val session = build(document, raw, request.tunEnabled, staging, selections)
             val active = File(artifacts, "${document.id}-${document.revision}-${staging.name.removePrefix("staging-")}")
             Files.move(staging.toPath(), active.toPath(), StandardCopyOption.ATOMIC_MOVE)
             session.copy(configurationPath = File(active, File(session.configurationPath).name).absolutePath)
@@ -113,6 +116,7 @@ class ConfigGenerationPipeline(context: Context) {
         raw: String?,
         tun: Boolean,
         directory: File,
+        selections: Map<String, String>? = null,
     ): CoreSession {
         val settings = AppSettingsStore(app.moonveilDataStore).settings.first()
         val access = AppAccessStore(app.moonveilDataStore).settings.first()
@@ -147,6 +151,14 @@ class ConfigGenerationPipeline(context: Context) {
             ),
         )
         ConfigValidator.validate(document).requireValid()
+        val selectors = if (raw == null && document.targetCore == CoreType.Xray) {
+            document.outbounds.filterIsInstance<OutboundDefinition.Group>()
+                .filter { it.type == GroupType.Selector && it.memberOutboundIds.isNotEmpty() }
+                .associate { it.id to it.memberOutboundIds }
+        } else emptyMap()
+        val initial = if (selections == null) emptyMap() else selectors.mapValues { (id, members) ->
+            selections[id]?.takeIf { it in members } ?: members.first()
+        }
         val context = GenerationContext(
             artifactDirectory = directory,
             controllerAddress = settings.localController(),
@@ -155,6 +167,7 @@ class ConfigGenerationPipeline(context: Context) {
             platformPolicy = effective,
             xrayApiAddress = File(app.cacheDir, "api-${directory.name}.sock").absolutePath,
             resourceFiles = resourceFiles(document, directory),
+            selections = initial,
         )
         val core = document.targetCore
         val file = if (raw == null) {
@@ -172,7 +185,8 @@ class ConfigGenerationPipeline(context: Context) {
         }
         return CoreSession(StartRequest(original.id, tun), file.absolutePath, core, document.revision,
             document.name, effective, context.controllerAddress, context.controllerSecret, labels,
-            localProxies(JSONObject(file.readText()), core))
+            localProxies(JSONObject(file.readText()), core),
+            outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors)
     }
 
     private fun prepareNative(

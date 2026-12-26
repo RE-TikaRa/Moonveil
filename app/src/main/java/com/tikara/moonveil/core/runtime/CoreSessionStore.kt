@@ -7,7 +7,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.tikara.moonveil.core.config.PlatformNetworkPolicy
 import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.model.ProxyGroup
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 data class StartRequest(val profileId: String, val tunEnabled: Boolean)
 
@@ -22,9 +25,18 @@ data class CoreSession(
     val controllerSecret: String,
     val labels: Map<String, String> = emptyMap(),
     val localProxies: List<LocalProxy> = emptyList(),
+    val outboundIds: Map<String, String> = emptyMap(),
+    val selectors: Map<String, List<String>> = emptyMap(),
 ) {
     val profileId get() = request.profileId
     val tunEnabled get() = request.tunEnabled
+
+    internal fun selectionKey(tag: String) = outboundIds[tag] ?: tag
+
+    internal fun selected(group: ProxyGroup, selections: Map<String, String>): String? {
+        val id = selections[selectionKey(group.name)] ?: return null
+        return group.proxies.find { selectionKey(it) == id }
+    }
 }
 
 class CoreSessionStore(private val dataStore: DataStore<Preferences>) {
@@ -41,6 +53,22 @@ class CoreSessionStore(private val dataStore: DataStore<Preferences>) {
         values[profileIdKey]?.let { StartRequest(it, values[tunEnabledKey] ?: false) }
     }
 
+    private fun selectionKey(id: String) = stringPreferencesKey("runtime_selectors_$id")
+
+    suspend fun selections(id: String): Map<String, String> {
+        val raw = dataStore.data.first()[selectionKey(id)] ?: return emptyMap()
+        val json = JSONObject(raw)
+        return json.keys().asSequence().associateWith(json::getString)
+    }
+
+    suspend fun select(session: CoreSession, group: String, proxy: String) {
+        val key = selectionKey(session.profileId)
+        dataStore.edit {
+            val selections = JSONObject(it[key] ?: "{}")
+            it[key] = selections.put(session.selectionKey(group), session.selectionKey(proxy)).toString()
+        }
+    }
+
     suspend fun save(request: StartRequest) {
         dataStore.edit {
             it[profileIdKey] = request.profileId
@@ -55,6 +83,7 @@ class CoreSessionStore(private val dataStore: DataStore<Preferences>) {
 
     suspend fun forget(id: String) {
         dataStore.edit {
+            it.remove(selectionKey(id))
             if (it[profileIdKey] == id) {
                 it.remove(profileIdKey)
                 it.remove(tunEnabledKey)

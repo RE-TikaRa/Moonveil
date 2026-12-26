@@ -21,6 +21,14 @@ internal fun CoreExtensions.forCore(core: CoreType): Map<String, String> = when 
     CoreType.SingBox -> singBox
 }
 
+// Xray selects by prefix. UUIDs keep renamed and similarly named handlers distinct.
+internal fun OutboundDefinition.tag(core: CoreType): String = when {
+    core == CoreType.Xray -> id
+    core == CoreType.Mihomo && this is OutboundDefinition.Direct -> "DIRECT"
+    core == CoreType.Mihomo && this is OutboundDefinition.Block -> "REJECT"
+    else -> name
+}
+
 internal data class ProxyHop(val tag: String, val node: NodeDefinition, val dialer: String? = null)
 
 internal class CompiledGraph(val document: ConfigDocument, val context: GenerationContext) {
@@ -44,16 +52,7 @@ internal class CompiledGraph(val document: ConfigDocument, val context: Generati
     val block = document.outbounds.filterIsInstance<OutboundDefinition.Block>().firstOrNull()?.let { tag(it.id) }
         ?: if (document.targetCore == CoreType.Mihomo) "REJECT" else "block"
 
-    // Xray selects by prefix. UUIDs keep renamed and similarly named handlers distinct.
-    fun tag(id: String): String {
-        val item = byId.getValue(id)
-        if (document.targetCore == CoreType.Xray) return id
-        if (document.targetCore == CoreType.Mihomo) {
-            if (item is OutboundDefinition.Direct) return "DIRECT"
-            if (item is OutboundDefinition.Block) return "REJECT"
-        }
-        return item.name
-    }
+    fun tag(id: String) = byId.getValue(id).tag(document.targetCore)
 
     fun target(action: RouteAction): String = when (action) {
         RouteAction.Direct -> direct

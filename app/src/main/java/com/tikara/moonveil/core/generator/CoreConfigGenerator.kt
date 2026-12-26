@@ -15,6 +15,7 @@ data class GenerationContext(
     val platformPolicy: PlatformNetworkPolicy = PlatformNetworkPolicy(),
     val xrayApiAddress: String = controllerAddress,
     val resourceFiles: Map<String, File> = emptyMap(),
+    val selections: Map<String, String> = emptyMap(),
 )
 
 data class GeneratedCoreConfig(

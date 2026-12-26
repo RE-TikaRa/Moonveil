@@ -59,7 +59,9 @@ class XrayConfigGenerator : TargetGenerator(CoreType.Xray) {
                 GroupType.LoadBalance -> "roundRobin"
                 else -> error("无法生成 ${group.type}")
             }
-            balancing.put(JSONObject().put("tag", group.id).put("selector", JSONArray(members))
+            // A single initial candidate keeps manual groups deterministic before the first gRPC override.
+            val initial = graph.context.selections[group.id]?.takeIf { group.type == GroupType.Selector && it in members }
+            balancing.put(JSONObject().put("tag", group.id).put("selector", JSONArray(initial?.let(::listOf) ?: members))
                 .put("strategy", JSONObject().put("type", strategy)))
         }
         if (probes.isNotEmpty()) {

@@ -16,14 +16,15 @@ internal class XrayCommandController(
 
     suspend fun version(): String = command(libraries, CoreType.Xray, directory, "version").output().lineSequence().first()
 
-    suspend fun dashboard(): XrayDashboard = withContext(Dispatchers.IO) {
+    suspend fun dashboard(manual: Map<String, List<String>> = emptyMap()): XrayDashboard = withContext(Dispatchers.IO) {
         val root = JSONObject(configuration.readText())
         val groups = root.optJSONObject("routing")?.optJSONArray("balancers")
         val selectors = buildMap {
             repeat(groups?.length() ?: 0) { index ->
                 val group = requireNotNull(groups).getJSONObject(index)
                 val names = group.getJSONArray("selector")
-                put(group.getString("tag"), List(names.length()) { names.getString(it) })
+                val key = group.getString("tag")
+                put(key, manual[key] ?: List(names.length()) { names.getString(it) })
             }
         }
         val result = command(

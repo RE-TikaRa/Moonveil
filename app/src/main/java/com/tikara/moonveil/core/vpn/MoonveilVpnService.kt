@@ -27,6 +27,8 @@ import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.RuntimeStatus
 import com.tikara.moonveil.core.runtime.StartRequest
 import com.tikara.moonveil.core.settings.AppSettingsStore
+import com.tikara.moonveil.core.xray.XrayCommandController
+import java.io.File
 import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.InetAddress
@@ -135,17 +137,18 @@ class MoonveilVpnService : VpnService() {
         if (request.tunEnabled) check(prepare(this) == null) { "请先授权 VPN" }
         com.tikara.moonveil.core.backup.BackupRepository(this).recoverPendingRestore()
         ProfileRepository(this).migrate()
-        val candidate = pipeline.generate(request)
+        val selections = sessionStore.selections(request.profileId)
+        val candidate = pipeline.generate(request, selections)
         try {
             stopRuntime()
-            startRuntime(candidate)
+            startRuntime(candidate, selections)
             sessionStore.save(request)
         } catch (error: Exception) {
             stopRuntime()
             if (error is CancellationException) throw error
             if (previous != null) {
                 try {
-                    startRuntime(previous)
+                    startRuntime(previous, sessionStore.selections(previous.profileId))
                 } catch (restore: Exception) {
                     stopRuntime()
                     if (restore is CancellationException) throw restore
@@ -159,7 +162,7 @@ class MoonveilVpnService : VpnService() {
         }
     }
 
-    private suspend fun startRuntime(session: CoreSession) {
+    private suspend fun startRuntime(session: CoreSession, selections: Map<String, String>) {
         val engine = CoreRuntimeFactory(this).create(session.coreType)
         runtime = engine
         if (session.tunEnabled) tunnel = establishTun(session.policy)
@@ -179,6 +182,13 @@ class MoonveilVpnService : VpnService() {
                 version
             }
             check(ready != null) { "本机控制器未启动" }
+            if (selections.isNotEmpty()) {
+                for (group in controller.proxyGroups()) {
+                    if (group.type != "Selector") continue
+                    val target = session.selected(group, selections) ?: continue
+                    if (group.now != target) controller.selectProxy(group.name, target)
+                }
+            }
             if (session.coreType == CoreType.Mihomo) {
                 val stream = controller.streamLogs()
                 logs = stream
@@ -191,6 +201,12 @@ class MoonveilVpnService : VpnService() {
                         stream.disconnect()
                     }
                 }
+            }
+        } else if (selections.isNotEmpty()) {
+            val controller = XrayCommandController(File(applicationInfo.nativeLibraryDir), File(session.configurationPath))
+            for (group in controller.dashboard(session.selectors).groups) {
+                val target = session.selected(group, selections) ?: continue
+                if (group.now != target) controller.select(group.name, target)
             }
         }
         val state = engine.state.value

@@ -9,6 +9,7 @@ import com.tikara.moonveil.core.model.ProviderInfo
 import com.tikara.moonveil.core.model.ProxyGroup
 import com.tikara.moonveil.core.model.RuleInfo
 import com.tikara.moonveil.core.runtime.CoreSession
+import com.tikara.moonveil.core.runtime.CoreSessionStore
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.xray.XrayCommandController
@@ -39,7 +40,7 @@ data class MihomoRuntimeState(
     val error: String? = null,
 )
 
-class MihomoRuntimeViewModel(private val libraries: File) : ViewModel() {
+class MihomoRuntimeViewModel(private val libraries: File, private val sessions: CoreSessionStore) : ViewModel() {
     private val current = MutableStateFlow(MihomoRuntimeState())
     val state = current.asStateFlow()
     val logs = RuntimeLog.entries
@@ -71,7 +72,7 @@ class MihomoRuntimeViewModel(private val libraries: File) : ViewModel() {
                 if (section == RuntimePage.Providers) {
                     current.value.copy(providers = emptyList())
                 } else {
-                    val snapshot = xray(session).dashboard()
+                    val snapshot = xray(session).dashboard(session.selectors)
                     val rules = snapshot.rules.map { rule ->
                         val label = session.labels[rule.payload.substringBeforeLast('-', "")] ?: session.labels[rule.payload]
                         rule.copy(payload = label ?: rule.payload, policy = session.labels[rule.policy] ?: rule.policy)
@@ -108,6 +109,7 @@ class MihomoRuntimeViewModel(private val libraries: File) : ViewModel() {
     fun selectProxy(group: String, proxy: String) = change { session ->
         if (session.coreType == CoreType.Xray) xray(session).select(group, proxy)
         else session.clash().selectProxy(group, proxy)
+        if (RuntimeMonitor.status.value.session === session) sessions.select(session, group, proxy)
     }
 
     fun testDelay(group: String, proxy: String) {
