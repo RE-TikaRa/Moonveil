@@ -19,195 +19,262 @@ internal fun parseNativeConfig(raw: String, core: CoreType): JSONObject {
 }
 
 class RawConfigImporter {
-    fun import(raw: String, coreType: CoreType, name: String = "Imported ${coreType.name}"): ConfigDocument {
-        val json = parseNativeConfig(raw, coreType)
-        val document = when (coreType) {
-            CoreType.Mihomo -> importMihomo(json, name)
-            CoreType.Xray -> importXray(json, name)
-            CoreType.SingBox -> importSingBox(json, name)
+    fun import(raw: String, coreType: CoreType, name: String): ConfigDocument {
+        val graph = NativeGraph(parseNativeConfig(raw, coreType), coreType)
+        return graph.read(name).also { ConfigValidator.validate(it).requireValid() }
+    }
+}
+
+internal fun JSONObject.objects(key: String): List<JSONObject> {
+    val array = optJSONArray(key) ?: return emptyList()
+    return List(array.length()) { array.getJSONObject(it) }
+}
+
+internal fun JSONObject.values(key: String): List<String> = when (val value = opt(key)) {
+    is JSONArray -> List(value.length()) { value.getString(it) }
+    null, JSONObject.NULL -> emptyList()
+    else -> listOf(value.toString())
+}
+
+internal fun JSONObject.string(key: String): String? = if (isNull(key)) null else optString(key).ifBlank { null }
+
+private class NativeGraph(private val root: JSONObject, private val core: CoreType) {
+    private val mihomo = core == CoreType.Mihomo
+    private val xray = core == CoreType.Xray
+    private val label = if (mihomo) "name" else "tag"
+    private val kind = if (xray) "protocol" else "type"
+    private val nodes = mutableListOf<NodeDefinition>()
+    private val outbounds = mutableListOf<OutboundDefinition>()
+    private val ids = linkedMapOf<String, String>()
+    private val users = mutableListOf<UserIdentity>()
+    private val listeners = mutableListOf<InboundDefinition>()
+    private val providers = mutableListOf<ProviderResourceDefinition>()
+
+    private fun id(name: String): String = requireNotNull(ids[name]) { "找不到出站 · $name" }
+
+    fun read(name: String): ConfigDocument {
+        readListeners()
+        readProviders()
+        val endpoints = root.objects(if (mihomo) "proxies" else "outbounds")
+        val groups = when (core) {
+            CoreType.Mihomo -> root.objects("proxy-groups")
+            CoreType.Xray -> root.optJSONObject("routing")?.objects("balancers").orEmpty()
+            CoreType.SingBox -> emptyList()
         }
-        val validation = ConfigValidator.validate(document)
-        require(validation.isValid) {
-            validation.issues.joinToString("; ") { "${it.path}: ${it.message}" }
+        if (mihomo) {
+            val direct = OutboundDefinition.Direct(name = "DIRECT")
+            val block = OutboundDefinition.Block(name = "REJECT")
+            outbounds.addAll(listOf(direct, block))
+            ids[direct.name] = direct.id
+            ids[block.name] = block.id
         }
-        return document
+        // Resolve names before members so forward references use the same IDs as backward ones.
+        for (item in endpoints + groups) {
+            val tag = item.getString(label)
+            require(ids.put(tag, UUID.randomUUID().toString()) == null) { "出站名称重复 · $tag" }
+        }
+        for (item in endpoints) {
+            val tag = item.getString(label)
+            val type = item.getString(kind).lowercase()
+            when (type) {
+                "freedom", "direct" -> outbounds += OutboundDefinition.Direct(id(tag), tag)
+                "blackhole", "block", "reject" -> outbounds += OutboundDefinition.Block(id(tag), tag)
+                "dns" -> outbounds += OutboundDefinition.Dns(id(tag), tag)
+                "selector", "urltest" -> group(item, tag, type, item.values("outbounds"))
+                else -> addNode(item, tag, type)
+            }
+        }
+        for (item in groups) {
+            val tag = item.getString(label)
+            if (xray) {
+                val prefixes = item.values("selector")
+                val members = endpoints.map { it.getString(label) }.filter { member -> prefixes.any { member.startsWith(it) } }
+                group(item, tag, item.optJSONObject("strategy")?.optString("type")?.lowercase() ?: "random", members)
+            } else group(item, tag, item.getString("type"), item.values("proxies"))
+        }
+        val routing = NativeRules(ids, listeners, users, providers)
+        val rules = routing.read(root, core, endpoints.firstOrNull()?.string(label))
+        val dns = readNativeDns(root, core, ids)
+        val extensions = when (core) {
+            CoreType.Mihomo -> CoreExtensions(mihomo = buildMap {
+                root.string("log-level")?.let { put("log-level", it) }
+                root.optJSONObject("sniffer")?.let { put("sniffer", it.optBoolean("enable").toString()) }
+            })
+            CoreType.Xray -> CoreExtensions(xray = buildMap {
+                root.optJSONObject("routing")?.string("domainStrategy")?.let { put("domainStrategy", it) }
+                root.optJSONObject("log")?.string("loglevel")?.let { put("loglevel", it) }
+            })
+            CoreType.SingBox -> CoreExtensions(singBox = buildMap {
+                root.optJSONObject("log")?.string("level")?.let { put("log_level", it) }
+            })
+        }
+        return ConfigDocument(name = name, targetCore = core, users = users, inbounds = listeners,
+            nodes = nodes, outbounds = outbounds, routeRules = rules, dns = dns, providers = providers, extensions = extensions)
     }
 
-    private fun importMihomo(root: JSONObject, name: String): ConfigDocument {
-        val nodes = mutableListOf<NodeDefinition>()
-        val outbounds = mutableListOf<OutboundDefinition>()
-        val names = mutableMapOf<String, String>()
-        val proxies = root.optJSONArray("proxies") ?: JSONArray()
-        repeat(proxies.length()) { index ->
-            val item = proxies.optJSONObject(index) ?: return@repeat
-            val node = NodeDefinition(
-                name = item.optString("name", "Proxy $index"),
-                protocol = mihomoProtocol(item.optString("type")),
-                server = item.optString("server"),
-                port = item.optInt("port"),
-                credential = item.optString("password").ifBlank { item.optString("uuid").ifBlank { null } },
-                tls = if (item.optBoolean("tls")) TlsOptions(
-                    enabled = true,
-                    serverName = item.optString("servername").ifBlank { null },
-                    allowInsecure = item.optBoolean("skip-cert-verify"),
-                ) else null,
-            )
-            nodes += node
-            names[node.name] = node.id
-            outbounds += OutboundDefinition.Proxy(name = node.name, nodeId = node.id)
+    private fun readListeners() {
+        fun user(name: String, password: String): String {
+            val previous = users.find { it.name == name }
+            if (previous == null) return UserIdentity(name = name, credential = password).also(users::add).id
+            require(previous.credential == password) { "不同入站使用同名账户和不同密码 · $name" }
+            return previous.id
         }
-        val direct = OutboundDefinition.Direct(name = "DIRECT")
-        val block = OutboundDefinition.Block(name = "REJECT")
-        outbounds += direct
-        outbounds += block
-        val groups = root.optJSONArray("proxy-groups") ?: JSONArray()
-        repeat(groups.length()) { index ->
-            val item = groups.optJSONObject(index) ?: return@repeat
-            val members = item.optJSONArray("proxies").toStringList()
-                .mapNotNull { member -> outbounds.firstOrNull { it.name == member }?.id ?: names[member] }
-            val type = when (item.optString("type")) {
-                "url-test" -> GroupType.UrlTest
-                "fallback" -> GroupType.Fallback
-                "load-balance" -> GroupType.LoadBalance
-                "relay" -> GroupType.Relay
-                else -> GroupType.Selector
-            }
-            outbounds += OutboundDefinition.Group(
-                name = item.optString("name", "Group $index"),
-                type = type,
-                memberOutboundIds = members,
-                testUrl = item.optString("url").ifBlank { null },
-            )
-        }
-        val rules = (root.optJSONArray("rules") ?: JSONArray()).let { array ->
-            buildList {
-                repeat(array.length()) { index ->
-                    val fields = array.optString(index).split(',', limit = 3)
-                    if (fields.size < 2) return@repeat
-                    val target = outbounds.firstOrNull { it.name == fields.last() }?.id
-                    val condition = when (fields.first().uppercase()) {
-                        "DOMAIN" -> RouteCondition.Domain(fields[1])
-                        "DOMAIN-SUFFIX" -> RouteCondition.DomainSuffix(fields[1])
-                        "IP-CIDR", "IP-CIDR6" -> RouteCondition.IpCidr(fields[1])
-                        "DST-PORT" -> fields[1].toIntOrNull()?.let { RouteCondition.Port(it) } ?: RouteCondition.Always
-                        else -> RouteCondition.Always
-                    }
-                    val action = when (fields.last()) {
-                        "DIRECT" -> RouteAction.Direct
-                        "REJECT" -> RouteAction.Block
-                        else -> target?.let(RouteAction::Outbound) ?: RouteAction.Block
-                    }
-                    add(RouteRule(name = "Rule $index", condition = condition, action = action))
+        if (mihomo) {
+            val auth = root.values("authentication").map { user(it.substringBefore(':'), it.substringAfter(':')) }
+            for ((key, type) in listOf("mixed-port" to InboundType.Mixed, "port" to InboundType.Http, "socks-port" to InboundType.Socks)) {
+                val port = root.optInt(key)
+                if (port > 0) {
+                    val bind = if (root.optBoolean("allow-lan")) root.optString("bind-address", "*") else "127.0.0.1"
+                    listeners += InboundDefinition(name = key, type = type, port = port,
+                        listenHost = if (bind == "*") "0.0.0.0" else bind, userIds = auth)
                 }
             }
         }
-        return ConfigDocument(name = name, targetCore = CoreType.Mihomo, nodes = nodes, outbounds = outbounds, routeRules = rules)
+        for (item in root.objects(if (mihomo) "listeners" else "inbounds")) {
+            val type = InboundType.entries.firstOrNull { it.name.equals(item.getString(kind), true) }
+                ?: error("无法转换入站 · ${item.getString(kind)}")
+            val settings = if (xray) item.optJSONObject("settings") ?: JSONObject() else item
+            val auth = settings.objects("users").map {
+                user(it.getString(if (xray) "user" else "username"), it.getString(if (xray) "pass" else "password"))
+            }
+            listeners += InboundDefinition(name = item.string(label) ?: "入站 ${listeners.size + 1}",
+                type = type, listenHost = item.optString("listen", "127.0.0.1"),
+                port = item.optInt(if (core == CoreType.SingBox) "listen_port" else "port"), userIds = auth)
+        }
     }
 
-    private fun importXray(root: JSONObject, name: String): ConfigDocument {
-        val nodes = mutableListOf<NodeDefinition>()
-        val outbounds = mutableListOf<OutboundDefinition>()
-        val values = root.optJSONArray("outbounds") ?: JSONArray()
-        repeat(values.length()) { index ->
-            val item = values.optJSONObject(index) ?: return@repeat
-            val tag = item.optString("tag", "Outbound $index")
-            when (item.optString("protocol")) {
-                "freedom" -> outbounds += OutboundDefinition.Direct(name = tag)
-                "blackhole" -> outbounds += OutboundDefinition.Block(name = tag)
-                "dns" -> outbounds += OutboundDefinition.Dns(name = tag)
-                else -> {
-                    val node = xrayNode(item, tag)
-                    nodes += node
-                    outbounds += OutboundDefinition.Proxy(name = tag, nodeId = node.id)
-                }
+    private fun readProviders() {
+        for (type in listOf("proxy", "rule")) {
+            val table = root.optJSONObject("$type-providers") ?: continue
+            for (key in table.keys()) {
+                val p = table.getJSONObject(key)
+                require(p.optString("type") == "http") { "需要保留本地或内联资源原文 · $key" }
+                val headers = p.optJSONObject("header") ?: JSONObject()
+                providers += ProviderResourceDefinition(name = key, type = type, url = p.getString("url"),
+                    updateIntervalMinutes = p.optLong("interval") / 60, format = p.optString("format", "yaml"),
+                    behavior = p.optString("behavior", "classical"),
+                    headers = headers.keys().asSequence().associateWith { headers.values(it).single() })
             }
         }
-        val balancers = root.optJSONObject("routing")?.optJSONArray("balancers") ?: JSONArray()
-        repeat(balancers.length()) { index ->
-            val item = balancers.optJSONObject(index) ?: return@repeat
-            val members = item.optJSONArray("selector").toStringList().mapNotNull { member -> outbounds.firstOrNull { it.name == member }?.id }
-            outbounds += OutboundDefinition.Group(name = item.optString("tag", "Balancer $index"), type = GroupType.Selector, memberOutboundIds = members)
+        for (item in root.optJSONObject("route")?.objects("rule_set").orEmpty()) {
+            require(item.optString("type") == "remote") { "本地规则集需要保留原文" }
+            val url = item.getString("url")
+            val format = item.string("format") ?: if (url.endsWith(".json")) "source" else "binary"
+            val minutes = item.string("update_interval")?.let {
+                kotlin.time.Duration.parse(it).inWholeMinutes
+            } ?: 0
+            providers += ProviderResourceDefinition(name = item.getString("tag"), type = "rule", url = url,
+                updateIntervalMinutes = minutes, format = format)
         }
-        return ConfigDocument(name = name, targetCore = CoreType.Xray, nodes = nodes, outbounds = outbounds)
     }
 
-    private fun importSingBox(root: JSONObject, name: String): ConfigDocument {
-        val nodes = mutableListOf<NodeDefinition>()
-        val outbounds = mutableListOf<OutboundDefinition>()
-        val values = root.optJSONArray("outbounds") ?: JSONArray()
-        repeat(values.length()) { index ->
-            val item = values.optJSONObject(index) ?: return@repeat
-            val tag = item.optString("tag", "Outbound $index")
-            when (item.optString("type")) {
-                "direct" -> outbounds += OutboundDefinition.Direct(name = tag)
-                "block" -> outbounds += OutboundDefinition.Block(name = tag)
-                "dns" -> outbounds += OutboundDefinition.Dns(name = tag)
-                "selector", "urltest", "fallback" -> {
-                    val members = item.optJSONArray("outbounds").toStringList().mapNotNull { member -> outbounds.firstOrNull { it.name == member }?.id }
-                    outbounds += OutboundDefinition.Group(name = tag, type = when (item.optString("type")) {
-                        "urltest" -> GroupType.UrlTest
-                        "fallback" -> GroupType.Fallback
-                        else -> GroupType.Selector
-                    }, memberOutboundIds = members)
-                }
-                else -> {
-                    val node = singBoxNode(item, tag)
-                    nodes += node
-                    outbounds += OutboundDefinition.Proxy(name = tag, nodeId = node.id)
-                }
+    private fun group(item: JSONObject, tag: String, type: String, members: List<String>) {
+        val mode = when (type) {
+            "select", "selector", "random" -> GroupType.Selector
+            "url-test", "urltest", "leastping" -> GroupType.UrlTest
+            "load-balance", "roundrobin" -> GroupType.LoadBalance
+            "fallback" -> GroupType.Fallback
+            "relay" -> GroupType.Relay
+            else -> error("无法转换代理组 · $type")
+        }
+        val url = item.string("url") ?: root.optJSONObject("observatory")?.string("probeURL")?.takeIf { mode == GroupType.UrlTest }
+        outbounds += OutboundDefinition.Group(id(tag), tag, mode, members.map(::id), url,
+            item.values("use").map { key -> providers.first { it.name == key && it.type == "proxy" }.id })
+    }
+
+    private fun addNode(item: JSONObject, tag: String, type: String) {
+        val protocol = when (type) {
+            "ss" -> NodeProtocol.Shadowsocks
+            "socks5" -> NodeProtocol.Socks
+            "hysteria" -> NodeProtocol.Hysteria2
+            else -> NodeProtocol.entries.firstOrNull { it.name.equals(type, true) } ?: error("无法转换节点 · $type")
+        }
+        val settings = if (xray) item.getJSONObject("settings") else item
+        val stream = item.optJSONObject("streamSettings") ?: JSONObject()
+        val transport = transport(item, stream)
+        val tls = tls(item, stream, protocol)
+        val credential = when (protocol) {
+            NodeProtocol.Vless, NodeProtocol.Vmess -> settings.getString(if (xray) "id" else "uuid")
+            NodeProtocol.Socks, NodeProtocol.Http -> settings.string(if (xray) "pass" else "password")
+            NodeProtocol.Hysteria2 -> if (xray) stream.getJSONObject("hysteriaSettings").getString("auth") else settings.getString("password")
+            else -> settings.string("password")
+        }
+        val cipher = when (protocol) {
+            NodeProtocol.Shadowsocks -> settings.string(if (mihomo) "cipher" else "method")
+            NodeProtocol.Vmess -> settings.string(if (mihomo) "cipher" else "security")
+            else -> null
+        }
+        val socket = stream.optJSONObject("sockopt")
+        val extensions = CoreExtensions(
+            mihomo = if (mihomo && item.has("udp")) mapOf("udp" to item.getBoolean("udp").toString()) else emptyMap(),
+            xray = if (socket?.has("tcpFastOpen") == true) mapOf("tcpFastOpen" to socket.getBoolean("tcpFastOpen").toString()) else emptyMap(),
+            singBox = if (item.has("tcp_fast_open")) mapOf("tcp_fast_open" to item.getBoolean("tcp_fast_open").toString()) else emptyMap(),
+        )
+        val node = NodeDefinition(name = tag, protocol = protocol,
+            server = settings.getString(if (xray) "address" else "server"),
+            port = settings.getInt(if (core == CoreType.SingBox) "server_port" else "port"),
+            credential = credential, username = settings.string(if (xray) "user" else "username"),
+            flow = settings.string("flow"), cipher = cipher, tls = tls, transport = transport, extensions = extensions)
+        nodes += node
+        val via = when (core) {
+            CoreType.Xray -> socket?.string("dialerProxy")
+            CoreType.SingBox -> item.string("detour")
+            CoreType.Mihomo -> item.string("dialer-proxy")
+        }
+        if (via == null) {
+            outbounds += OutboundDefinition.Proxy(id(tag), tag, node.id)
+        } else {
+            val exit = OutboundDefinition.Proxy(name = "$tag · 出口", nodeId = node.id)
+            outbounds += exit
+            outbounds += OutboundDefinition.Chain(id(tag), tag, listOf(id(via), exit.id))
+        }
+    }
+
+    private fun transport(item: JSONObject, stream: JSONObject): TransportOptions {
+        val box = item.optJSONObject("transport")
+        val network = when (core) {
+            CoreType.Mihomo -> item.string("network")
+            CoreType.Xray -> stream.string("network")
+            CoreType.SingBox -> box?.string("type")
+        }?.lowercase()
+        if (network == null || network in setOf("tcp", "raw", "hysteria")) return TransportOptions()
+        val options = when (core) {
+            CoreType.Mihomo -> item.optJSONObject("$network-opts")
+            CoreType.Xray -> stream.optJSONObject("${network}Settings")
+            CoreType.SingBox -> box
+        } ?: JSONObject()
+        return TransportOptions(network, options.string("path"),
+            options.string("host") ?: options.optJSONObject("headers")?.values("Host")?.firstOrNull(),
+            options.string("grpc-service-name") ?: options.string("serviceName") ?: options.string("service_name"))
+    }
+
+    private fun tls(item: JSONObject, stream: JSONObject, protocol: NodeProtocol): TlsOptions? {
+        val options = when (core) {
+            CoreType.Mihomo -> item.takeIf { it.optBoolean("tls") ||
+                protocol in setOf(NodeProtocol.Trojan, NodeProtocol.AnyTls, NodeProtocol.Hysteria2) }
+            CoreType.Xray -> when (stream.string("security")) {
+                "tls" -> stream.optJSONObject("tlsSettings") ?: JSONObject()
+                "reality" -> stream.getJSONObject("realitySettings")
+                else -> null
             }
+            CoreType.SingBox -> item.optJSONObject("tls")?.takeIf { it.optBoolean("enabled") }
+        } ?: return null
+        val reality = when (core) {
+            CoreType.Mihomo -> options.optJSONObject("reality-opts")
+            CoreType.Xray -> options.takeIf { stream.string("security") == "reality" }
+            CoreType.SingBox -> options.optJSONObject("reality")?.takeIf { it.optBoolean("enabled") }
         }
-        return ConfigDocument(name = name, targetCore = CoreType.SingBox, nodes = nodes, outbounds = outbounds)
-    }
-
-    private fun mihomoProtocol(type: String) = when (type.lowercase()) {
-        "socks", "socks5" -> NodeProtocol.Socks
-        "ss" -> NodeProtocol.Shadowsocks
-        "vmess" -> NodeProtocol.Vmess
-        "vless" -> NodeProtocol.Vless
-        "trojan" -> NodeProtocol.Trojan
-        else -> NodeProtocol.Http
-    }
-
-    private fun xrayNode(item: JSONObject, name: String): NodeDefinition {
-        val protocol = when (item.optString("protocol")) {
-            "socks" -> NodeProtocol.Socks
-            "shadowsocks" -> NodeProtocol.Shadowsocks
-            "vmess" -> NodeProtocol.Vmess
-            "vless" -> NodeProtocol.Vless
-            "trojan" -> NodeProtocol.Trojan
-            else -> NodeProtocol.Http
-        }
-        val settings = item.optJSONObject("settings") ?: JSONObject()
-        val server = settings.optJSONArray("vnext")?.optJSONObject(0)
-            ?: settings.optJSONArray("servers")?.optJSONObject(0)
-            ?: JSONObject()
-        val credential = server.optString("password").ifBlank {
-            server.optJSONArray("users")?.optJSONObject(0)?.optString("id").orEmpty()
-        }
-        return NodeDefinition(name = name, protocol = protocol, server = server.optString("address"), port = server.optInt("port"), credential = credential.ifBlank { null })
-    }
-
-    private fun singBoxNode(item: JSONObject, name: String): NodeDefinition = NodeDefinition(
-        name = name,
-        protocol = when (item.optString("type")) {
-            "socks" -> NodeProtocol.Socks
-            "shadowsocks" -> NodeProtocol.Shadowsocks
-            "vmess" -> NodeProtocol.Vmess
-            "vless" -> NodeProtocol.Vless
-            "trojan" -> NodeProtocol.Trojan
-            "hysteria2" -> NodeProtocol.Hysteria2
-            "anytls" -> NodeProtocol.AnyTls
-            "wireguard" -> NodeProtocol.WireGuard
-            else -> NodeProtocol.Http
-        },
-        server = item.optString("server"),
-        port = item.optInt("server_port"),
-        credential = item.optString("password").ifBlank { item.optString("uuid").ifBlank { null } },
-    )
-
-    private fun JSONArray?.toStringList(): List<String> = buildList {
-        if (this@toStringList == null) return@buildList
-        repeat(length()) { index -> optString(index).takeIf(String::isNotBlank)?.let(::add) }
+        return TlsOptions(
+            enabled = true,
+            serverName = options.string("servername") ?: options.string("sni") ?: options.string("serverName") ?: options.string("server_name"),
+            allowInsecure = options.optBoolean("skip-cert-verify") || options.optBoolean("insecure"),
+            realityPublicKey = reality?.string("public-key") ?: reality?.string("password") ?: reality?.string("public_key"),
+            realityShortId = reality?.string("short-id") ?: reality?.string("shortId") ?: reality?.string("short_id"),
+            fingerprint = when (core) {
+                CoreType.Xray -> options.string("fingerprint")
+                CoreType.Mihomo -> options.string("client-fingerprint")
+                CoreType.SingBox -> options.optJSONObject("utls")?.string("fingerprint")
+            },
+        )
     }
 }
