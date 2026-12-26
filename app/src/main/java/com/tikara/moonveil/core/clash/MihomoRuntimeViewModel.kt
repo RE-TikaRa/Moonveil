@@ -30,6 +30,7 @@ data class MihomoRuntimeState(
     val loading: Boolean = false,
     val groups: List<ProxyGroup> = emptyList(),
     val mode: String? = null,
+    val labels: Map<String, String> = emptyMap(),
     val rules: List<RuleInfo> = emptyList(),
     val connections: List<ConnectionInfo> = emptyList(),
     val statistics: CoreStatistics = CoreStatistics(),
@@ -41,6 +42,7 @@ class MihomoRuntimeViewModel(private val libraries: File) : ViewModel() {
     private val current = MutableStateFlow(MihomoRuntimeState())
     val state = current.asStateFlow()
     val logs = RuntimeLog.entries
+    val status = RuntimeMonitor.status
     private var page: RuntimePage? = null
     private var refreshJob: Job? = null
 
@@ -48,7 +50,7 @@ class MihomoRuntimeViewModel(private val libraries: File) : ViewModel() {
         viewModelScope.launch {
             RuntimeMonitor.status.map { it.session }.distinctUntilChanged().collect { session ->
                 refreshJob?.cancel()
-                current.value = MihomoRuntimeState(core = session?.coreType)
+                current.value = MihomoRuntimeState(core = session?.coreType, labels = session?.labels.orEmpty())
                 if (session != null) refresh()
             }
         }
@@ -69,7 +71,11 @@ class MihomoRuntimeViewModel(private val libraries: File) : ViewModel() {
                     current.value.copy(providers = emptyList())
                 } else {
                     val snapshot = xray(session).dashboard()
-                    current.value.copy(groups = snapshot.groups, rules = snapshot.rules, statistics = snapshot.stats)
+                    val rules = snapshot.rules.map { rule ->
+                        val label = session.labels[rule.payload.substringBeforeLast('-', "")] ?: session.labels[rule.payload]
+                        rule.copy(payload = label ?: rule.payload, policy = session.labels[rule.policy] ?: rule.policy)
+                    }
+                    current.value.copy(groups = snapshot.groups, rules = rules, statistics = snapshot.stats)
                 }
             } else {
                 val client = session.clash()

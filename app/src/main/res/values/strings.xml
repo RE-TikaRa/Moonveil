@@ -61,18 +61,13 @@
     <string name="profile_update_interval_hint">0 表示手动更新</string>
     <string name="profile_update_interval_summary">自动更新：每 %d 分钟</string>
     <string name="proxy_title">代理</string>
-    <string name="proxy_mode_title">代理模式</string>
     <string name="proxy_mode_rule">规则</string>
     <string name="proxy_mode_global">全局</string>
     <string name="proxy_mode_direct">直连</string>
-    <string name="proxy_core_title">Mihomo 核心</string>
-    <string name="proxy_core_connected">Controller 已连接</string>
     <string name="proxy_core_unavailable">核心尚未连接</string>
-    <string name="proxy_core_description">启动 Mihomo 核心后，代理组、节点和规则会显示在这里。</string>
-    <string name="proxy_groups_title">代理组</string>
+    <string name="proxy_core_description">启动配置后即可切换节点并查看延迟。</string>
     <string name="proxy_groups_empty">当前配置没有可显示的代理组。</string>
     <string name="proxy_group_current">当前节点：%s</string>
-    <string name="proxy_group_nodes">节点</string>
     <string name="settings_title">设置</string>
     <string name="settings_runtime_title">运行设置</string>
     <string name="settings_tun_title">TUN 模式</string>
@@ -255,4 +250,8 @@
     <string name="any_condition">任一满足</string>
     <string name="rule_name">规则名称（选填）</string>
     <string name="rule_target">转发到</string>
+    <string name="proxy_search">搜索代理组或节点</string>
+    <string name="sort_delay">低延迟优先</string>
+    <string name="test_delay">测速</string>
+    <string name="proxy_unreachable">不可达</string>
 </resources>

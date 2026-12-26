@@ -8,6 +8,7 @@ import org.json.JSONObject
 internal class XrayDashboard(
     private val data: JSONObject,
     private val selectors: Map<String, List<String>>,
+    private val destinations: Map<String, String>,
 ) {
     val stats: CoreStatistics
         get() {
@@ -44,7 +45,8 @@ internal class XrayDashboard(
 
     val rules: List<RuleInfo>
         get() = data.objects("rules").map { item ->
-            RuleInfo("Xray", item.optString("ruleTag"), item.optString("tag"), 0)
+            val tag = item.optString("ruleTag")
+            RuleInfo("Xray", tag, item.optString("tag").ifBlank { destinations[tag].orEmpty() }, 0)
         }
 
     private fun JSONObject.tags(key: String): List<String> {

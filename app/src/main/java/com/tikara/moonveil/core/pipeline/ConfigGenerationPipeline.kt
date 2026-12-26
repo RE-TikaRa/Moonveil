@@ -156,8 +156,14 @@ class ConfigGenerationPipeline(context: Context) {
             File(directory, "config.${core.configExtension}").apply { writeText(config.toString(2)) }
         }
         nativeValidator.validate(core, file)
+        val labels = buildMap {
+            if (core == CoreType.Xray && raw == null) {
+                document.outbounds.forEach { put(it.id, it.name) }
+                com.tikara.moonveil.core.generator.compileRoutes(document.routeRules).forEach { put(it.id, it.name) }
+            }
+        }
         return CoreSession(StartRequest(original.id, tun), file.absolutePath, core, document.revision,
-            document.name, effective, context.controllerAddress, context.controllerSecret)
+            document.name, effective, context.controllerAddress, context.controllerSecret, labels)
     }
 
     private fun prepareNative(

@@ -31,7 +31,14 @@ internal class XrayCommandController(
         ).apply {
             if (root.has("observatory") || root.has("burstObservatory")) environment()["MOONVEIL_OBSERVATORY"] = "1"
         }.output()
-        XrayDashboard(JSONObject(result), selectors)
+        val rules = root.optJSONObject("routing")?.optJSONArray("rules")
+        val destinations = buildMap {
+            repeat(rules?.length() ?: 0) { index ->
+                val rule = requireNotNull(rules).getJSONObject(index)
+                if (rule.has("ruleTag")) put(rule.getString("ruleTag"), rule.optString("balancerTag", rule.optString("outboundTag")))
+            }
+        }
+        XrayDashboard(JSONObject(result), selectors, destinations)
     }
 
     suspend fun select(balancer: String, outbound: String) {

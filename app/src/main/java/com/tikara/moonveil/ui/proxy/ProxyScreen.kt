@@ -1,153 +1,125 @@
 package com.tikara.moonveil.ui.proxy
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.clash.MihomoRuntimeFactory
 import com.tikara.moonveil.core.clash.MihomoRuntimeViewModel
-import com.tikara.moonveil.core.model.ProxyGroup
-
-private enum class ProxyMode {
-    Rule,
-    Global,
-    Direct,
-}
+import com.tikara.moonveil.core.clash.RuntimePage
+import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.ui.config.title
 
 @Composable
 fun ProxyScreen(innerPadding: PaddingValues) {
-    var mode by rememberSaveable { mutableStateOf(ProxyMode.Rule) }
     val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(LocalContext.current))
-    val runtimeState by viewModel.state.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+    var fastestFirst by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { viewModel.show(RuntimePage.Groups) }
+    fun label(tag: String) = state.labels[tag] ?: tag
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(innerPadding)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(innerPadding),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = stringResource(R.string.proxy_title),
-            modifier = Modifier.padding(top = 16.dp),
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        Text(
-            text = stringResource(R.string.proxy_mode_title),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ProxyMode.entries.forEach { item ->
-                FilterChip(
-                    selected = mode == item,
-                    onClick = {
-                        mode = item
-                        viewModel.setMode(
-                            when (item) {
-                                ProxyMode.Rule -> "rule"
-                                ProxyMode.Global -> "global"
-                                ProxyMode.Direct -> "direct"
-                            },
-                        )
-                    },
-                    label = {
-                        Text(
-                            stringResource(
-                                when (item) {
-                                    ProxyMode.Rule -> R.string.proxy_mode_rule
-                                    ProxyMode.Global -> R.string.proxy_mode_global
-                                    ProxyMode.Direct -> R.string.proxy_mode_direct
-                                },
-                            ),
-                        )
-                    },
-                )
-            }
-        }
-        Card(modifier = Modifier.fillMaxWidth()) {
-            ListItem(
-                supportingContent = {
-                    Text(stringResource(R.string.proxy_core_description))
-                },
-                overlineContent = {
-                    Text(stringResource(R.string.proxy_core_unavailable))
-                },
-            ) {
-                Text(stringResource(R.string.proxy_core_title))
-            }
-        }
-        Text(
-            text = stringResource(R.string.proxy_groups_title),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        if (runtimeState.groups.isEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ListItem {
-                    Text(stringResource(R.string.proxy_groups_empty))
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(R.string.proxy_title), style = MaterialTheme.typography.headlineSmall)
+                IconButton(onClick = viewModel::refresh, enabled = state.core != null && !state.loading) {
+                    Icon(Icons.Filled.Refresh, stringResource(R.string.runtime_refresh))
                 }
             }
-        } else {
-            runtimeState.groups.forEach { group ->
-                ProxyGroupCard(group = group, onSelect = viewModel::selectProxy)
-            }
+            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-    }
-}
-
-@Composable
-private fun ProxyGroupCard(
-    group: ProxyGroup,
-    onSelect: (String, String) -> Unit,
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(group.name, style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = stringResource(
-                    R.string.proxy_group_current,
-                    group.now ?: stringResource(R.string.proxy_groups_empty),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = stringResource(R.string.proxy_group_nodes),
-                modifier = Modifier.padding(top = 12.dp),
-                style = MaterialTheme.typography.labelLarge,
-            )
-            group.proxies.forEach { proxy ->
-                TextButton(
-                    onClick = { onSelect(group.name, proxy) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(proxy)
+        if (state.core == null) {
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    ListItem(supportingContent = { Text(stringResource(R.string.proxy_core_description)) }) {
+                        Text(stringResource(R.string.proxy_core_unavailable))
+                    }
                 }
+            }
+            return@LazyColumn
+        }
+        item {
+            Text(state.core?.title().orEmpty(), style = MaterialTheme.typography.titleMedium)
+            if (state.core != CoreType.Xray && !state.mode.isNullOrBlank()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val modes = listOf("rule" to R.string.proxy_mode_rule, "global" to R.string.proxy_mode_global,
+                        "direct" to R.string.proxy_mode_direct)
+                    for ((value, title) in modes) {
+                        FilterChip(value == state.mode, { viewModel.setMode(value) }, { Text(stringResource(title)) })
+                    }
+                }
+            }
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.proxy_search)) }, singleLine = true)
+            FilterChip(fastestFirst, { fastestFirst = !fastestFirst }, { Text(stringResource(R.string.sort_delay)) })
+        }
+        if (state.groups.isEmpty() && !state.loading) item { Text(stringResource(R.string.proxy_groups_empty)) }
+        state.groups.forEach { group ->
+            val all = group.proxies.filter { label(it).contains(query, true) || label(group.name).contains(query, true) }
+            if (all.isEmpty()) return@forEach
+            val members = if (fastestFirst) all.sortedBy { name ->
+                group.delays[name]?.takeIf { it >= 0 } ?: Long.MAX_VALUE
+            } else all
+            item {
+                Text(label(group.name), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                val current = group.now
+                Text(if (current != null) stringResource(R.string.proxy_group_current, label(current)) else group.type,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            items(members, key = { "${group.name.length}:${group.name}$it" }) { tag ->
+                val delay = group.delays[tag]
+                ListItem(
+                    leadingContent = {
+                        RadioButton(selected = tag == group.now, onClick = { viewModel.selectProxy(group.name, tag) })
+                    },
+                    trailingContent = {
+                        if (state.core != CoreType.Xray) {
+                            TextButton(onClick = { viewModel.testDelay(group.name, tag) }) {
+                                Text(if (delay == null) stringResource(R.string.test_delay) else "$delay ms")
+                            }
+                        } else if (delay != null) {
+                            Text(if (delay < 0) stringResource(R.string.proxy_unreachable) else "$delay ms")
+                        }
+                    },
+                ) { Text(label(tag)) }
             }
         }
     }

@@ -20,6 +20,7 @@ data class CoreSession(
     val policy: PlatformNetworkPolicy,
     val controllerAddress: String,
     val controllerSecret: String,
+    val labels: Map<String, String> = emptyMap(),
 ) {
     val profileId get() = request.profileId
     val tunEnabled get() = request.tunEnabled
