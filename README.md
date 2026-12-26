@@ -1,58 +1,42 @@
 # Moonveil
 
-Moonveil 是面向 Android 12+ 的原生 Mihomo 客户端，使用 Android `VpnService` 接入系统流量，并保留 Clash/Mihomo 原生配置格式。
+Moonveil 是面向 Android 12 及以上 arm64 设备的多核心代理客户端。配置编排使用统一的节点、出站、规则树和 DNS 模型，运行时可选 Mihomo、Xray 或 sing-box。应用支持本地代理和 Android VPN 两种模式。
 
-## 工程基线
+## 使用
 
-- Kotlin 2.5.0
-- Android Gradle Plugin 9.5.3
-- Gradle 9.9.4
-- Compose Material 3 / Material 3 Expressive
-- `minSdk 31`
-- `targetSdk 37`
-- 应用包名 `com.tikara.moonveil`
+- **首页**显示运行中的配置、核心和模式，提供重载、停止、代理组选择、规则查询和 PAC 导出。
+- **配置**可新建编排文档、导入原生文件、管理订阅和应用分流。原生配置转为独立编排副本后，订阅更新仍保留在原文档中。
+- **工具**提供连接与统计、资源、日志、诊断和设置。设置中可以管理本地及 WebDAV 备份。
 
-## 目录
+首次启动 VPN 需由系统授权。本地代理模式使用配置中的监听端口。各核心能表达的节点、路由和控制能力见[映射表](docs/design/core-generators.md)。部分支持的功能需要确认语义差异，无法表达的设置会阻止生成。
 
-```text
-app/src/main/java/com/tikara/moonveil
-├── core/clash       Mihomo 核心和控制器接口
-├── core/model       运行状态与配置模型
-├── core/vpn         Android VPN 服务边界
-├── ui/theme         Compose 主题
-└── MainActivity.kt  应用入口
-```
+配置原文、节点凭据和订阅链接可能出现在导出文件或备份中。age 保护单个配置的导入和导出。解密后的本地文档与备份 ZIP 按明文保存，身份文件由系统文件选择器读写。详见[隐私政策](PRIVACY.md)。
 
-配置文件、订阅、Provider、Override、Script、Geo 数据和运行状态分别由各自的数据层管理。Mihomo 核心通过 `core/clash` 接口接入，Android TUN 和前台服务通过 `core/vpn` 接入，界面不直接依赖核心实现。
+## 构建与验证
 
-界面严格遵照 Google Material 3 和 Material 3 Expressive，具体规则见 [docs/UI_GUIDELINES.md](docs/UI_GUIDELINES.md)。
-
-完整产品目标见 [docs/GOALS.md](docs/GOALS.md)。配置页面已经接入 Profile 的本地持久化、URL/文件来源和删除操作。
-
-Mihomo 核心构建和运行边界见 [docs/MIHOMO_CORE.md](docs/MIHOMO_CORE.md)。
-
-许可和协议文件：
-
-- [LICENSE](LICENSE)
-- [EULA.md](EULA.md)
-- [TERMS.md](TERMS.md)
-- [PRIVACY.md](PRIVACY.md)
-- [DISCLAIMER.md](DISCLAIMER.md)
-- [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
-- [NOTICE](NOTICE)
-
-## 构建
+使用 Windows、PowerShell 7、Git、Go 1.27、JDK、Android SDK 37.2 与 NDK。构建脚本通过 `ANDROID_HOME` 或 `ANDROID_SDK_ROOT` 定位 Android 工具链，在 Windows x64 上交叉编译 Android arm64 程序。Kotlin 与 Java 目标为 JVM 17。项目的依赖与工具版本见[版本目录](gradle/libs.versions.toml)和 [Gradle Wrapper](gradle/wrapper/gradle-wrapper.properties)。
 
 ```powershell
-.\gradlew.bat assembleDebug
+.\gradlew.bat testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
 ```
 
-Android SDK 需要包含 API 37 和对应的 Build Tools。构建使用 JDK 17。
+[应用构建配置](app/build.gradle.kts)在 `preBuild` 中准备原生组件。首次构建需要下载上游源码、Go 模块和 libbox。原生构建产物位于 `app/native/arm64-v8a`，libbox 位于 `app/libs`。软件包名为 `com.tikara.moonveil`。
 
-## Serena
+| 组件 | Android 接入 |
+| --- | --- |
+| [Mihomo](docs/MIHOMO_CORE.md) | 独立校验程序、Go 共享库与 JNI |
+| [Xray](docs/decisions/ADR-006-xray-grpc-controller.md) | Go overlay 构建的独立进程，使用本地套接字传递描述符和调用 gRPC |
+| [sing-box](docs/decisions/ADR-005-sing-box-libbox-runtime.md) | 与源码版本一致且校验摘要的 libbox AAR |
+| [QuickJS-NG](docs/design/script-system.md) | NDK 编译的受限配置转换环境 |
 
-项目配置位于 `.serena/project.yml`，Kotlin、YAML、JSON 和 Markdown 文件均纳入 Serena 的语言服务范围。项目记忆位于 `.serena/memories`，可以在项目根目录运行以下命令检查引用。
+核心版本、源码提交与 AAR 摘要见[版本文件](gradle/core-versions.properties)。调试安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。设备测试和实际流量验证见[测试策略](docs/design/testing-strategy.md)。
 
-```powershell
-serena memories check
-```
+## 项目文档
+
+[产品目标](docs/GOALS.md) · [系统架构](docs/ARCHITECTURE.md) · [详细设计](docs/design/README.md) · [架构决策](docs/decisions/README.md) · [界面规范](docs/UI_GUIDELINES.md)
+
+项目使用 Serena 管理 Kotlin、YAML、JSON 和 Markdown 语言服务。项目记忆的引用可在根目录通过 `serena memories check` 检查。
+
+## 许可与协议
+
+[LICENSE](LICENSE) · [NOTICE](NOTICE) · [第三方组件](THIRD_PARTY_LICENSES.md) · [用户许可](EULA.md) · [服务条款](TERMS.md) · [免责声明](DISCLAIMER.md)
