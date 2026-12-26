@@ -44,6 +44,7 @@ Moonveil 按本地优先方式设计。软件不主动收集与运行功能无�
 
 - `INTERNET` 用于网络连接
 - `ACCESS_NETWORK_STATE` 用于读取网络状态
+- `ACCESS_LOCAL_NETWORK` 用于在 Android 17 及以上系统连接局域网内的节点和服务，可在网络设置中按需授权
 - `RECEIVE_BOOT_COMPLETED` 用于开机行为
 - `FOREGROUND_SERVICE` 和 `FOREGROUND_SERVICE_SPECIAL_USE` 用于 VPN 前台服务
 - `POST_NOTIFICATIONS` 用于运行通知

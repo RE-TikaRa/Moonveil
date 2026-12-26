@@ -4,10 +4,12 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -85,6 +87,39 @@ private fun NotificationSettings(enabled: Boolean, onChange: (Boolean) -> Unit) 
             }) { Text(stringResource(if (request) R.string.allow_notifications else R.string.notification_settings)) }
         }) { Text(stringResource(R.string.notifications_blocked)) }
     }
+}
+
+@RequiresApi(37)
+@Composable
+private fun LocalNetworkPermission() {
+    val context = LocalContext.current
+    val permission = Manifest.permission.ACCESS_LOCAL_NETWORK
+    fun granted() = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    var allowed by remember { mutableStateOf(granted()) }
+    var requested by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        requested = true
+        allowed = it
+    }
+    LifecycleResumeEffect(context) {
+        allowed = granted()
+        onPauseOrDispose { }
+    }
+    ListItem(
+        supportingContent = { Text(stringResource(R.string.local_network_description)) },
+        trailingContent = {
+            TextButton(onClick = {
+                if (allowed || requested) {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                } else launcher.launch(permission)
+            }) { Text(stringResource(when {
+                allowed -> R.string.local_network_allowed
+                requested -> R.string.settings_title
+                else -> R.string.allow_local_network
+            })) }
+        },
+    ) { Text(stringResource(R.string.local_network_access)) }
 }
 
 @Composable
@@ -184,7 +219,8 @@ fun SettingsScreen(innerPadding: PaddingValues) {
                 NotificationSettings(settings.notificationsEnabled, viewModel::setNotificationsEnabled)
             }
         }
-        if (matches(R.string.settings_network_title, R.string.settings_ipv4_title, R.string.settings_ipv6_title, R.string.settings_bypass_lan)) {
+        if (matches(R.string.settings_network_title, R.string.settings_ipv4_title, R.string.settings_ipv6_title,
+                R.string.settings_bypass_lan, R.string.local_network_access)) {
             item {
                 Text(stringResource(R.string.settings_network_title), style = MaterialTheme.typography.titleMedium)
                 ListItem(trailingContent = {
@@ -198,6 +234,7 @@ fun SettingsScreen(innerPadding: PaddingValues) {
                 ListItem(trailingContent = {
                     Switch(settings.bypassLan, { viewModel.setNetwork(settings.ipv4Enabled, settings.ipv6Enabled, it) })
                 }) { Text(stringResource(R.string.settings_bypass_lan)) }
+                if (Build.VERSION.SDK_INT >= 37) LocalNetworkPermission()
             }
         }
         if (matches(R.string.settings_dns_title, R.string.settings_dns_mode, R.string.settings_dns_nameserver)) {

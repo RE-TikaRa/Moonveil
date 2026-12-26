@@ -210,6 +210,10 @@
     <string name="settings_dynamic">Dynamic color</string>
     <string name="settings_ipv4_title">IPv4</string>
     <string name="settings_bypass_lan">Bypass local networks</string>
+    <string name="local_network_access">Local network access</string>
+    <string name="local_network_description">Required to reach proxy, DNS or WebDAV servers on your local network.</string>
+    <string name="allow_local_network">Allow</string>
+    <string name="local_network_allowed">Allowed</string>
     <string name="global_merge">Global merge (JSON Merge Patch)</string>
     <string name="global_script">Global script (JavaScript)</string>
     <string name="restore_notice">Restoring replaces profiles, subscriptions and resources. A local backup will be saved first.</string>

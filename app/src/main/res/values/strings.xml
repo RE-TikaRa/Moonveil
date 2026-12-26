@@ -210,6 +210,10 @@
     <string name="settings_dynamic">动态配色</string>
     <string name="settings_ipv4_title">IPv4</string>
     <string name="settings_bypass_lan">绕过局域网</string>
+    <string name="local_network_access">访问局域网</string>
+    <string name="local_network_description">连接局域网内的代理节点、DNS 或 WebDAV 服务器时需要此权限。</string>
+    <string name="allow_local_network">允许</string>
+    <string name="local_network_allowed">已允许</string>
     <string name="global_merge">全局合并（JSON Merge Patch）</string>
     <string name="global_script">全局脚本（JavaScript）</string>
     <string name="restore_notice">恢复会替换配置、订阅和资源。操作前会自动保存一份本地备份。</string>
