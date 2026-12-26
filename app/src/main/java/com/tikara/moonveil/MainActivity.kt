@@ -50,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -85,11 +86,12 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var subscription by mutableStateOf<Profile?>(null)
+    private var action by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) handleInstallConfigIntent(intent)
+        if (savedInstanceState == null || savedInstanceState.getBoolean("pendingIntent")) handleIntent(intent)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             com.tikara.moonveil.core.runtime.RuntimeLog.open(filesDir)
             com.tikara.moonveil.core.backup.BackupRepository(applicationContext).recoverPendingRestore()
@@ -104,19 +106,35 @@ class MainActivity : ComponentActivity() {
                 else -> isSystemInDarkTheme()
             }
             MoonveilTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) {
-                MoonveilApp(settings.tunEnabled, subscription) { subscription = null }
+                MoonveilApp(settings.tunEnabled, subscription, action) {
+                    subscription = null
+                    action = null
+                }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("pendingIntent", subscription != null || action != null)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleInstallConfigIntent(intent)
+        handleIntent(intent)
     }
 
-    private fun handleInstallConfigIntent(intent: Intent?) {
-        val data = intent?.data ?: return
+    private fun handleIntent(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) {
+            if (intent.action in setOf(ACTION_PROXY, ACTION_SUBSCRIPTIONS, ACTION_CONNECTIONS,
+                    MoonveilVpnService.ACTION_START, MoonveilVpnService.ACTION_STOP, MoonveilVpnService.ACTION_RELOAD)) {
+                subscription = null
+                action = intent.action
+            }
+            return
+        }
+        val data = intent.data ?: return
         if (data.scheme != "clash" && data.scheme != "clashmeta") return
         if (data.host != "install-config") return
         val url = data.getQueryParameter("url") ?: data.getQueryParameter("src") ?: return
@@ -126,9 +144,14 @@ class MainActivity : ComponentActivity() {
         val core = data.getQueryParameter("core")?.let { value ->
             CoreType.entries.find { it.directoryName == value } ?: return
         } ?: CoreType.Mihomo
+        action = null
         subscription = Profile(name = title, source = Profile.Source.Url(url), coreType = core)
     }
 }
+
+private const val ACTION_PROXY = "com.tikara.moonveil.action.PROXY"
+private const val ACTION_SUBSCRIPTIONS = "com.tikara.moonveil.action.SUBSCRIPTIONS"
+private const val ACTION_CONNECTIONS = "com.tikara.moonveil.action.CONNECTIONS"
 
 private enum class MoonveilDestination(
     @StringRes val labelRes: Int,
@@ -140,7 +163,7 @@ private enum class MoonveilDestination(
 }
 
 @Composable
-private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, dismiss: () -> Unit) {
+private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: String?, dismiss: () -> Unit) {
     val context = LocalContext.current
     var vpnPrepared by rememberSaveable {
         mutableStateOf(VpnService.prepare(context) == null)
@@ -152,6 +175,24 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, dismiss: ()
     var home by rememberSaveable { mutableStateOf(R.string.nav_status) }
     var config by rememberSaveable { mutableStateOf(R.string.nav_config_studio) }
     var tools by rememberSaveable { mutableStateOf(R.string.nav_connections) }
+    LaunchedEffect(action) {
+        when (action) {
+            ACTION_PROXY -> {
+                selectedDestinationName = MoonveilDestination.Home.name
+                home = R.string.nav_proxy
+            }
+            ACTION_SUBSCRIPTIONS -> {
+                selectedDestinationName = MoonveilDestination.Config.name
+                config = R.string.nav_subscriptions
+            }
+            ACTION_CONNECTIONS -> {
+                selectedDestinationName = MoonveilDestination.Tools.name
+                tools = R.string.nav_connections
+            }
+            else -> return@LaunchedEffect
+        }
+        dismiss()
+    }
     LifecycleResumeEffect(Unit) {
         vpnPrepared = VpnService.prepare(context) == null
         onPauseOrDispose { }
@@ -210,6 +251,45 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, dismiss: ()
             return
         }
         vpnPermissionLauncher.launch(intent)
+    }
+
+    val control = when (action) {
+        MoonveilVpnService.ACTION_START -> R.string.home_resume
+        MoonveilVpnService.ACTION_STOP -> R.string.home_runtime_stop
+        MoonveilVpnService.ACTION_RELOAD -> R.string.home_runtime_reload
+        else -> null
+    }
+    if (control != null) {
+        val active = status.session
+        val available = status.state != CoreState.Starting && when (action) {
+            MoonveilVpnService.ACTION_START -> lastRequest != null && active == null
+            else -> active != null
+        }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text(stringResource(R.string.control_request)) },
+            text = {
+                val message = when {
+                    status.state == CoreState.Starting -> stringResource(R.string.vpn_service_notification_text)
+                    active != null -> stringResource(R.string.control_active, active.name)
+                    lastRequest == null -> stringResource(R.string.control_no_profile)
+                    action == MoonveilVpnService.ACTION_START -> stringResource(R.string.control_resume)
+                    else -> stringResource(R.string.home_stopped)
+                }
+                Text(message)
+            },
+            confirmButton = {
+                Button(enabled = available, onClick = {
+                    when (action) {
+                        MoonveilVpnService.ACTION_START -> lastRequest?.let(::start)
+                        MoonveilVpnService.ACTION_STOP -> context.startService(MoonveilVpnService.stopIntent(context))
+                        MoonveilVpnService.ACTION_RELOAD -> context.startService(MoonveilVpnService.reloadIntent(context))
+                    }
+                    dismiss()
+                }) { Text(stringResource(control)) }
+            },
+            dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.profile_cancel)) } },
+        )
     }
 
     NavigationSuiteScaffold(

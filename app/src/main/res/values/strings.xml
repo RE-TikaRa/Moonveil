@@ -7,6 +7,10 @@
     <string name="vpn_service_notification_stop">停止</string>
     <string name="vpn_service_notification_error">核心启动失败</string>
     <string name="quick_tile_label">Moonveil</string>
+    <string name="control_request">外部控制请求</string>
+    <string name="control_active">当前运行的配置为 %s。</string>
+    <string name="control_no_profile">请在应用中选择配置并启动一次。</string>
+    <string name="control_resume">将使用上次的配置和运行模式重新连接。</string>
     <string name="nav_home">首页</string>
     <string name="nav_proxy">代理</string>
     <string name="nav_profiles">配置</string>
