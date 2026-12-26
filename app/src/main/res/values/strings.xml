@@ -328,4 +328,14 @@
     <string name="nav_status">状态</string>
     <string name="import_subscription">添加订阅</string>
     <string name="subscription_confirm">将 %1$s 添加为 %2$s 订阅，并从 %3$s 下载配置。</string>
+    <string name="copy_name">%s · 副本</string>
+    <string name="editor_copy_name">%s · 编排</string>
+    <string name="session_changed">运行中的配置已改变</string>
+    <string name="session_outdated">配置已有新版本，请重载后再添加规则</string>
+    <string name="config_identity_edit">文档 ID、版本号与来源须保持不变</string>
+    <string name="stop_before_delete">请先停止正在使用的配置</string>
+    <string name="rule_empty_condition">请填写条件值</string>
+    <string name="rule_port_format">端口需要数字</string>
+    <string name="rule_port_invalid">端口范围无效</string>
+    <string name="rule_child_required">请添加子条件</string>
 </resources>

@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tikara.moonveil.R
@@ -84,7 +85,7 @@ private fun List<RouteRule>.update(parent: String?, transform: (List<RouteRule>)
 private fun List<RouteRule>.findRule(id: String?): RouteRule? =
     firstNotNullOfOrNull { if (it.id == id) it else it.children.findRule(id) }
 
-internal fun ConfigDocument.usage(): Map<String, Set<String>> {
+internal fun ConfigDocument.usage(text: (Int) -> String): Map<String, Set<String>> {
     val references = mutableMapOf<String, MutableSet<String>>()
     fun link(id: String, label: String) {
         references.getOrPut(id) { linkedSetOf() }.add(label)
@@ -108,17 +109,17 @@ internal fun ConfigDocument.usage(): Map<String, Set<String>> {
         }
         item.children.forEach { rule(it, "$label › ${it.name}") }
     }
-    routeRules.forEach { rule(it, "规则 · ${it.name}") }
-    inbounds.forEach { inbound -> inbound.userIds.forEach { link(it, "入站 · ${inbound.name}") } }
+    routeRules.forEach { rule(it, "${text(R.string.nav_rules)} · ${it.name}") }
+    inbounds.forEach { inbound -> inbound.userIds.forEach { link(it, "${text(R.string.inbounds_title)} · ${inbound.name}") } }
     outbounds.forEach { out ->
-        val label = "出站 · ${out.name}"
+        val label = "${text(R.string.outbounds_title)} · ${out.name}"
         if (out is OutboundDefinition.Proxy) link(out.nodeId, label)
         out.members().forEach { link(it, label) }
         if (out is OutboundDefinition.Group) out.providerIds.forEach { link(it, label) }
     }
     dns.servers.forEach { server -> server.outboundId?.let { link(it, "DNS · ${server.name}") } }
     dns.rules.forEach { rule ->
-        val label = "DNS · ${rule.condition.summary(this)}"
+        val label = "DNS · ${rule.condition.summary(this, text)}"
         link(rule.serverId, label)
         condition(rule.condition, label)
     }
@@ -225,7 +226,7 @@ internal fun LazyListScope.editorItems(
                                         TextButton(onClick = { change { it - rule } }) { Text(stringResource(R.string.profile_delete)) }
                                     }
                                 },
-                            ) { Text("${rule.condition.summary(doc)} → $label") }
+                            ) { Text("${rule.condition.summary(doc, LocalResources.current::getString)} → $label") }
                         }
                     }
                     if (rule.id !in collapsed) addRules(rule.children, rule)
@@ -260,7 +261,7 @@ internal fun LazyListScope.editorItems(
             }
             items(doc.dns.rules, key = { it.id }) { rule ->
                 val target = doc.dns.servers.first { it.id == rule.serverId }
-                EditorItem(rule.condition.summary(doc), target.name, { edit(Editor(section, rule.id, secondary = true)) }) {
+                EditorItem(rule.condition.summary(doc, LocalResources.current::getString), target.name, { edit(Editor(section, rule.id, secondary = true)) }) {
                     save(doc.copy(dns = doc.dns.copy(rules = doc.dns.rules - rule)))
                 }
             }
@@ -409,6 +410,7 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
     val wireGuard = protocol == NodeProtocol.WireGuard
     val tls = requiresTls || useTls && protocol != NodeProtocol.Shadowsocks && !wireGuard
     val chain = secondary || groupType == GroupType.Relay
+    val defaultRule = stringResource(R.string.default_rule)
     fun apply(): ConfigDocument {
         val title = name.trim()
         return when (editor.section) {
@@ -436,7 +438,7 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
                     if (it is OutboundDefinition.Proxy && it.nodeId == node.id && it.name == node.name) it.copy(name = title) else it
                 }
                 val rules = if (node == null && doc.routeRules.isEmpty()) listOf(
-                    RouteRule(name = "默认", action = RouteAction.Outbound(proxy.id)),
+                    RouteRule(name = defaultRule, action = RouteAction.Outbound(proxy.id)),
                 ) else doc.routeRules
                 doc.copy(nodes = doc.nodes.replace(node, value), outbounds = outbounds, routeRules = rules)
             }

@@ -2,6 +2,7 @@ package com.tikara.moonveil.core.pipeline
 
 import android.content.Context
 import android.net.Uri
+import com.tikara.moonveil.R
 import com.tikara.moonveil.core.access.AccessMode
 import com.tikara.moonveil.core.access.AppAccessStore
 import com.tikara.moonveil.core.config.ConfigCodec
@@ -85,7 +86,7 @@ class ConfigGenerationPipeline(context: Context) {
         val input = parseNativeConfig(repository.raw(document), document.targetCore)
         // Materialize document transforms against their native schema. App settings apply when the graph runs.
         val native = transform(document, input, AppSettings(), native = true)
-        RawConfigImporter().import(native, document.targetCore, "${document.name} · 编排")
+        RawConfigImporter().import(native, document.targetCore, app.getString(R.string.editor_copy_name, document.name))
             .copy(platformPolicy = document.platformPolicy, geoResources = document.geoResources)
     }
 

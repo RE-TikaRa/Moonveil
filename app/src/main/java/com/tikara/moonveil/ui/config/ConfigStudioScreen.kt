@@ -38,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -71,6 +72,7 @@ import org.json.JSONObject
 import java.io.File
 
 internal class ConfigStudioViewModel(context: android.content.Context) : ViewModel() {
+    private val strings = context.resources
     private val pipeline = ConfigGenerationPipeline(context)
     private val profiles = ProfileRepository(context)
     private val resolver = context.contentResolver
@@ -109,13 +111,13 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
             val edited = ConfigCodec.decode(text)
             require(edited.id == document.id && edited.revision == document.revision &&
                 edited.nativeSnapshotId == null && edited.source == document.source
-            ) { "文档 ID、版本号与来源须保持不变" }
+            ) { strings.getString(R.string.config_identity_edit) }
             repository.save(edited)
         }
     }
 
     fun delete(document: ConfigDocument, done: () -> Unit) = perform {
-        require(RuntimeMonitor.status.value.session?.profileId != document.id) { "请先停止正在使用的配置" }
+        require(RuntimeMonitor.status.value.session?.profileId != document.id) { strings.getString(R.string.stop_before_delete) }
         repository.delete(document.id)
         if (document.source != null) profiles.scheduleAll()
         done()
@@ -356,7 +358,8 @@ private fun ConfigDetails(
     var editing by remember { mutableStateOf<Pair<ConfigDocument, String>?>(null) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     val resources by model.resources.collectAsStateWithLifecycle(emptyList())
-    val usage = remember(document) { document.usage() }
+    val strings = LocalResources.current
+    val usage = remember(document, strings.configuration.locales) { document.usage(strings::getString) }
     val collapsed = rememberSaveable(document.id) { mutableStateListOf<String>() }
     val validation = remember(document, tun, resources) {
         if (native) null else CoreGeneratorFactory().create(document.targetCore).validate(document,

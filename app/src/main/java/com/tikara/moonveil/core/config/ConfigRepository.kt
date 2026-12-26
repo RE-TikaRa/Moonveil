@@ -3,6 +3,7 @@ package com.tikara.moonveil.core.config
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import com.tikara.moonveil.R
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.runtime.CoreSessionStore
@@ -126,7 +127,7 @@ class ConfigRepository(context: Context) {
     }
 
     suspend fun duplicate(document: ConfigDocument): ConfigDocument {
-        val copy = document.copy(id = UUID.randomUUID().toString(), name = "${document.name} · 副本",
+        val copy = document.copy(id = UUID.randomUUID().toString(), name = app.getString(R.string.copy_name, document.name),
             revision = 0, source = null, nativeSnapshotId = null)
         return if (document.nativeSnapshotId != null) saveSnapshot(copy, snapshot(document), "copy") else save(copy, "copy")
     }

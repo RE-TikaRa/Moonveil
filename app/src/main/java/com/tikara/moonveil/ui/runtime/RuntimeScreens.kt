@@ -117,8 +117,8 @@ fun ConnectionsScreen(innerPadding: PaddingValues) {
                         val session = requireNotNull(active)
                         val next = doc.copy(routeRules = listOf(rule) + doc.routeRules)
                         pipeline.validateNative(next, null, session.tunEnabled)
-                        check(configs.find(session.profileId)?.revision == session.revision) { "配置已有新版本，请重载后再添加规则" }
-                        check(session === RuntimeMonitor.status.value.session) { "运行中的配置已改变" }
+                        check(configs.find(session.profileId)?.revision == session.revision) { app.getString(R.string.session_outdated) }
+                        check(session === RuntimeMonitor.status.value.session) { app.getString(R.string.session_changed) }
                         val saved = configs.save(next, "connection")
                         RuntimeMonitor.updates.emit(RuntimeUpdate.Profile(saved.id, saved.revision, session))
                     }.onSuccess { selected = null; editing = null }.onFailure { failure = it.message }
@@ -145,7 +145,7 @@ fun ConnectionsScreen(innerPadding: PaddingValues) {
                     scope.launch {
                         runCatching {
                             val current = requireNotNull(configs.find(requireNotNull(active).profileId))
-                            check(current.revision == active.revision) { "配置已有新版本，请重载后再添加规则" }
+                            check(current.revision == active.revision) { app.getString(R.string.session_outdated) }
                             editing = if (current.nativeSnapshotId == null) current else pipeline.normalize(current)
                         }.onFailure { failure = it.message }
                     }

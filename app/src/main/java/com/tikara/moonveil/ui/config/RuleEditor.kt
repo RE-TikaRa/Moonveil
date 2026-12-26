@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tikara.moonveil.R
@@ -41,15 +42,27 @@ internal fun RouteCondition.valueText(): String = when (this) {
     else -> ConfigCodec.encodeCondition(this).getString("value")
 }
 
-internal fun RouteCondition.summary(document: ConfigDocument): String = when (this) {
-    is RouteCondition.All -> children.joinToString(" ∧ ", "(", ")") { it.summary(document) }
-    is RouteCondition.Any -> children.joinToString(" ∨ ", "(", ")") { it.summary(document) }
-    is RouteCondition.Inbound -> "入站 · ${document.inbounds.firstOrNull { it.id == inboundId }?.name.orEmpty()}"
-    is RouteCondition.User -> "账户 · ${document.users.firstOrNull { it.id == userId }?.name.orEmpty()}"
-    is RouteCondition.RuleSet -> "规则集 · ${document.providers.firstOrNull { it.id == providerId }?.name.orEmpty()}"
-    RouteCondition.Always -> "MATCH"
-    else -> "${ConfigCodec.encodeCondition(this).getString("type")} · ${valueText()}"
+private val types = mapOf(
+    "domainSuffix" to R.string.config_studio_domain, "domain" to R.string.domain_exact,
+    "domainKeyword" to R.string.domain_keyword, "domainRegex" to R.string.domain_regex,
+    "ipCidr" to R.string.ip_range, "port" to R.string.port_range, "network" to R.string.network,
+    "protocol" to R.string.protocol, "package" to R.string.package_name, "processPath" to R.string.process_path,
+    "inbound" to R.string.inbounds_title, "user" to R.string.rule_user, "ruleSet" to R.string.rule_set,
+    "geoIp" to R.string.geoip, "geoSite" to R.string.geosite, "always" to R.string.default_rule,
+    "all" to R.string.all_conditions, "any" to R.string.any_condition,
+)
+
+internal fun RouteCondition.summary(document: ConfigDocument, text: (Int) -> String): String = when (this) {
+    is RouteCondition.All -> children.joinToString(" ∧ ", "(", ")") { it.summary(document, text) }
+    is RouteCondition.Any -> children.joinToString(" ∨ ", "(", ")") { it.summary(document, text) }
+    is RouteCondition.Inbound -> "${text(R.string.inbounds_title)} · ${document.inbounds.firstOrNull { it.id == inboundId }?.name.orEmpty()}"
+    is RouteCondition.User -> "${text(R.string.rule_user)} · ${document.users.firstOrNull { it.id == userId }?.name.orEmpty()}"
+    is RouteCondition.RuleSet -> "${text(R.string.rule_set)} · ${document.providers.firstOrNull { it.id == providerId }?.name.orEmpty()}"
+    RouteCondition.Always -> text(R.string.default_rule)
+    else -> "${text(types.getValue(ConfigCodec.encodeCondition(this).getString("type")))} · ${valueText()}"
 }
+
+private class InvalidCondition(val messageId: Int) : IllegalArgumentException()
 
 internal class ConditionDraft(private val original: RouteCondition = RouteCondition.DomainSuffix("")) {
     var type by mutableStateOf(ConfigCodec.encodeCondition(original).getString("type"))
@@ -83,16 +96,18 @@ internal class ConditionDraft(private val original: RouteCondition = RouteCondit
 
     fun build(): RouteCondition {
         val input = value.trim()
-        require(logical || type == "always" || input.isNotEmpty()) { "请填写条件值" }
+        if (!logical && type != "always" && input.isEmpty()) throw InvalidCondition(R.string.rule_empty_condition)
         return when (type) {
             "always" -> RouteCondition.Always
             "port" -> {
-                val range = input.split('-').map { it.trim().toIntOrNull() ?: error("端口需要数字") }
-                require(range.size <= 2 && range.first() in 1..65535 && range.last() in range.first()..65535) { "端口范围无效" }
+                val range = input.split('-').map { it.trim().toIntOrNull() ?: throw InvalidCondition(R.string.rule_port_format) }
+                if (range.size > 2 || range.first() !in 1..65535 || range.last() !in range.first()..65535) {
+                    throw InvalidCondition(R.string.rule_port_invalid)
+                }
                 RouteCondition.Port(range.first(), range.last())
             }
             "all", "any" -> {
-                require(children.isNotEmpty()) { "请添加子条件" }
+                if (children.isEmpty()) throw InvalidCondition(R.string.rule_child_required)
                 val terms = children.map { it.build() }
                 if (type == "all") RouteCondition.All(terms) else RouteCondition.Any(terms)
             }
@@ -121,15 +136,7 @@ internal fun RuleEditor(
     val target = document.outbounds.find { it.id == targetId }
     var title by remember { mutableStateOf(rule?.name.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
-    val types = listOf(
-        "domainSuffix" to R.string.config_studio_domain, "domain" to R.string.domain_exact,
-        "domainKeyword" to R.string.domain_keyword, "domainRegex" to R.string.domain_regex,
-        "ipCidr" to R.string.ip_range, "port" to R.string.port_range, "network" to R.string.network,
-        "protocol" to R.string.protocol, "package" to R.string.package_name, "processPath" to R.string.process_path,
-        "inbound" to R.string.inbounds_title, "user" to R.string.rule_user, "ruleSet" to R.string.rule_set,
-        "geoIp" to R.string.geoip, "geoSite" to R.string.geosite, "always" to R.string.default_rule,
-        "all" to R.string.all_conditions, "any" to R.string.any_condition,
-    )
+    val strings = LocalResources.current
     val choices = when (type) {
         "network" -> listOf("tcp" to "TCP", "udp" to "UDP")
         "inbound" -> document.inbounds.map { it.id to it.name }
@@ -157,8 +164,8 @@ internal fun RuleEditor(
                 }
                 if (draft.logical) {
                     draft.children.forEachIndexed { index, child ->
-                        val label = stringResource(types.first { it.first == child.type }.second)
-                        val text = runCatching { child.build().summary(document) }.getOrNull() ?: label
+                        val label = stringResource(types.getValue(child.type))
+                        val text = runCatching { child.build().summary(document, strings::getString) }.getOrNull() ?: label
                         ListItem(trailingContent = {
                             FlowRow {
                                 TextButton(onClick = { path.add(child); error = null }) { Text(stringResource(R.string.edit)) }
@@ -181,7 +188,7 @@ internal fun RuleEditor(
                     }
                 } else if (type != "always") {
                     OutlinedTextField(draft.value, { draft.value = it }, Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(types.first { it.first == type }.second)) }, singleLine = true)
+                        label = { Text(stringResource(types.getValue(type))) }, singleLine = true)
                 }
                 if (draft == root) {
                     Text(stringResource(R.string.rule_target), style = MaterialTheme.typography.titleMedium)
@@ -202,7 +209,7 @@ internal fun RuleEditor(
             Button(onClick = {
                 runCatching {
                     val match = draft.build()
-                    val name = title.trim().ifEmpty { match.summary(document) }
+                    val name = title.trim().ifEmpty { match.summary(document, strings::getString) }
                     val updated = rule?.copy(name = name, condition = match, action = action)
                         ?: RouteRule(name = name, condition = match, action = action)
                     ConfigValidator.validate(document.copy(routeRules = listOf(updated))).requireValid()
@@ -212,7 +219,7 @@ internal fun RuleEditor(
                         path.removeAt(path.lastIndex)
                         error = null
                     }
-                }.onFailure { error = it.message }
+                }.onFailure { error = if (it is InvalidCondition) strings.getString(it.messageId) else it.message }
             }, enabled = !saving && (draft.logical || type == "always" || draft.value.isNotBlank())) {
                 Text(stringResource(if (draft == root) R.string.profile_save else R.string.condition_done))
             }
