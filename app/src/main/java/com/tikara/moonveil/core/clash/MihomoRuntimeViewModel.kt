@@ -156,5 +156,5 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
 
 internal fun CoreSession.clash(): MihomoControllerClient {
     check(coreType != CoreType.Xray) { "Xray 使用 gRPC 控制接口" }
-    return MihomoControllerClient("http://$controllerAddress", controllerSecret)
+    return MihomoControllerClient("http://$controllerAddress", controllerSecret, coreType)
 }

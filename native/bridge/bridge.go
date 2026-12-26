@@ -54,6 +54,16 @@ func moonveilStart(home, configPath *C.char) C.int {
 	return 0
 }
 
+//export moonveilSetMode
+func moonveilSetMode(name *C.char) C.int {
+	var mode tunnel.TunnelMode
+	if err := mode.UnmarshalText([]byte(cstring(name))); err != nil {
+		return 1
+	}
+	tunnel.SetMode(mode)
+	return 0
+}
+
 //export moonveilStop
 func moonveilStop() {
 	tunLock.Lock()

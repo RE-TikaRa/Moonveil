@@ -37,6 +37,15 @@ JNIEXPORT jint JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeStar
     return result;
 }
 
+JNIEXPORT jboolean JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeSetMode(
+    JNIEnv *env, jobject self, jstring mode) {
+    const char *name = (*env)->GetStringUTFChars(env, mode, NULL);
+    if (!name) return JNI_FALSE;
+    int result = moonveilSetMode((char *)name);
+    (*env)->ReleaseStringUTFChars(env, mode, name);
+    return result == 0;
+}
+
 JNIEXPORT void JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeStop(
     JNIEnv *env, jclass klass) {
     moonveilStop();

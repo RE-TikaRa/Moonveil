@@ -3,6 +3,7 @@ package com.tikara.moonveil.core.clash
 import android.net.Uri
 import com.tikara.moonveil.core.model.ConnectionInfo
 import com.tikara.moonveil.core.model.CoreStatistics
+import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.model.LogEntry
 import com.tikara.moonveil.core.model.ProxyGroup
@@ -19,6 +20,7 @@ import java.net.Proxy
 class MihomoControllerClient(
     private val baseUrl: String,
     private val secret: String,
+    private val core: CoreType,
     private val connectTimeoutMillis: Int = 10_000,
     private val readTimeoutMillis: Int = 10_000,
 ) : MihomoController {
@@ -37,11 +39,12 @@ class MihomoControllerClient(
     override suspend fun currentConfiguration(): String =
         request(method = "GET", path = "/configs")
 
-    override suspend fun patchConfiguration(payload: String) {
-        request(method = "PATCH", path = "/configs", body = payload)
-    }
-
     override suspend fun setMode(mode: String) {
+        if (core == CoreType.Mihomo) {
+            // Android cmfa builds omit PATCH /configs from the embedded controller.
+            require(NativeCore.nativeSetMode(mode)) { "Mihomo 不支持此模式" }
+            return
+        }
         request(
             method = "PATCH",
             path = "/configs",
