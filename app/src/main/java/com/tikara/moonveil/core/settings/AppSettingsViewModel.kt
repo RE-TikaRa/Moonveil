@@ -6,10 +6,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
-import com.tikara.moonveil.core.clash.MihomoControllerClient
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class AppSettingsViewModel(
     private val store: AppSettingsStore,
@@ -19,6 +16,8 @@ class AppSettingsViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = AppSettings(),
     )
+
+    val error = MutableStateFlow<String?>(null)
 
     fun setTunEnabled(enabled: Boolean) {
         viewModelScope.launch { store.setTunEnabled(enabled) }
@@ -33,22 +32,34 @@ class AppSettingsViewModel(
     }
 
     fun setController(address: String, secret: String) {
-        viewModelScope.launch { store.setController(address, secret) }
+        viewModelScope.launch {
+            runCatching {
+                val local = AppSettings(controllerAddress = address).localController()
+                store.setController("http://$local", secret)
+            }.onSuccess { error.value = null }.onFailure { error.value = it.message }
+        }
     }
 
     fun setDns(enabled: Boolean, mode: String, nameserver: String) {
+        viewModelScope.launch { store.setDns(enabled, mode, nameserver) }
+    }
+
+    fun setNetwork(ipv4: Boolean, ipv6: Boolean, bypassLan: Boolean) {
+        viewModelScope.launch { store.setNetwork(ipv4, ipv6, bypassLan) }
+    }
+
+    fun setTransforms(merge: String, script: String) {
         viewModelScope.launch {
-            store.setDns(enabled, mode, nameserver)
-            val current = store.settings.first()
-            val dns = JSONObject()
-                .put("enable", enabled)
-                .put("enhanced-mode", mode)
-                .put("nameserver", JSONArray(nameserver.split(',').map(String::trim).filter(String::isNotBlank)))
-            try {
-                MihomoControllerClient(current.controllerAddress, current.controllerSecret)
-                    .patchConfiguration(JSONObject().put("dns", dns).toString())
-            } catch (_: Exception) {
-            }
+            runCatching { store.setTransforms(merge, script) }
+                .onSuccess { error.value = null }.onFailure { error.value = it.message }
         }
+    }
+
+    fun setTheme(theme: String, dynamicColor: Boolean) {
+        viewModelScope.launch { store.setTheme(theme, dynamicColor) }
+    }
+
+    fun setWebDav(url: String, username: String, password: String) {
+        viewModelScope.launch { store.setWebDav(url, username, password) }
     }
 }

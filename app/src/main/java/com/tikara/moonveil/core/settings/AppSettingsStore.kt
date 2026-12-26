@@ -4,7 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import com.tikara.moonveil.core.profile.moonveilDataStore
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -17,7 +17,26 @@ data class AppSettings(
     val dnsEnabled: Boolean = false,
     val dnsMode: String = "fake-ip",
     val dnsNameserver: String = "223.5.5.5",
-)
+    val ipv4Enabled: Boolean = true,
+    val ipv6Enabled: Boolean = true,
+    val bypassLan: Boolean = false,
+    val globalMerge: String = "",
+    val globalScript: String = "",
+    val theme: String = "system",
+    val dynamicColor: Boolean = true,
+    val webDavUrl: String = "",
+    val webDavUsername: String = "",
+    val webDavPassword: String = "",
+) {
+    fun localController(): String {
+        val endpoint = java.net.URI(if ("://" in controllerAddress) controllerAddress else "http://$controllerAddress")
+        require(endpoint.scheme == "http" && endpoint.host in setOf("127.0.0.1", "localhost", "[::1]") &&
+            endpoint.port in 1..65535 && endpoint.rawUserInfo == null && endpoint.rawQuery == null &&
+            endpoint.fragment == null && endpoint.path.orEmpty() in setOf("", "/")
+        ) { "控制器需要本机地址和端口，例如 127.0.0.1:9090" }
+        return "${endpoint.host}:${endpoint.port}"
+    }
+}
 
 class AppSettingsStore(
     private val dataStore: DataStore<Preferences>,
@@ -30,6 +49,16 @@ class AppSettingsStore(
     private val dnsEnabledKey = booleanPreferencesKey("settings_dns_enabled")
     private val dnsModeKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_dns_mode")
     private val dnsNameserverKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_dns_nameserver")
+    private val ipv6Key = booleanPreferencesKey("settings_ipv6_enabled")
+    private val ipv4Key = booleanPreferencesKey("settings_ipv4_enabled")
+    private val bypassLanKey = booleanPreferencesKey("settings_bypass_lan")
+    private val globalMergeKey = stringPreferencesKey("settings_global_merge")
+    private val globalScriptKey = stringPreferencesKey("settings_global_script")
+    private val themeKey = stringPreferencesKey("settings_theme")
+    private val colorKey = booleanPreferencesKey("settings_dynamic_color")
+    private val webDavUrlKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_webdav_url")
+    private val webDavUsernameKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_webdav_username")
+    private val webDavPasswordKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_webdav_password")
 
     val settings: Flow<AppSettings> = dataStore.data.map { preferences ->
         AppSettings(
@@ -41,6 +70,16 @@ class AppSettingsStore(
             dnsEnabled = preferences[dnsEnabledKey] ?: false,
             dnsMode = preferences[dnsModeKey] ?: "fake-ip",
             dnsNameserver = preferences[dnsNameserverKey] ?: "223.5.5.5",
+            ipv6Enabled = preferences[ipv6Key] ?: true,
+            ipv4Enabled = preferences[ipv4Key] ?: true,
+            bypassLan = preferences[bypassLanKey] ?: false,
+            globalMerge = preferences[globalMergeKey].orEmpty(),
+            globalScript = preferences[globalScriptKey].orEmpty(),
+            theme = preferences[themeKey] ?: "system",
+            dynamicColor = preferences[colorKey] ?: true,
+            webDavUrl = preferences[webDavUrlKey] ?: "",
+            webDavUsername = preferences[webDavUsernameKey] ?: "",
+            webDavPassword = preferences[webDavPasswordKey] ?: "",
         )
     }
 
@@ -68,6 +107,38 @@ class AppSettingsStore(
             it[dnsEnabledKey] = enabled
             it[dnsModeKey] = mode
             it[dnsNameserverKey] = nameserver
+        }
+    }
+
+    suspend fun setNetwork(ipv4: Boolean, ipv6: Boolean, bypassLan: Boolean) {
+        require(ipv4 || ipv6)
+        dataStore.edit {
+            it[ipv4Key] = ipv4
+            it[ipv6Key] = ipv6
+            it[bypassLanKey] = bypassLan
+        }
+    }
+
+    suspend fun setTransforms(merge: String, script: String) {
+        if (merge.isNotBlank()) org.json.JSONObject(merge)
+        dataStore.edit {
+            it[globalMergeKey] = merge
+            it[globalScriptKey] = script
+        }
+    }
+
+    suspend fun setTheme(theme: String, dynamicColor: Boolean) {
+        dataStore.edit {
+            it[themeKey] = theme
+            it[colorKey] = dynamicColor
+        }
+    }
+
+    suspend fun setWebDav(url: String, username: String, password: String) {
+        dataStore.edit {
+            it[webDavUrlKey] = url
+            it[webDavUsernameKey] = username
+            it[webDavPasswordKey] = password
         }
     }
 }

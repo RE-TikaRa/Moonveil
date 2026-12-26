@@ -1,0 +1,232 @@
+package com.tikara.moonveil.core.pipeline
+
+import android.content.Context
+import com.tikara.moonveil.core.access.AccessMode
+import com.tikara.moonveil.core.access.AppAccessStore
+import com.tikara.moonveil.core.config.ConfigCodec
+import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.ConfigRepository
+import com.tikara.moonveil.core.config.ConfigValidator
+import com.tikara.moonveil.core.config.DnsServer
+import com.tikara.moonveil.core.config.MergeStage
+import com.tikara.moonveil.core.config.ScriptDefinition
+import com.tikara.moonveil.core.config.ScriptStage
+import com.tikara.moonveil.core.config.parseNativeConfig
+import com.tikara.moonveil.core.generator.CompiledGraph
+import com.tikara.moonveil.core.generator.CoreGeneratorFactory
+import com.tikara.moonveil.core.generator.GenerationContext
+import com.tikara.moonveil.core.generator.arrayAt
+import com.tikara.moonveil.core.generator.objectAt
+import com.tikara.moonveil.core.generator.prepareMihomo
+import com.tikara.moonveil.core.generator.prepareSingBox
+import com.tikara.moonveil.core.generator.prepareXray
+import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.profile.moonveilDataStore
+import com.tikara.moonveil.core.resource.ResourceRepository
+import com.tikara.moonveil.core.runtime.CoreSession
+import com.tikara.moonveil.core.runtime.RuntimeLog
+import com.tikara.moonveil.core.runtime.StartRequest
+import com.tikara.moonveil.core.settings.AppSettings
+import com.tikara.moonveil.core.settings.AppSettingsStore
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+class ConfigGenerationPipeline(context: Context) {
+    private val app = context.applicationContext
+    private val repository = ConfigRepository(app)
+    private val nativeValidator = NativeConfigValidator(app)
+    private val scripts = QuickJsScriptEngine()
+
+    private suspend fun transform(document: ConfigDocument, input: JSONObject, settings: AppSettings, native: Boolean): JSONObject {
+        var current = input
+        val context = ScriptExecutionContext(document.id, document.name, document.targetCore.name,
+            resources = document.providers.associate { it.id to it.name } + document.geoResources.associate { it.id to it.name })
+        fun merge(raw: String) {
+            ConfigCodec.checkJsonDepth(raw)
+            current = JsonMergePatch.apply(current, JSONObject(raw))
+        }
+        suspend fun execute(script: ScriptDefinition) {
+            val (result, timing) = scripts.transform(current.toString(), script, context)
+            ConfigCodec.checkJsonDepth(result)
+            if (!native) {
+                val output = ConfigCodec.decode(result)
+                document.requireSameIdentity(output)
+                ConfigValidator.validate(output).requireValid()
+            }
+            current = JSONObject(result)
+            RuntimeLog.append("debug", "${script.stage} · ${script.name} · ${timing.elapsedMillis} ms · ${timing.outputBytes} B")
+        }
+        for (stage in MergeStage.entries) {
+            if (stage == MergeStage.Global && settings.globalMerge.isNotBlank()) merge(settings.globalMerge)
+            document.merges.filter { it.enabled && it.stage == stage }.forEach { merge(it.patchJson) }
+            if (stage == MergeStage.Global && settings.globalScript.isNotBlank()) {
+                execute(ScriptDefinition("global", "全局脚本", ScriptStage.Global, settings.globalScript))
+            }
+            document.scripts.filter { it.enabled && it.stage.name == stage.name }.forEach { execute(it) }
+        }
+        return current
+    }
+
+    suspend fun validateNative(document: ConfigDocument, raw: String) = withContext(Dispatchers.IO) {
+        val directory = Files.createTempDirectory(app.cacheDir.toPath(), "validate-").toFile()
+        try {
+            build(document, raw, false, directory)
+            Unit
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    suspend fun generate(request: StartRequest): CoreSession = withContext(Dispatchers.IO) {
+        val document = requireNotNull(repository.find(request.profileId)) { "找不到要启动的配置" }
+        val raw = document.nativeSnapshotId?.let { repository.raw(document) }
+        require(document.source == null || raw != null) { "请先更新订阅" }
+        val root = File(app.filesDir, "artifacts").apply { mkdirs() }
+        val staging = Files.createTempDirectory(root.toPath(), "staging-").toFile()
+        try {
+            val session = build(document, raw, request.tunEnabled, staging)
+            val active = File(root, "${document.id}-${document.revision}-${staging.name.removePrefix("staging-")}")
+            Files.move(staging.toPath(), active.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            session.copy(configurationPath = File(active, File(session.configurationPath).name).absolutePath)
+        } finally {
+            if (staging.exists()) staging.deleteRecursively()
+        }
+    }
+
+    private suspend fun build(
+        original: ConfigDocument,
+        raw: String?,
+        tun: Boolean,
+        directory: File,
+    ): CoreSession {
+        val settings = AppSettingsStore(app.moonveilDataStore).settings.first()
+        val access = AppAccessStore(app.moonveilDataStore).settings.first()
+        val input = if (raw != null) parseNativeConfig(raw, original.targetCore) else JSONObject(ConfigCodec.encode(original))
+        val payload = transform(original, input, settings, raw != null)
+        val processed = if (raw != null) original else ConfigCodec.decode(payload.toString()).also(original::requireSameIdentity)
+        val policy = processed.platformPolicy
+        if (access.mode == AccessMode.AllowList) require(access.packages.isNotEmpty()) { "请先选择允许使用 VPN 的应用" }
+        val effective = policy.copy(
+            allowedApplications = when (access.mode) {
+                AccessMode.All -> policy.allowedApplications
+                AccessMode.AllowList -> access.packages
+                AccessMode.DenyList -> emptySet()
+            },
+            disallowedApplications = when (access.mode) {
+                AccessMode.All -> policy.disallowedApplications
+                AccessMode.AllowList -> emptySet()
+                AccessMode.DenyList -> access.packages
+            },
+            ipv4Enabled = policy.ipv4Enabled && settings.ipv4Enabled,
+            ipv6Enabled = policy.ipv6Enabled && settings.ipv6Enabled,
+            localNetworkBypass = policy.localNetworkBypass || settings.bypassLan,
+        )
+        val dns = processed.dns
+        val nameservers = settings.dnsNameserver.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        val useDefaults = dns.servers.isEmpty() && (settings.dnsEnabled || tun)
+        val document = processed.copy(
+            platformPolicy = effective,
+            dns = if (!useDefaults) dns else dns.copy(
+                servers = nameservers.map { DnsServer(name = it, address = it) },
+                fakeIpEnabled = dns.fakeIpEnabled || (settings.dnsEnabled && settings.dnsMode == "fake-ip"),
+            ),
+        )
+        ConfigValidator.validate(document).requireValid()
+        val context = GenerationContext(
+            artifactDirectory = directory,
+            controllerAddress = settings.localController(),
+            controllerSecret = settings.controllerSecret.ifEmpty { UUID.randomUUID().toString() },
+            tunEnabled = tun,
+            platformPolicy = effective,
+            xrayApiAddress = File(app.cacheDir, "api-${directory.name}.sock").absolutePath,
+            resourceFiles = resourceFiles(document, directory),
+        )
+        val core = document.targetCore
+        val file = if (raw == null) {
+            CoreGeneratorFactory().create(core).generate(document, context).mainFile
+        } else {
+            val config = prepareNative(payload, document, context, settings)
+            File(directory, "config.${core.configExtension}").apply { writeText(config.toString(2)) }
+        }
+        nativeValidator.validate(core, file)
+        return CoreSession(StartRequest(original.id, tun), file.absolutePath, core, document.revision,
+            document.name, effective, context.controllerAddress, context.controllerSecret)
+    }
+
+    private fun prepareNative(
+        root: JSONObject,
+        document: ConfigDocument,
+        context: GenerationContext,
+        settings: AppSettings,
+    ): JSONObject {
+        val core = document.targetCore
+        val inbounds = root.optJSONArray("inbounds")
+        val entries = List(inbounds?.length() ?: 0) { requireNotNull(inbounds).getJSONObject(it) }
+        val kind = if (core == CoreType.Xray) "protocol" else "type"
+        val tunnels = entries.filter { it.optString(kind) == "tun" }
+        require(tunnels.size <= 1) { "只能建立一个 Android VPN 接口" }
+        val tunName = tunnels.singleOrNull()?.optString("tag")?.ifBlank { null } ?: "moonveil-tun"
+        if (core != CoreType.Mihomo && !context.tunEnabled && entries.all { it in tunnels }) {
+            root.arrayAt("inbounds").put(JSONObject().put(kind, "mixed").put("listen", "127.0.0.1")
+                .put(if (core == CoreType.Xray) "port" else "listen_port", 7890))
+        }
+        if (settings.dnsEnabled || (context.tunEnabled && !root.has("dns"))) {
+            val defaults = ConfigDocument(name = document.name, targetCore = core, dns = document.dns, platformPolicy = context.platformPolicy)
+            val generator = CoreGeneratorFactory().create(core)
+            generator.validate(defaults, context).requireValid()
+            val generated = generator.encode(CompiledGraph(defaults, context))
+            root.put("dns", generated.optJSONObject("dns"))
+            if (core == CoreType.SingBox) {
+                root.objectAt("route").put("default_domain_resolver", generated.getJSONObject("route").getString("default_domain_resolver"))
+            }
+        }
+        return when (core) {
+            CoreType.Mihomo -> {
+                require(!root.has("outbounds") && !root.has("routing")) { "所选文件不是 Mihomo 配置" }
+                if (!context.tunEnabled && root.optInt("mixed-port") == 0 && root.optInt("port") == 0 &&
+                    root.optInt("socks-port") == 0 && (root.optJSONArray("listeners")?.length() ?: 0) == 0
+                ) root.put("mixed-port", 7890)
+                prepareMihomo(root, context)
+            }
+            CoreType.Xray -> {
+                if (tunnels.isNotEmpty()) root.put("inbounds", JSONArray(entries - tunnels.toSet()))
+                prepareXray(root, context, tunName)
+            }
+            CoreType.SingBox -> prepareSingBox(root, context, tunName)
+        }
+    }
+
+    private suspend fun resourceFiles(document: ConfigDocument, directory: File): Map<String, File> {
+        if (document.providers.isEmpty() && document.geoResources.isEmpty()) return emptyMap()
+        val resources = ResourceRepository(app).resources.first().associateBy { it.id }
+        val files = mutableMapOf<String, File>()
+        for (provider in document.providers) {
+            val resource = resources[provider.id] ?: continue
+            val file = resource.localPath?.let { File(app.filesDir, it) } ?: error("请先下载 ${provider.name}")
+            require(file.isFile && resource.url == provider.url) { "资源与配置不匹配 · ${provider.name}" }
+            files[provider.id] = if (document.targetCore == CoreType.Mihomo) {
+                file.copyTo(File(directory, "providers/${provider.id}.${provider.format}"))
+            } else file
+        }
+        for (geo in document.geoResources) {
+            val resource = requireNotNull(resources[geo.id]) { "找不到资源 · ${geo.name}" }
+            val name = when (geo.type.lowercase()) {
+                "geoip", "geoip.dat" -> "geoip.dat"
+                "geosite", "geosite.dat" -> "geosite.dat"
+                "mmdb", "country.mmdb" -> "country.mmdb"
+                "asn", "asn.mmdb" -> "ASN.mmdb"
+                else -> error("未知 Geo 数据类型 · ${geo.type}")
+            }
+            val file = File(app.filesDir, requireNotNull(resource.localPath) { "请先下载 ${geo.name}" })
+            files[geo.id] = file.copyTo(File(directory, name))
+        }
+        return files
+    }
+}
