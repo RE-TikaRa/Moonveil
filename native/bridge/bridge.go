@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/metacubex/mihomo/config"
 	M "github.com/metacubex/mihomo/constant"
@@ -122,6 +123,30 @@ func moonveilStartTun(fd C.int, stack, gateway, dns *C.char) C.int {
 	}
 	tunCloser = listener
 	return 0
+}
+
+//export moonveilAge
+func moonveilAge(data unsafe.Pointer, size C.int, key unsafe.Pointer, keySize C.int, decrypt C.int, length *C.int) unsafe.Pointer {
+	var output []byte
+	var err error
+	if key == nil {
+		output, err = newIdentity()
+	} else {
+		input := unsafe.Slice((*byte)(data), int(size))
+		material := unsafe.Slice((*byte)(key), int(keySize))
+		defer clear(material)
+		if decrypt != 0 {
+			output, err = decryptConfig(input, material)
+		} else {
+			output, err = encryptConfig(input, material)
+		}
+	}
+	if err != nil {
+		return nil
+	}
+	defer clear(output)
+	*length = C.int(len(output))
+	return C.CBytes(output)
 }
 
 func main() {}

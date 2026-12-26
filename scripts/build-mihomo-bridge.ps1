@@ -27,13 +27,16 @@ if ((git -C $sourceDirectory rev-parse HEAD) -ne $versions.mihomoCommit) {
 }
 
 New-Item -ItemType Directory -Force $buildDirectory, $OutputDirectory | Out-Null
-Copy-Item (Join-Path $projectRoot "native\bridge\bridge.go") $buildDirectory -Force
+Copy-Item (Join-Path $projectRoot "native\bridge\*.go") $buildDirectory -Force
 Set-Content (Join-Path $buildDirectory "go.mod") @"
 module moonveil/corebridge
 
 go 1.27
 
-require github.com/metacubex/mihomo v0.0.0-00010101000000-000000000000
+require (
+    filippo.io/age $($versions.age)
+    github.com/metacubex/mihomo v0.0.0-00010101000000-000000000000
+)
 
 replace github.com/metacubex/mihomo => $($sourceDirectory.Replace('\', '/'))
 "@ -Encoding ascii

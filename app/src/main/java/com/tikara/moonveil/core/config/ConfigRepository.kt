@@ -111,16 +111,30 @@ class ConfigRepository(context: Context) {
         paths.forEach { File(app.filesDir, it).delete() }
     }
 
-    suspend fun export(documentId: String, destination: Uri) = withContext(Dispatchers.IO) {
-        val document = requireNotNull(find(documentId)) { "找不到配置" }
-        val payload = if (document.nativeSnapshotId != null) raw(document) else ConfigCodec.encode(document)
-        val output = app.contentResolver.openOutputStream(destination, "wt") ?: error("无法打开导出文件")
-        output.bufferedWriter().use { it.write(payload) }
+    private fun readFile(uri: Uri) = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        ?: error("无法读取文件")
+
+    private fun output(uri: Uri) = app.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入文件")
+
+    suspend fun generateIdentity(destination: Uri) = withContext(Dispatchers.IO) {
+        output(destination).use { Age.generate(it) }
     }
 
-    suspend fun import(source: Uri, coreType: CoreType): ConfigDocument = withContext(Dispatchers.IO) {
-        val input = app.contentResolver.openInputStream(source) ?: error("无法读取配置文件")
-        val raw = input.bufferedReader().use { it.readText() }
+    suspend fun export(documentId: String, destination: Uri, recipient: Uri? = null) = withContext(Dispatchers.IO) {
+        val document = requireNotNull(find(documentId)) { "找不到配置" }
+        val payload = if (document.nativeSnapshotId != null) raw(document) else ConfigCodec.encode(document)
+        val bytes = payload.encodeToByteArray()
+        val data = if (recipient == null) bytes else Age.encrypt(bytes, readFile(recipient))
+        output(destination).use { it.write(data) }
+    }
+
+    suspend fun import(source: Uri, coreType: CoreType, identity: Uri? = null): ConfigDocument? = withContext(Dispatchers.IO) {
+        val data = readFile(source)
+        val raw = when {
+            identity != null -> Age.decrypt(data, readFile(identity))
+            data.decodeToString(0, minOf(data.size, 40)).isAgeConfig() -> return@withContext null
+            else -> data.decodeToString(throwOnInvalidSequence = true)
+        }
         val json = if (raw.trimStart().startsWith('{')) {
             ConfigCodec.checkJsonDepth(raw)
             JSONObject(raw)
@@ -130,7 +144,7 @@ class ConfigRepository(context: Context) {
             require(document.nativeSnapshotId == null) { "请导入配置原文或完整备份" }
             save(document.copy(id = UUID.randomUUID().toString(), source = null, revision = 0), "import")
         } else {
-            val name = source.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+            val name = source.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.removeSuffix(".age")
                 ?.takeIf { it.isNotBlank() } ?: coreType.name
             saveNative(ConfigDocument(name = name, targetCore = coreType), raw, "import")
         }

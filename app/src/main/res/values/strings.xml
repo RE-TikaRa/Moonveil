@@ -122,6 +122,16 @@
     <string name="config_studio_create">新建配置</string>
     <string name="config_studio_import">导入</string>
     <string name="config_studio_export">导出</string>
+    <string name="age_generate">生成 age 密钥</string>
+    <string name="age_generate_info">分别保存私钥和公钥。私钥用于解密，请妥善保管，只向他人提供公钥。</string>
+    <string name="age_public_info">私钥已保存。公钥可用于加密配置，也能从私钥文件首行提取。</string>
+    <string name="age_save_identity">保存私钥</string>
+    <string name="age_save_recipient">保存公钥</string>
+    <string name="age_export">加密导出</string>
+    <string name="age_export_info">使用收件人的 age 公钥加密配置。只有持有对应私钥的收件人才能解密。</string>
+    <string name="age_recipient">选择公钥</string>
+    <string name="age_import_info">此配置已用 age 加密。导入后，配置将以明文保存在应用内，并随配置备份。</string>
+    <string name="age_identity">选择私钥</string>
     <string name="config_studio_empty">还没有统一配置文档。</string>
     <string name="config_studio_create_title">新建统一配置</string>
     <string name="config_studio_name">配置名称</string>

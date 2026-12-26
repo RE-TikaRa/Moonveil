@@ -9,6 +9,7 @@ import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.constructor.SafeConstructor
 
 internal fun parseNativeConfig(raw: String, core: CoreType): JSONObject {
+    require(!raw.isAgeConfig()) { "请在编排页导入 age 加密配置" }
     if (core != CoreType.Mihomo || raw.trimStart().startsWith('{')) {
         ConfigCodec.checkJsonDepth(raw)
         return JSONObject(raw)
