@@ -222,6 +222,7 @@
     <string name="edit_json">编辑 JSON</string>
     <string name="normalize_config">转为编排副本</string>
     <string name="export_native">导出核心配置</string>
+    <string name="export_bundle">导出配置包</string>
     <string name="copy_config">复制</string>
     <string name="update_first">请先在订阅页更新配置。</string>
     <string name="accept_mapping">接受此核心的行为差异</string>

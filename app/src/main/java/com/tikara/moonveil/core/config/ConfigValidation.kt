@@ -150,6 +150,9 @@ private class GraphValidation(private val document: ConfigDocument) {
         document.providers.forEachIndexed { i, provider ->
             id("providers[$i].id", provider.id)
             if (provider.type !in setOf("rule", "proxy")) issue("providers[$i].type", "需要 rule 或 proxy")
+            if (provider.format.isBlank() || !provider.format.all { it.isLetterOrDigit() }) {
+                issue("providers[$i].format", "请填写资源格式，例如 yaml 或 srs")
+            }
         }
         document.geoResources.forEachIndexed { i, geo -> id("geoResources[$i].id", geo.id) }
         document.merges.forEachIndexed { i, merge -> id("merges[$i].id", merge.id) }

@@ -138,33 +138,15 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
     }
 
     fun export(id: String, destination: Uri, format: ExportFormat, recipient: Uri?, tun: Boolean) = perform {
-        if (format != ExportFormat.Native) {
-            repository.export(id, destination, if (format == ExportFormat.Encrypted) requireNotNull(recipient) else null)
-            return@perform
-        }
-        withContext(Dispatchers.IO) {
-            val session = pipeline.generate(StartRequest(id, tun))
-            val file = File(session.configurationPath)
-            try {
-                val json = JSONObject(file.readText())
-                when (session.coreType) {
-                    CoreType.Mihomo -> {
-                        json.remove("secret")
-                        json.remove("external-controller")
-                    }
-                    CoreType.SingBox -> json.optJSONObject("experimental")?.remove("clash_api")
-                    CoreType.Xray -> json.remove("api")
-                }
-                val stream = requireNotNull(resolver.openOutputStream(destination, "wt"))
-                stream.bufferedWriter().use { it.write(json.toString(2)) }
-            } finally {
-                pipeline.release(session)
-            }
+        when (format) {
+            ExportFormat.Document -> repository.export(id, destination)
+            ExportFormat.Encrypted -> repository.export(id, destination, requireNotNull(recipient))
+            ExportFormat.Native, ExportFormat.Bundle -> pipeline.export(StartRequest(id, tun), destination, format == ExportFormat.Bundle)
         }
     }
 }
 
-internal enum class ExportFormat { Document, Native, Encrypted }
+internal enum class ExportFormat { Document, Native, Bundle, Encrypted }
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
@@ -325,9 +307,11 @@ fun ConfigStudioScreen(innerPadding: PaddingValues, tun: Boolean, onStart: (Stri
                     ConfigDetails(selected, model, tun, { onStart(selected.id) }, { target ->
                         format = target
                         exportId = selected.id
-                        val extension = if (target == ExportFormat.Native || selected.nativeSnapshotId != null) {
-                            selected.targetCore.configExtension
-                        } else "json"
+                        val extension = when {
+                            target == ExportFormat.Bundle -> "zip"
+                            target == ExportFormat.Native || selected.nativeSnapshotId != null -> selected.targetCore.configExtension
+                            else -> "json"
+                        }
                         exportName = "${selected.name}.$extension"
                         if (target == ExportFormat.Encrypted) chooseRecipient = true else exportLauncher.launch(exportName)
                     }, ::open) { scope.launch { navigator.navigateBack() } }
@@ -445,8 +429,14 @@ private fun ConfigDetails(
                 TextButton(enabled = available, onClick = { export(ExportFormat.Encrypted) }) {
                     Text(stringResource(R.string.age_export))
                 }
-                if (!native) TextButton(enabled = available, onClick = { export(ExportFormat.Native) }) {
-                    Text(stringResource(R.string.export_native))
+                if (!native) {
+                    val withResources = document.providers.isNotEmpty() || document.geoResources.isNotEmpty()
+                    if (!withResources) TextButton(enabled = available, onClick = { export(ExportFormat.Native) }) {
+                        Text(stringResource(R.string.export_native))
+                    }
+                    TextButton(enabled = available, onClick = { export(ExportFormat.Bundle) }) {
+                        Text(stringResource(R.string.export_bundle))
+                    }
                 }
                 TextButton(enabled = available, onClick = { model.perform { open(model.repository.duplicate(document)) } }) {
                     Text(stringResource(R.string.copy_config))

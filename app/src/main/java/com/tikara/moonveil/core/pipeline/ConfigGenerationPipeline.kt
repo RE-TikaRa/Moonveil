@@ -1,6 +1,7 @@
 package com.tikara.moonveil.core.pipeline
 
 import android.content.Context
+import android.net.Uri
 import com.tikara.moonveil.core.access.AccessMode
 import com.tikara.moonveil.core.access.AppAccessStore
 import com.tikara.moonveil.core.config.ConfigCodec
@@ -89,14 +90,29 @@ class ConfigGenerationPipeline(context: Context) {
         }
     }
 
-    suspend fun generate(request: StartRequest, selections: Map<String, String>? = null): CoreSession = withContext(Dispatchers.IO) {
+    suspend fun export(request: StartRequest, destination: Uri, archive: Boolean) = withContext(Dispatchers.IO) {
+        val document = requireNotNull(repository.find(request.profileId)) { "找不到要导出的配置" }
+        require(document.nativeSnapshotId == null && document.source == null) { "请先转换为编排配置" }
+        val directory = Files.createTempDirectory(app.cacheDir.toPath(), "export-").toFile()
+        try {
+            val artifact = build(document, null, request.tunEnabled, directory)
+            val stream = requireNotNull(app.contentResolver.openOutputStream(destination, "wt")) { "无法写入导出文件" }
+            stream.use {
+                exportNative(document.targetCore, File(artifact.session.configurationPath), artifact.resources, archive, it)
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    suspend fun generate(request: StartRequest, selections: Map<String, String>): CoreSession = withContext(Dispatchers.IO) {
         val document = requireNotNull(repository.find(request.profileId)) { "找不到要启动的配置" }
         val raw = document.nativeSnapshotId?.let { repository.raw(document) }
         require(document.source == null || raw != null) { "请先更新订阅" }
         artifacts.mkdirs()
         val staging = Files.createTempDirectory(artifacts.toPath(), "staging-").toFile()
         try {
-            val session = build(document, raw, request.tunEnabled, staging, selections)
+            val session = build(document, raw, request.tunEnabled, staging, selections).session
             val active = File(artifacts, "${document.id}-${document.revision}-${staging.name.removePrefix("staging-")}")
             Files.move(staging.toPath(), active.toPath(), StandardCopyOption.ATOMIC_MOVE)
             session.copy(configurationPath = File(active, File(session.configurationPath).name).absolutePath)
@@ -111,13 +127,15 @@ class ConfigGenerationPipeline(context: Context) {
         if (!directory.deleteRecursively()) RuntimeLog.append("warning", "无法移除已结束的运行配置")
     }
 
+    private data class Artifact(val session: CoreSession, val resources: Map<String, File>)
+
     private suspend fun build(
         original: ConfigDocument,
         raw: String?,
         tun: Boolean,
         directory: File,
         selections: Map<String, String>? = null,
-    ): CoreSession {
+    ): Artifact {
         val settings = AppSettingsStore(app.moonveilDataStore).settings.first()
         val access = AppAccessStore(app.moonveilDataStore).settings.first()
         val input = if (raw != null) parseNativeConfig(raw, original.targetCore) else JSONObject(ConfigCodec.encode(original))
@@ -183,10 +201,11 @@ class ConfigGenerationPipeline(context: Context) {
                 com.tikara.moonveil.core.generator.compileRoutes(document.routeRules).forEach { put(it.id, it.name) }
             }
         }
-        return CoreSession(StartRequest(original.id, tun), file.absolutePath, core, document.revision,
+        val session = CoreSession(StartRequest(original.id, tun), file.absolutePath, core, document.revision,
             document.name, effective, context.controllerAddress, context.controllerSecret, labels,
             localProxies(JSONObject(file.readText()), core),
             outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors)
+        return Artifact(session, context.resourceFiles)
     }
 
     private fun prepareNative(
