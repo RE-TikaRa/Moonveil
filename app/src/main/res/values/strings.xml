@@ -169,6 +169,7 @@
     <string name="connections_title">连接</string>
     <string name="connections_empty">当前没有活动连接。</string>
     <string name="connection_close">关闭</string>
+    <string name="connection_account">入站账户为 %s</string>
     <string name="logs_title">日志</string>
     <string name="logs_empty">当前没有日志。</string>
     <string name="logs_search">搜索日志</string>

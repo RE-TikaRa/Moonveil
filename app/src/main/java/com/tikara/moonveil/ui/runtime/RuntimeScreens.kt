@@ -110,7 +110,7 @@ fun ConnectionsScreen(innerPadding: PaddingValues) {
     selected?.let { connection ->
         val doc = editing
         if (doc != null) {
-            RuleEditor(doc, suggestions = connection.conditions(), saving = saving, onDismiss = { editing = null }) { rule ->
+            RuleEditor(doc, suggestions = connection.conditions(doc), saving = saving, onDismiss = { editing = null }) { rule ->
                 saving = true
                 scope.launch {
                     runCatching {
@@ -130,10 +130,12 @@ fun ConnectionsScreen(innerPadding: PaddingValues) {
             title = { Text(connection.destination) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(listOf(connection.network.uppercase(), connection.source, connection.destinationIp,
-                        connection.packageName, connection.processPath, connection.startedAt).filter(String::isNotBlank).joinToString("\n"))
+                    Text(listOf(connection.network.uppercase(), connection.source, connection.destinationIp, connection.destinationAsn,
+                        connection.packageName, connection.processName, connection.processPath, connection.startedAt)
+                        .filter(String::isNotBlank).joinToString("\n"))
+                    if (connection.inboundUser.isNotEmpty()) Text(stringResource(R.string.connection_account, connection.inboundUser))
                     Text(connection.chains.joinToString(" → "))
-                    Text(connection.rule)
+                    Text(listOf(connection.rule, connection.rulePayload).filter(String::isNotBlank).joinToString(" · "))
                     Text(traffic(app, connection.upload, connection.download))
                     Text(stringResource(R.string.connection_rule_notice))
                 }
@@ -184,12 +186,13 @@ fun ConnectionsScreen(innerPadding: PaddingValues) {
                 TextButton(onClick = viewModel::closeAll) { Text(stringResource(R.string.close_all)) }
             }
             val filtered = state.connections.filter {
-                listOf(it.destination, it.destinationIp, it.packageName, it.processPath, it.rule).any { field -> field.contains(query, true) }
+                listOf(it.destination, it.destinationIp, it.destinationAsn, it.packageName, it.processName, it.processPath,
+                    it.inboundUser, it.rule, it.rulePayload).any { field -> field.contains(query, true) }
             }
             items(filtered, key = ConnectionInfo::id) { connection ->
                 Card(onClick = { selected = connection }, modifier = Modifier.fillMaxWidth()) {
                     ListItem(
-                        overlineContent = { Text(listOf(connection.packageName, connection.network, connection.rule)
+                        overlineContent = { Text(listOf(connection.packageName.ifEmpty { connection.processName }, connection.network, connection.rule)
                             .filter(String::isNotEmpty).joinToString(" · ")) },
                         supportingContent = { Text(connection.chains.joinToString(" → ") + "\n" + traffic(app, connection.upload, connection.download)) },
                         trailingContent = {
@@ -205,15 +208,16 @@ fun ConnectionsScreen(innerPadding: PaddingValues) {
 private fun traffic(context: android.content.Context, upload: Long, download: Long) =
     "↑ ${Formatter.formatFileSize(context, upload)}   ↓ ${Formatter.formatFileSize(context, download)}"
 
-private fun ConnectionInfo.conditions() = buildList {
-    if (host.isNotBlank()) {
+internal fun ConnectionInfo.conditions(document: ConfigDocument) = buildList {
+    fun prefix(ip: String) = ip + if (':' in ip) "/128" else "/32"
+    val literalHost = ConfigValidator.validCidr(prefix(host))
+    if (host.isNotBlank() && !literalHost) {
         add(RouteCondition.Domain(host))
         add(RouteCondition.DomainSuffix(host))
     }
-    if (destinationIp.isNotBlank()) {
-        val address = destinationIp + if (':' in destinationIp) "/128" else "/32"
-        if (ConfigValidator.validCidr(address)) add(RouteCondition.IpCidr(address))
-    }
+    val address = prefix(destinationIp.ifBlank { host })
+    if (ConfigValidator.validCidr(address)) add(RouteCondition.IpCidr(address))
+    document.users.singleOrNull { it.name == inboundUser }?.let { add(RouteCondition.User(it.id)) }
     if (packageName.isNotBlank()) add(RouteCondition.Package(packageName))
     if (processPath.isNotBlank()) add(RouteCondition.ProcessPath(processPath))
     if (destinationPort > 0) add(RouteCondition.Port(destinationPort))

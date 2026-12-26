@@ -1,6 +1,7 @@
 package com.tikara.moonveil.core.clash
 
 import android.net.Uri
+import com.tikara.moonveil.core.config.string
 import com.tikara.moonveil.core.model.ConnectionInfo
 import com.tikara.moonveil.core.model.CoreStatistics
 import com.tikara.moonveil.core.model.CoreType
@@ -86,20 +87,28 @@ class MihomoControllerClient(
             repeat(values.length()) { index ->
                 val item = values.optJSONObject(index) ?: return@repeat
                 val metadata = item.optJSONObject("metadata") ?: JSONObject()
-                val host = metadata.optString("host")
-                val ip = metadata.optString("destinationIP")
+                val host = metadata.string("host").orEmpty()
+                val ip = metadata.string("destinationIP").orEmpty()
                 val port = metadata.optInt("destinationPort")
-                val destination = host.ifEmpty { ip }.ifEmpty { metadata.optString("destination") }
+                val destination = host.ifEmpty { ip }.ifEmpty { metadata.string("destination").orEmpty() }
+                val path = metadata.string("processPath").orEmpty()
+                // libbox formats AndroidPlatform's package and user name together in processPath.
+                val owner = path.substringBefore(" (")
+                val packageName = if (core == CoreType.SingBox && owner.isNotBlank() && path == "$owner ($owner)") owner else ""
                 add(
                     ConnectionInfo(
                         id = item.optString("id"),
-                        source = metadata.optString("sourceIP"),
-                        destination = if (port == 0) destination else "$destination:$port",
+                        source = address(metadata.string("sourceIP").orEmpty(), metadata.optInt("sourcePort")),
+                        destination = address(destination, port),
                         host = host,
                         destinationIp = ip,
                         destinationPort = port,
-                        packageName = metadata.optString("process"),
-                        processPath = metadata.optString("processPath"),
+                        packageName = packageName,
+                        processName = metadata.string("process").orEmpty(),
+                        processPath = if (core == CoreType.SingBox) path.substringBefore(" (").takeIf { it.startsWith('/') }.orEmpty() else path,
+                        inboundUser = metadata.string("inboundUser").orEmpty(),
+                        destinationAsn = metadata.string("destinationIPASN").orEmpty(),
+                        rulePayload = item.string("rulePayload").orEmpty(),
                         network = metadata.optString("network"),
                         startedAt = item.optString("start"),
                         chains = item.optJSONArray("chains")?.toStringList().orEmpty(),
@@ -110,6 +119,12 @@ class MihomoControllerClient(
                 )
             }
         }
+    }
+
+    private fun address(host: String, port: Int) = when {
+        host.isEmpty() || port == 0 -> host
+        ':' in host && !host.startsWith('[') -> "[$host]:$port"
+        else -> "$host:$port"
     }
 
     override suspend fun logs(): List<LogEntry> = RuntimeLog.entries.value

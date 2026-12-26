@@ -27,7 +27,11 @@ data class ConnectionInfo(
     val destinationIp: String = "",
     val destinationPort: Int = 0,
     val packageName: String = "",
+    val processName: String = "",
     val processPath: String = "",
+    val inboundUser: String = "",
+    val destinationAsn: String = "",
+    val rulePayload: String = "",
     val network: String = "",
     val startedAt: String = "",
 )
