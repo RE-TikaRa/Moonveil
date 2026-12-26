@@ -239,6 +239,13 @@
     <string name="edit">编辑</string>
     <string name="add_child">添加子规则</string>
     <string name="move_up">上移</string>
+    <string name="move_down">下移</string>
+    <string name="expand_children">展开子规则</string>
+    <string name="collapse_children">收起子规则</string>
+    <string name="parent_condition">返回上级条件</string>
+    <string name="add_condition">添加条件</string>
+    <string name="condition_done">完成</string>
+    <string name="no_matching_objects">当前配置还没有可选项。</string>
     <string name="use_rules">应用分流规则</string>
     <string name="listen_address">监听地址</string>
     <string name="node_secret">密码或 UUID</string>

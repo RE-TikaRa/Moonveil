@@ -30,6 +30,7 @@ import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -374,6 +375,7 @@ private fun ConfigDetails(
     var deleting by rememberSaveable { mutableStateOf(false) }
     val resources by model.resources.collectAsStateWithLifecycle(emptyList())
     val usage = remember(document) { document.usage() }
+    val collapsed = rememberSaveable(document.id) { mutableStateListOf<String>() }
     val validation = remember(document, tun, resources) {
         if (native) null else CoreGeneratorFactory().create(document.targetCore).validate(document,
             GenerationContext(context.cacheDir, tunEnabled = tun, platformPolicy = document.platformPolicy,
@@ -482,7 +484,7 @@ private fun ConfigDetails(
                 }
             }
             Section.Resources -> resourceItems(document, resources, usage, model::save)
-            else -> editorItems(document, section, usage, { dialog = it }, model::save)
+            else -> editorItems(document, section, usage, collapsed, { dialog = it }, model::save)
         }
     }
 }

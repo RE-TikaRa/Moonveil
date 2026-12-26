@@ -118,7 +118,7 @@ internal fun ConfigDocument.usage(): Map<String, Set<String>> {
     }
     dns.servers.forEach { server -> server.outboundId?.let { link(it, "DNS · ${server.name}") } }
     dns.rules.forEach { rule ->
-        val label = "DNS · ${rule.condition.summary()}"
+        val label = "DNS · ${rule.condition.summary(this)}"
         link(rule.serverId, label)
         condition(rule.condition, label)
     }
@@ -129,6 +129,7 @@ internal fun LazyListScope.editorItems(
     doc: ConfigDocument,
     section: Section,
     usage: Map<String, Set<String>>,
+    collapsed: MutableList<String>,
     edit: (Editor) -> Unit,
     save: (ConfigDocument) -> Unit,
 ) {
@@ -204,18 +205,30 @@ internal fun LazyListScope.editorItems(
                                     FlowRow {
                                         TextButton(onClick = { edit(Editor(section, rule.id, parent?.id)) }) { Text(stringResource(R.string.edit)) }
                                         TextButton(onClick = { edit(Editor(section, parent = rule.id)) }) { Text(stringResource(R.string.add_child)) }
+                                        if (rule.children.isNotEmpty()) {
+                                            TextButton(onClick = {
+                                                if (!collapsed.remove(rule.id)) collapsed.add(rule.id)
+                                            }) {
+                                                Text(stringResource(if (rule.id in collapsed) R.string.expand_children else R.string.collapse_children))
+                                            }
+                                        }
                                         if (index > 0 && rule.condition != RouteCondition.Always) {
                                             TextButton(onClick = { change { it.toMutableList().apply { add(index - 1, removeAt(index)) } } }) {
                                                 Text(stringResource(R.string.move_up))
                                             }
                                         }
+                                        if (index < list.lastIndex && list[index + 1].condition != RouteCondition.Always) {
+                                            TextButton(onClick = { change { it.toMutableList().apply { add(index + 1, removeAt(index)) } } }) {
+                                                Text(stringResource(R.string.move_down))
+                                            }
+                                        }
                                         TextButton(onClick = { change { it - rule } }) { Text(stringResource(R.string.profile_delete)) }
                                     }
                                 },
-                            ) { Text("${rule.condition.summary()} → $label") }
+                            ) { Text("${rule.condition.summary(doc)} → $label") }
                         }
                     }
-                    addRules(rule.children, rule)
+                    if (rule.id !in collapsed) addRules(rule.children, rule)
                 }
             }
             addRules(doc.routeRules, null)
@@ -247,7 +260,7 @@ internal fun LazyListScope.editorItems(
             }
             items(doc.dns.rules, key = { it.id }) { rule ->
                 val target = doc.dns.servers.first { it.id == rule.serverId }
-                EditorItem(rule.condition.summary(), target.name, { edit(Editor(section, rule.id, secondary = true)) }) {
+                EditorItem(rule.condition.summary(doc), target.name, { edit(Editor(section, rule.id, secondary = true)) }) {
                     save(doc.copy(dns = doc.dns.copy(rules = doc.dns.rules - rule)))
                 }
             }
@@ -334,9 +347,15 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
     val rule = doc.routeRules.findRule(editor.id)
     val secondary = editor.secondary
     if (editor.section == Section.Rules) {
-        RuleEditor(doc, rule, onDismiss = onDismiss) { value ->
-            val updated = doc.routeRules.update(editor.parent) {
-                if (rule == null) it.insertBeforeDefault(value) else it.replace(rule, value)
+        val siblings = doc.routeRules.findRule(editor.parent)?.children ?: doc.routeRules
+        val allowDefault = siblings.none { it.id != editor.id && it.condition == RouteCondition.Always }
+        RuleEditor(doc, rule, allowDefault = allowDefault, onDismiss = onDismiss) { value ->
+            val updated = doc.routeRules.update(editor.parent) { items ->
+                when {
+                    value.condition == RouteCondition.Always -> items.filterNot { it.id == value.id } + value
+                    rule == null -> items.insertBeforeDefault(value)
+                    else -> items.replace(rule, value)
+                }
             }
             save(doc.copy(routeRules = updated))
         }
