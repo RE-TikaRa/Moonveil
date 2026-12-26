@@ -373,6 +373,7 @@ private fun ConfigDetails(
     var editing by remember { mutableStateOf<Pair<ConfigDocument, String>?>(null) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     val resources by model.resources.collectAsStateWithLifecycle(emptyList())
+    val usage = remember(document) { document.usage() }
     val validation = remember(document, tun, resources) {
         if (native) null else CoreGeneratorFactory().create(document.targetCore).validate(document,
             GenerationContext(context.cacheDir, tunEnabled = tun, platformPolicy = document.platformPolicy,
@@ -480,8 +481,8 @@ private fun ConfigDetails(
                     model.restore(document.id, document.revision, version.revision)
                 }
             }
-            Section.Resources -> resourceItems(document, resources, model::save)
-            else -> editorItems(document, section, { dialog = it }, model::save)
+            Section.Resources -> resourceItems(document, resources, usage, model::save)
+            else -> editorItems(document, section, usage, { dialog = it }, model::save)
         }
     }
 }

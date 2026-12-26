@@ -52,6 +52,7 @@ import com.tikara.moonveil.core.config.TlsOptions
 import com.tikara.moonveil.core.config.TransportOptions
 import com.tikara.moonveil.core.config.UserIdentity
 import com.tikara.moonveil.core.config.WireGuardOptions
+import com.tikara.moonveil.core.config.chainMembers
 import com.tikara.moonveil.core.config.insertBeforeDefault
 import com.tikara.moonveil.core.config.members
 import com.tikara.moonveil.core.resource.ManagedResource
@@ -63,6 +64,7 @@ internal data class Editor(
     val id: String? = null,
     val parent: String? = null,
     val secondary: Boolean = false,
+    val proxy: Boolean = false,
 )
 
 private fun <T> List<T>.replace(original: T?, value: T) =
@@ -82,9 +84,51 @@ private fun List<RouteRule>.update(parent: String?, transform: (List<RouteRule>)
 private fun List<RouteRule>.findRule(id: String?): RouteRule? =
     firstNotNullOfOrNull { if (it.id == id) it else it.children.findRule(id) }
 
+internal fun ConfigDocument.usage(): Map<String, Set<String>> {
+    val references = mutableMapOf<String, MutableSet<String>>()
+    fun link(id: String, label: String) {
+        references.getOrPut(id) { linkedSetOf() }.add(label)
+    }
+    fun condition(value: RouteCondition, label: String) {
+        when (value) {
+            is RouteCondition.All -> value.children.forEach { condition(it, label) }
+            is RouteCondition.Any -> value.children.forEach { condition(it, label) }
+            is RouteCondition.Inbound -> link(value.inboundId, label)
+            is RouteCondition.User -> link(value.userId, label)
+            is RouteCondition.RuleSet -> link(value.providerId, label)
+            else -> Unit
+        }
+    }
+    fun rule(item: RouteRule, label: String) {
+        condition(item.condition, label)
+        when (val target = item.action) {
+            is RouteAction.Outbound -> link(target.outboundId, label)
+            is RouteAction.Dns -> link(target.dnsId, label)
+            else -> Unit
+        }
+        item.children.forEach { rule(it, "$label › ${it.name}") }
+    }
+    routeRules.forEach { rule(it, "规则 · ${it.name}") }
+    inbounds.forEach { inbound -> inbound.userIds.forEach { link(it, "入站 · ${inbound.name}") } }
+    outbounds.forEach { out ->
+        val label = "出站 · ${out.name}"
+        if (out is OutboundDefinition.Proxy) link(out.nodeId, label)
+        out.members().forEach { link(it, label) }
+        if (out is OutboundDefinition.Group) out.providerIds.forEach { link(it, label) }
+    }
+    dns.servers.forEach { server -> server.outboundId?.let { link(it, "DNS · ${server.name}") } }
+    dns.rules.forEach { rule ->
+        val label = "DNS · ${rule.condition.summary()}"
+        link(rule.serverId, label)
+        condition(rule.condition, label)
+    }
+    return references
+}
+
 internal fun LazyListScope.editorItems(
     doc: ConfigDocument,
     section: Section,
+    usage: Map<String, Set<String>>,
     edit: (Editor) -> Unit,
     save: (ConfigDocument) -> Unit,
 ) {
@@ -103,6 +147,11 @@ internal fun LazyListScope.editorItems(
                     else -> error(section)
                 }))
             }
+            if (section == Section.Outbounds) {
+                TextButton(onClick = { edit(Editor(section, proxy = true)) }, enabled = doc.nodes.isNotEmpty()) {
+                    Text(stringResource(R.string.add_proxy))
+                }
+            }
             if (section in setOf(Section.Outbounds, Section.Transforms, Section.Dns)) {
                 TextButton(onClick = { edit(Editor(section, secondary = true)) },
                     enabled = section != Section.Dns || doc.dns.servers.isNotEmpty()) {
@@ -117,10 +166,8 @@ internal fun LazyListScope.editorItems(
     }
     when (section) {
         Section.Nodes -> items(doc.nodes, key = { it.id }) { node ->
-            EditorItem(node.name, "${node.protocol} · ${node.server}:${node.port}", { edit(Editor(section, node.id)) }) {
-                save(doc.copy(nodes = doc.nodes - node, outbounds = doc.outbounds.filterNot {
-                    it is OutboundDefinition.Proxy && it.nodeId == node.id
-                }))
+            EditorItem(node.name, "${node.protocol} · ${node.server}:${node.port}", { edit(Editor(section, node.id)) }, usage[node.id]) {
+                save(doc.copy(nodes = doc.nodes - node))
             }
         }
         Section.Outbounds -> items(doc.outbounds, key = { it.id }) { out ->
@@ -132,10 +179,10 @@ internal fun LazyListScope.editorItems(
                 is OutboundDefinition.Block -> stringResource(R.string.block)
                 is OutboundDefinition.Dns -> stringResource(R.string.settings_dns_title)
             }
-            val editable = out is OutboundDefinition.Group || out is OutboundDefinition.Chain
-            EditorItem(out.name, description,
-                if (editable) ({ edit(Editor(section, out.id, secondary = out is OutboundDefinition.Chain)) }) else null
-            ) { save(doc.copy(outbounds = doc.outbounds - out)) }
+            val editable = out is OutboundDefinition.Group || out is OutboundDefinition.Chain || out is OutboundDefinition.Proxy
+            EditorItem(out.name, description, if (editable) ({
+                edit(Editor(section, out.id, secondary = out is OutboundDefinition.Chain, proxy = out is OutboundDefinition.Proxy))
+            }) else null, usage[out.id]) { save(doc.copy(outbounds = doc.outbounds - out)) }
         }
         Section.Rules -> {
             fun addRules(list: List<RouteRule>, parent: RouteRule?) {
@@ -175,7 +222,7 @@ internal fun LazyListScope.editorItems(
         }
         Section.Users -> items(doc.users, key = { it.id }) { user ->
             val listeners = doc.inbounds.filter { user.id in it.userIds }.joinToString { it.name }
-            EditorItem(user.name, listeners.ifEmpty { stringResource(R.string.user_unassigned) }, { edit(Editor(section, user.id)) }) {
+            EditorItem(user.name, listeners.ifEmpty { stringResource(R.string.user_unassigned) }, { edit(Editor(section, user.id)) }, usage[user.id]) {
                 save(doc.copy(users = doc.users - user))
             }
         }
@@ -183,7 +230,7 @@ internal fun LazyListScope.editorItems(
             val users = doc.users.filter { it.id in listener.userIds }.joinToString { it.name }
             val summary = if (listener.type == InboundType.Tun) "TUN" else
                 listOf("${listener.type} · ${listener.listenHost}:${listener.port}", users).filter(String::isNotEmpty).joinToString(" · ")
-            EditorItem(listener.name, summary, { edit(Editor(section, listener.id)) }) {
+            EditorItem(listener.name, summary, { edit(Editor(section, listener.id)) }, usage[listener.id]) {
                 save(doc.copy(inbounds = doc.inbounds - listener))
             }
         }
@@ -194,7 +241,7 @@ internal fun LazyListScope.editorItems(
                 }) { Text("Fake-IP") }
             }
             items(doc.dns.servers, key = { it.id }) { server ->
-                EditorItem(server.name, server.address, { edit(Editor(section, server.id)) }) {
+                EditorItem(server.name, server.address, { edit(Editor(section, server.id)) }, usage[server.id]) {
                     save(doc.copy(dns = doc.dns.copy(servers = doc.dns.servers - server)))
                 }
             }
@@ -222,21 +269,43 @@ internal fun LazyListScope.editorItems(
 }
 
 @Composable
-private fun EditorItem(title: String, summary: String, edit: (() -> Unit)?, delete: () -> Unit) {
+private fun EditorItem(
+    title: String,
+    summary: String,
+    edit: (() -> Unit)?,
+    usage: Set<String>? = null,
+    delete: () -> Unit,
+) {
+    var showUsage by remember { mutableStateOf(false) }
+    if (showUsage && usage != null) {
+        AlertDialog(
+            onDismissRequest = { showUsage = false },
+            title = { Text(stringResource(R.string.referenced_by, title)) },
+            text = { Text(usage.joinToString("\n"), Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { showUsage = false }) { Text(stringResource(R.string.profile_editor_close)) } },
+        )
+    }
     ListItem(supportingContent = { Text(summary) }, trailingContent = {
         FlowRow {
             if (edit != null) TextButton(onClick = edit) { Text(stringResource(R.string.edit)) }
-            TextButton(onClick = delete) { Text(stringResource(R.string.profile_delete)) }
+            if (usage == null) TextButton(onClick = delete) { Text(stringResource(R.string.profile_delete)) }
+            else TextButton(onClick = { showUsage = true }) { Text(stringResource(R.string.usage_count, usage.size)) }
         }
     }) { Text(title) }
 }
 
-internal fun LazyListScope.resourceItems(doc: ConfigDocument, resources: List<ManagedResource>, save: (ConfigDocument) -> Unit) {
+internal fun LazyListScope.resourceItems(
+    doc: ConfigDocument,
+    resources: List<ManagedResource>,
+    usage: Map<String, Set<String>>,
+    save: (ConfigDocument) -> Unit,
+) {
     if (resources.isEmpty()) item { Text(stringResource(R.string.provider_empty)) }
     items(resources, key = { it.id }) { resource ->
         val geo = doc.geoResources.find { it.id == resource.id }
         val provider = doc.providers.find { it.id == resource.id }
-        ListItem(supportingContent = { Text(resource.type) }, trailingContent = {
+        val links = usage[resource.id]
+        ListItem(supportingContent = { Text(links?.joinToString("\n") ?: resource.type) }, trailingContent = {
             Switch(geo != null || provider != null, { enabled ->
                 if (resource.kind == ResourceKind.Geo) {
                     val value = GeoResourceDefinition(resource.id, resource.name, resource.type, resource.url)
@@ -247,7 +316,7 @@ internal fun LazyListScope.resourceItems(doc: ConfigDocument, resources: List<Ma
                         resource.updateIntervalMinutes, resource.headers, resource.type)
                     save(doc.copy(providers = if (enabled) doc.providers + value else doc.providers.filterNot { it.id == resource.id }))
                 }
-            })
+            }, enabled = links == null)
         }) { Text(resource.name) }
     }
 }
@@ -299,6 +368,7 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
     var path by remember { mutableStateOf(node?.transport?.path.orEmpty()) }
     var host by remember { mutableStateOf(node?.transport?.host.orEmpty()) }
     var service by remember { mutableStateOf(node?.transport?.serviceName.orEmpty()) }
+    var targetNode by remember { mutableStateOf((outbound as? OutboundDefinition.Proxy)?.nodeId ?: doc.nodes.firstOrNull()?.id) }
     val group = outbound as? OutboundDefinition.Group
     var groupType by remember { mutableStateOf(group?.type ?: GroupType.Selector) }
     var members by remember { mutableStateOf(outbound?.members().orEmpty()) }
@@ -352,12 +422,17 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
                 doc.copy(nodes = doc.nodes.replace(node, value), outbounds = outbounds, routeRules = rules)
             }
             Section.Outbounds -> {
-                val value = if (secondary) {
+                val value = if (editor.proxy) {
+                    val selected = requireNotNull(targetNode)
+                    if (outbound is OutboundDefinition.Proxy) outbound.copy(name = title, nodeId = selected)
+                    else OutboundDefinition.Proxy(name = title, nodeId = selected)
+                } else if (secondary) {
                     (outbound as? OutboundDefinition.Chain ?: OutboundDefinition.Chain(name = title, memberOutboundIds = members))
                         .copy(name = title, memberOutboundIds = members)
                 } else {
                     (group ?: OutboundDefinition.Group(name = title, type = groupType, memberOutboundIds = members)).copy(
-                        name = title, type = groupType, memberOutboundIds = members, providerIds = providers,
+                        name = title, type = groupType, memberOutboundIds = members,
+                        providerIds = if (chain) emptyList() else providers,
                         testUrl = testUrl.takeIf { !chain && groupType != GroupType.Selector && it.isNotBlank() })
                 }
                 doc.copy(outbounds = doc.outbounds.replace(outbound, value))
@@ -484,7 +559,14 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
                             if (transport == "grpc") Field(R.string.grpc_service, service) { service = it }
                         }
                     }
-                    Section.Outbounds -> {
+                    Section.Outbounds -> if (editor.proxy) {
+                        Text(stringResource(R.string.nodes_title))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            doc.nodes.forEach { item ->
+                                FilterChip(item.id == targetNode, { targetNode = item.id }, { Text(item.name) })
+                            }
+                        }
+                    } else {
                         if (!secondary) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 GroupType.entries.forEach { type ->
@@ -495,7 +577,10 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
                         }
                         Text(stringResource(if (chain) R.string.chain_members else R.string.group_members))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            doc.outbounds.filter { it.id != editor.id }.forEach { member ->
+                            doc.outbounds.filter {
+                                it.id != editor.id && it !is OutboundDefinition.Dns &&
+                                    (!chain || it is OutboundDefinition.Proxy || it.chainMembers() != null)
+                            }.forEach { member ->
                                 val index = members.indexOf(member.id)
                                 FilterChip(index >= 0, {
                                     members = if (index < 0) members + member.id else members - member.id

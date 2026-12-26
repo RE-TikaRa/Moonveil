@@ -226,6 +226,9 @@
     <string name="update_first">请先在订阅页更新配置。</string>
     <string name="accept_mapping">接受此核心的行为差异</string>
     <string name="add_group">添加代理组</string>
+    <string name="add_proxy">添加节点出站</string>
+    <string name="referenced_by">以下项目正在使用 %s</string>
+    <string name="usage_count">%d 处引用</string>
     <string name="add_chain">添加代理链</string>
     <string name="add_inbound">添加入站</string>
     <string name="add_dns">添加服务器</string>
