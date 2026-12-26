@@ -50,7 +50,9 @@ All typed objects use UUIDs. A rename changes only the label. The runtime transl
 
 `RawConfigImporter` decodes YAML with a safe constructor for Mihomo and reads JSON for all three targets. It registers native tags before resolving forward references. Detours become chain members, listeners reference shared accounts, and DNS and rules resolve names to the newly assigned IDs. A native file stays intact. Conversion writes a separate graph with its own revision history.
 
-The importer handles a defined subset of native fields. A conversion can lose options outside that subset. The original remains the authoritative representation for such settings. In particular, preserve native configurations for custom mode rules, multi-peer WireGuard, target-specific scripts and provider formats outside the [mapping matrix](core-generators.md). A graph export serializes the document, a native export regenerates its target, and a native snapshot export returns the saved bytes.
+[NativeOptions](../../app/src/main/java/com/tikara/moonveil/core/config/NativeOptions.kt) checks the supported field set before conversion. An unrecognized option in a checked object stops normalization with its field path. This includes custom TLS verification and transport headers, arbitrary proxy group options, custom balancer fallback and logical rule inversion. A multi-peer WireGuard endpoint or local provider without a portable source requires the original file. The original remains available regardless of conversion outcome.
+
+Enabled document merges and scripts run on the native schema when making a graph copy. The saved copy contains the transformed values, network policy and Geo references. Application-wide transformations run in the graph pipeline when activated. They can use the schema indicator to distinguish graph and native objects. See the [mapping matrix](core-generators.md) for the target semantics. Native controllers and platform TUN options remain application-owned. A graph export serializes the document, a native export regenerates its target, and a snapshot export returns the saved bytes.
 
 ## Extension policy
 

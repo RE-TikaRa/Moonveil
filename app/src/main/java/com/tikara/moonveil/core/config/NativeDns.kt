@@ -43,6 +43,7 @@ internal fun readNativeDns(root: JSONObject, core: CoreType, outbounds: Map<Stri
             val list = dns.optJSONArray("servers")
             if (list != null) for (index in 0 until list.length()) {
                 val item = list.optJSONObject(index)
+                item?.requireFields("dns.servers[$index]", "tag", "address", "port", "domains")
                 val address = item?.getString("address") ?: list.getString(index)
                 require(item?.has("port") != true || item.optInt("port") == 53) { "请将 DNS 端口合并到服务器地址" }
                 val server = add(item?.string("tag") ?: "DNS ${index + 1}", address)
@@ -53,6 +54,9 @@ internal fun readNativeDns(root: JSONObject, core: CoreType, outbounds: Map<Stri
             val special = mutableSetOf<String>()
             for (item in dns.objects("servers")) {
                 val type = item.getString("type")
+                item.requireFields("dns.servers", "type", "tag", "server", "server_port", "path", "domain_resolver",
+                    "detour", "predefined", "inet4_range", "inet6_range")
+                require(item.string("domain_resolver") in setOf(null, "local")) { "dns.servers.domain_resolver · 自定义解析器需要保留原文" }
                 val tag = item.string("tag") ?: "DNS ${servers.size + 1}"
                 when (type) {
                     "fakeip" -> {
@@ -80,7 +84,11 @@ internal fun readNativeDns(root: JSONObject, core: CoreType, outbounds: Map<Stri
             servers.sortByDescending { it.name == dns.string("final") }
             for (item in dns.objects("rules")) {
                 val target = item.getString("server")
-                if (target in special) continue
+                require(item.optString("action", "route") == "route") { "dns.rules.action · 无法转换 DNS 动作" }
+                if (target in special) {
+                    item.requireFields("dns.rules", "domain", "query_type", "action", "server")
+                    continue
+                }
                 val server = servers.single { it.name == target }
                 require(item.keys().asSequence().all { it in setOf("action", "server", "domain", "domain_suffix") }) {
                     "无法转换 DNS 规则 · $target"

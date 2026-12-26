@@ -42,6 +42,8 @@ The generator writes a JSON object compatible with YAML into `config.yaml`. It u
 
 Use UUID tags because Xray selects candidate handlers by prefix. A conjunction becomes one field map. A disjunction expands into alternative rules with a stable suffix per alternative. Duplicate constraints on the same native field can accidentally widen a match. Reject combinations that cannot be encoded exactly. Limit the Cartesian expansion of a conjunction to 4096 alternatives.
 
+For incoming proxy accounts, the native [SOCKS settings](https://github.com/XTLS/Xray-core/blob/v26.12.22/infra/conf/socks.go) and [HTTP settings](https://github.com/XTLS/Xray-core/blob/v26.12.22/infra/conf/http.go) give `accounts` precedence over `users`. Password authentication must be enabled on mixed and SOCKS listeners to make the configured accounts effective. Conversion rejects an ambiguous account list with authentication disabled.
+
 The application injects stats, policy flags and an API socket. A TUN session has a leading DNS rule scoped to the TUN tag and destination port 53. A latency group registers its candidates with Observatory. All latency groups must share one probe URL. [The balancer implementation](https://github.com/XTLS/Xray-core/blob/v26.12.22/app/router/balancing.go) distinguishes the active override from strategy-selected candidates.
 
 ## [sing-box](../../app/src/main/java/com/tikara/moonveil/core/generator/SingBoxConfigGenerator.kt)

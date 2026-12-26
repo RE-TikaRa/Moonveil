@@ -130,6 +130,7 @@ internal class NativeRules(
 
     private fun fields(rule: JSONObject, xray: Boolean): RouteCondition {
         if (rule.string("type") == "logical") {
+            rule.requireFields("route.rules", "type", "mode", "rules", "outbound", "action")
             val children = rule.objects("rules").map { fields(it, xray) }
             return when (rule.getString("mode")) {
                 "and" -> RouteCondition.All(children)

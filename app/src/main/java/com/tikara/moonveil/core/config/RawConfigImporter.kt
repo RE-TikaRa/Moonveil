@@ -55,6 +55,7 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
     private fun id(name: String): String = requireNotNull(ids[name]) { "找不到出站 · $name" }
 
     fun read(name: String): ConfigDocument {
+        root.checkNativeOptions(core)
         readListeners()
         readProviders()
         val endpoints = root.objects(if (mihomo) "proxies" else "outbounds") +
@@ -76,15 +77,17 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             val tag = item.getString(label)
             require(ids.put(tag, UUID.randomUUID().toString()) == null) { "出站名称重复 · $tag" }
         }
-        for (item in endpoints) {
+        for ((index, item) in endpoints.withIndex()) {
             val tag = item.getString(label)
             val type = item.getString(kind).lowercase()
+            val path = if (mihomo) "proxies[$index]" else "outbounds[$index]"
+            item.checkEndpoint(core, path, type)
             when (type) {
                 "freedom", "direct" -> outbounds += OutboundDefinition.Direct(id(tag), tag)
                 "blackhole", "block", "reject" -> outbounds += OutboundDefinition.Block(id(tag), tag)
                 "dns" -> outbounds += OutboundDefinition.Dns(id(tag), tag)
                 "selector", "urltest" -> group(item, tag, type, item.values("outbounds"))
-                else -> addNode(item, tag, type)
+                else -> addNode(item, tag, type, path)
             }
         }
         for (item in groups) {
@@ -136,16 +139,41 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
                 }
             }
         }
-        for (item in root.objects(if (mihomo) "listeners" else "inbounds")) {
+        val fieldName = if (mihomo) "listeners" else "inbounds"
+        for ((index, item) in root.objects(fieldName).withIndex()) {
+            val path = "$fieldName[$index]"
             val type = InboundType.entries.firstOrNull { it.name.equals(item.getString(kind), true) }
                 ?: error("无法转换入站 · ${item.getString(kind)}")
             val settings = if (xray) item.optJSONObject("settings") ?: JSONObject() else item
+            when (core) {
+                CoreType.Mihomo -> item.requireFields(path, "type", "name", "listen", "port", "udp", "users")
+                CoreType.Xray -> {
+                    item.requireFields(path, "protocol", "tag", "listen", "port", "settings", "sniffing")
+                    settings.requireFields("$path.settings", "auth", "udp", "users", "accounts", "mtu")
+                    val sniffing = item.optJSONObject("sniffing")
+                    if (sniffing != null) {
+                        sniffing.requireFields("$path.sniffing", "enabled", "destOverride", "routeOnly")
+                        require(sniffing.optBoolean("enabled") && sniffing.optBoolean("routeOnly") &&
+                            sniffing.values("destOverride").toSet() == setOf("http", "tls", "quic")
+                        ) { "$path.sniffing · 自定义嗅探策略需要保留原文" }
+                    }
+                }
+                CoreType.SingBox -> if (type == InboundType.Tun) {
+                    item.requireFields(path, "type", "tag", "address", "mtu", "auto_route", "dns_mode")
+                } else item.requireFields(path, "type", "tag", "listen", "listen_port", "users")
+            }
             val field = if (xray && settings.has("accounts")) "accounts" else "users"
             val auth = when {
                 mihomo && !settings.has(field) -> defaults
-                xray && type != InboundType.Http && settings.string("auth") != "password" -> emptyList()
+                xray && type != InboundType.Http && settings.string("auth") != "password" -> {
+                    require(settings.objects(field).isEmpty()) { "$path.settings.auth · 配置了账户但未启用密码认证" }
+                    emptyList()
+                }
                 else -> settings.objects(field).map {
-                    user(it.getString(if (xray) "user" else "username"), it.getString(if (xray) "pass" else "password"))
+                    val name = if (xray) "user" else "username"
+                    val password = if (xray) "pass" else "password"
+                    it.requireFields("$path.$field", name, password)
+                    user(it.getString(name), it.getString(password))
                 }
             }
             if (xray && settings.string("auth") == "password") require(auth.isNotEmpty()) { "入站缺少密码账户" }
@@ -160,6 +188,8 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             val table = root.optJSONObject("$type-providers") ?: continue
             for (key in table.keys()) {
                 val p = table.getJSONObject(key)
+                p.requireFields("$type-providers.$key", "type", "url", "path", "header", "interval", "format", "behavior")
+                require(p.optLong("interval") % 60 == 0L) { "$type-providers.$key.interval · 更新间隔需要整分钟" }
                 require(p.optString("type") == "http") { "需要保留本地或内联资源原文 · $key" }
                 val headers = p.optJSONObject("header") ?: JSONObject()
                 providers += ProviderResourceDefinition(name = key, type = type, url = p.getString("url"),
@@ -169,11 +199,14 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             }
         }
         for (item in root.optJSONObject("route")?.objects("rule_set").orEmpty()) {
+            item.requireFields("route.rule_set", "type", "tag", "format", "url", "update_interval", "path")
             require(item.optString("type") == "remote") { "本地规则集需要保留原文" }
             val url = item.getString("url")
             val format = item.string("format") ?: if (url.endsWith(".json")) "source" else "binary"
             val minutes = item.string("update_interval")?.let {
-                kotlin.time.Duration.parse(it).inWholeMinutes
+                val interval = kotlin.time.Duration.parse(it)
+                require(interval.inWholeMilliseconds % 60_000 == 0L) { "route.rule_set.update_interval · 更新间隔需要整分钟" }
+                interval.inWholeMinutes
             } ?: 0
             providers += ProviderResourceDefinition(name = item.getString("tag"), type = "rule", url = url,
                 updateIntervalMinutes = minutes, format = format)
@@ -194,16 +227,19 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             item.values("use").map { key -> providers.first { it.name == key && it.type == "proxy" }.id })
     }
 
-    private fun addNode(item: JSONObject, tag: String, type: String) {
+    private fun addNode(item: JSONObject, tag: String, type: String, path: String) {
         val protocol = when (type) {
             "ss" -> NodeProtocol.Shadowsocks
             "socks5" -> NodeProtocol.Socks
-            "hysteria" -> NodeProtocol.Hysteria2
+            "hysteria" -> {
+                require(xray && item.getJSONObject("settings").optInt("version") == 2) { "$path · 仅支持 Hysteria 2" }
+                NodeProtocol.Hysteria2
+            }
             else -> NodeProtocol.entries.firstOrNull { it.name.equals(type, true) } ?: error("无法转换节点 · $type")
         }
         val settings = if (xray) item.getJSONObject("settings") else item
         val stream = item.optJSONObject("streamSettings") ?: JSONObject()
-        val transport = transport(item, stream)
+        val transport = transport(item, stream, path)
         val tls = tls(item, stream, protocol)
         val wireGuard = protocol == NodeProtocol.WireGuard
         val peer = if (wireGuard) {
@@ -285,7 +321,7 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
         )
     }
 
-    private fun transport(item: JSONObject, stream: JSONObject): TransportOptions {
+    private fun transport(item: JSONObject, stream: JSONObject, path: String): TransportOptions {
         val box = item.optJSONObject("transport")
         val network = when (core) {
             CoreType.Mihomo -> item.string("network")
@@ -298,8 +334,17 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             CoreType.Xray -> stream.optJSONObject("${network}Settings")
             CoreType.SingBox -> box
         } ?: JSONObject()
+        when (network) {
+            "ws", "websocket", "httpupgrade" -> options.requireFields("$path.$network", "type", "path", "host", "headers")
+            "grpc" -> options.requireFields("$path.grpc", "type", "grpc-service-name", "serviceName", "service_name")
+            else -> error("$path · 无法转换传输方式 $network")
+        }
+        val headers = options.optJSONObject("headers")
+        headers?.requireFields("$path.$network.headers", "Host", "host")
+        val hosts = options.values("host") + headers?.values("Host").orEmpty() + headers?.values("host").orEmpty()
+        require(hosts.distinct().size <= 1) { "$path.$network · 多个 Host 需要保留原文" }
         return TransportOptions(network, options.string("path"),
-            options.string("host") ?: options.optJSONObject("headers")?.values("Host")?.firstOrNull(),
+            hosts.firstOrNull(),
             options.string("grpc-service-name") ?: options.string("serviceName") ?: options.string("service_name"))
     }
 
@@ -336,7 +381,7 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             fingerprint = when (core) {
                 CoreType.Xray -> options.string("fingerprint")
                 CoreType.Mihomo -> options.string("client-fingerprint")
-                CoreType.SingBox -> options.optJSONObject("utls")?.string("fingerprint")
+                CoreType.SingBox -> options.optJSONObject("utls")?.takeIf { it.optBoolean("enabled") }?.string("fingerprint")
             },
         )
     }
