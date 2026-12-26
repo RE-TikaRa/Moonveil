@@ -24,13 +24,13 @@ internal class MihomoRuntime : CoreRuntime {
         lastTun = tun
         try {
             val home = requireNotNull(File(configurationPath).parent)
-            val result = NativeCore.nativeStart(home, configurationPath)
+            val result = NativeCore.start(home, configurationPath)
             check(result == 0) { "Mihomo 启动失败 · $result" }
             started = true
             if (tun != null) {
                 // sing-tun takes ownership of the descriptor and closes it with the listener.
                 val fd = tun.descriptor.dup().detachFd()
-                val status = NativeCore.nativeStartTun(fd, tun.stack, tun.gateway, tun.dns)
+                val status = NativeCore.startTun(fd, tun.stack, tun.gateway, tun.dns)
                 check(status == 0) { "Mihomo TUN 启动失败 · $status" }
             }
             current.value = CoreState.Running("Mihomo ${BuildConfig.MIHOMO_VERSION}")
@@ -42,7 +42,7 @@ internal class MihomoRuntime : CoreRuntime {
     }
 
     override fun stop() {
-        if (started) NativeCore.nativeStop()
+        if (started) NativeCore.stop()
         started = false
         current.value = CoreState.Stopped
     }

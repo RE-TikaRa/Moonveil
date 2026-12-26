@@ -1,15 +1,27 @@
 package com.tikara.moonveil.core.clash
 
+import java.util.concurrent.Executors
+
 object NativeCore {
     init {
         System.loadLibrary("moonveil_jni")
     }
 
-    external fun nativeStart(home: String, configuration: String): Int
+    // Both Go runtimes use Android's TLS_SLOT_APP. Keep this library off libbox threads.
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "Mihomo JNI") }
 
-    external fun nativeSetMode(mode: String): Boolean
+    internal fun <T> call(action: () -> T): T = worker.submit<T>(action).get()
 
-    external fun nativeStop()
+    fun start(home: String, configuration: String) = call { nativeStart(home, configuration) }
+    fun setMode(mode: String) = call { nativeSetMode(mode) }
+    fun stop() = call { nativeStop() }
+    fun startTun(fd: Int, stack: String, gateway: String, dns: String) = call { nativeStartTun(fd, stack, gateway, dns) }
 
-    external fun nativeStartTun(fd: Int, stack: String, gateway: String, dns: String): Int
+    private external fun nativeStart(home: String, configuration: String): Int
+
+    private external fun nativeSetMode(mode: String): Boolean
+
+    private external fun nativeStop()
+
+    private external fun nativeStartTun(fd: Int, stack: String, gateway: String, dns: String): Int
 }

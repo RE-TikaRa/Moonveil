@@ -43,7 +43,7 @@ class MihomoControllerClient(
     override suspend fun setMode(mode: String) {
         if (core == CoreType.Mihomo) {
             // Android cmfa builds omit PATCH /configs from the embedded controller.
-            require(NativeCore.nativeSetMode(mode)) { "Mihomo 不支持此模式" }
+            require(NativeCore.setMode(mode)) { "Mihomo 不支持此模式" }
             return
         }
         request(
