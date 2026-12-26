@@ -45,7 +45,7 @@ Use one graph containing a loopback mixed listener, two local HTTP test proxies 
 
 For each core, grant and deny VPN permission, revoke it while running, then repeat start, reload, switch and stop. Validate the TUN descriptor under the actual Android process model. Verify traffic from one allowed and one excluded app with controlled endpoint receipts. Check for leaked descriptors, stale controllers and duplicate interfaces. Force a startup failure after the old runtime has stopped, verify that the old session can be reopened and that a failed recovery is visible.
 
-Exercise deep links, shortcuts, quick settings, search, selected and disabled states, nested rule editing, file pickers, QR round trips, dark mode, dynamic colors, large fonts, TalkBack and keyboard focus. Review diagnostics for sensitive text before export.
+[Editor interaction tests](../../app/src/androidTest/java/com/tikara/moonveil/ui/config/EditorInteractionTest.kt) cover disabled saves, preservation of rejected drafts, redacted errors and connection-based routing actions. On each device, exercise deep links, shortcuts, quick settings, search, nested rule editing, file pickers, QR round trips, dark mode, dynamic colors, large fonts, TalkBack and keyboard focus. Review diagnostics for sensitive text before export.
 
 ## Backup and failure injection
 
