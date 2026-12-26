@@ -11,6 +11,8 @@ import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigDocumentEntity
 import com.tikara.moonveil.core.config.ConfigLibrary
 import com.tikara.moonveil.core.config.ConfigRevisionEntity
+import com.tikara.moonveil.core.config.DnsDefinition
+import com.tikara.moonveil.core.config.DnsServer
 import com.tikara.moonveil.core.config.MoonveilDatabase
 import com.tikara.moonveil.core.config.MoonveilDatabaseProvider
 import com.tikara.moonveil.core.config.PendingPreferences
@@ -43,7 +45,8 @@ class AndroidIntegrationTest {
     fun packagedCoresAcceptGeneratedConfigurations() = runBlocking {
         val validator = NativeConfigValidator(app)
         for (core in CoreType.entries) {
-            val doc = ConfigDocument(name = "Local", targetCore = core)
+            val doc = ConfigDocument(name = "Local", targetCore = core,
+                dns = DnsDefinition(servers = listOf(DnsServer(name = "Local", address = "127.0.0.1"))))
             val generator = CoreGeneratorFactory().create(core)
             for (tun in listOf(false, true)) {
                 val directory = files.newFolder()

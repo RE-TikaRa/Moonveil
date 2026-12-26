@@ -243,11 +243,18 @@ abstract class TargetGenerator(final override val coreType: CoreType) : CoreConf
             val root = encode(CompiledGraph(document, context))
             context.artifactDirectory.mkdirs()
             val file = File(context.artifactDirectory, "config.${coreType.configExtension}")
-            file.writeText(root.toString(2))
+            file.writeText(root.nativeText(coreType))
             GeneratedCoreConfig(coreType, file, listOf(file), document.revision, validation)
         }
 
     internal abstract fun encode(graph: CompiledGraph): JSONObject
+}
+
+// Android escapes slashes in JSON. Mihomo's YAML reader rejects \/ but accepts /.
+internal fun JSONObject.nativeText(core: CoreType): String {
+    val json = toString(2)
+    if (core != CoreType.Mihomo) return json
+    return Regex("""\\[\\/]""").replace(json) { if (it.value == "\\/") "/" else it.value }
 }
 
 internal const val PROBE_URL = "https://www.gstatic.com/generate_204"

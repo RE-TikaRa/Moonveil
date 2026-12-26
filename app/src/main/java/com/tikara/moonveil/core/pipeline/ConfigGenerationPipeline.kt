@@ -24,6 +24,7 @@ import com.tikara.moonveil.core.generator.CompiledGraph
 import com.tikara.moonveil.core.generator.CoreGeneratorFactory
 import com.tikara.moonveil.core.generator.GenerationContext
 import com.tikara.moonveil.core.generator.arrayAt
+import com.tikara.moonveil.core.generator.nativeText
 import com.tikara.moonveil.core.generator.objectAt
 import com.tikara.moonveil.core.generator.prepareMihomo
 import com.tikara.moonveil.core.generator.prepareSingBox
@@ -233,7 +234,7 @@ class ConfigGenerationPipeline(context: Context) {
             CoreGeneratorFactory().create(core).generate(document, context).mainFile
         } else {
             val config = prepareNative(payload, document, context, settings)
-            File(directory, "config.${core.configExtension}").apply { writeText(config.toString(2)) }
+            File(directory, "config.${core.configExtension}").apply { writeText(config.nativeText(core)) }
         }
         report.stage = "nativeCheck"
         nativeValidator.validate(core, file)

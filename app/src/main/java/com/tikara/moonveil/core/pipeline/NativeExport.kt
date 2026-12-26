@@ -1,6 +1,7 @@
 package com.tikara.moonveil.core.pipeline
 
 import com.tikara.moonveil.core.config.objects
+import com.tikara.moonveil.core.generator.nativeText
 import com.tikara.moonveil.core.model.CoreType
 import java.io.File
 import java.io.OutputStream
@@ -40,7 +41,7 @@ internal fun exportNative(
             entries[file.relativeTo(requireNotNull(configuration.parentFile)).invariantSeparatorsPath] = file
         }
     }
-    val config = root.toString(2).encodeToByteArray()
+    val config = root.nativeText(core).encodeToByteArray()
     if (!archive) {
         require(entries.isEmpty()) { "配置依赖本地资源，请导出配置包" }
         output.write(config)
