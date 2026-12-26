@@ -40,21 +40,23 @@ fun AppAccessScreen(innerPadding: PaddingValues) {
     val viewModel: AppAccessViewModel = viewModel(factory = AppAccessFactory(context))
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
-    val apps = remember {
-        context.packageManager.queryIntentActivities(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
-            PackageManager.MATCH_ALL,
-        )
-            .map { it.activityInfo.applicationInfo }
-            .distinctBy { it.packageName }
-            .filter { it.packageName != context.packageName }
-            .map { app ->
-                InstalledApp(
-                    label = context.packageManager.getApplicationLabel(app).toString(),
-                    packageName = app.packageName,
-                )
-            }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+    val apps by androidx.compose.runtime.produceState<List<InstalledApp>>(emptyList(), context) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            context.packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+                PackageManager.MATCH_ALL,
+            )
+                .map { it.activityInfo.applicationInfo }
+                .distinctBy { it.packageName }
+                .filter { it.packageName != context.packageName }
+                .map { app ->
+                    InstalledApp(
+                        label = context.packageManager.getApplicationLabel(app).toString(),
+                        packageName = app.packageName,
+                    )
+                }
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+        }
     }
     val filteredApps = apps.filter {
         query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true)
@@ -72,12 +74,12 @@ fun AppAccessScreen(innerPadding: PaddingValues) {
             modifier = Modifier.padding(top = 16.dp),
             style = MaterialTheme.typography.headlineSmall,
         )
-        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AccessMode.entries.forEach { mode ->
                 FilterChip(
                     selected = settings.mode == mode,
                     onClick = { viewModel.setMode(mode) },
-                    label = { Text(mode.label()) },
+                    label = { Text(stringResource(mode.labelRes())) },
                 )
             }
         }
@@ -95,6 +97,7 @@ fun AppAccessScreen(innerPadding: PaddingValues) {
                     trailingContent = {
                         Switch(
                             checked = app.packageName in settings.packages,
+                            enabled = settings.mode != AccessMode.All,
                             onCheckedChange = { checked ->
                                 val next = settings.packages.toMutableSet()
                                 if (checked) next += app.packageName else next -= app.packageName
@@ -108,8 +111,8 @@ fun AppAccessScreen(innerPadding: PaddingValues) {
     }
 }
 
-private fun AccessMode.label(): String = when (this) {
-    AccessMode.All -> "全部应用"
-    AccessMode.AllowList -> "允许列表"
-    AccessMode.DenyList -> "排除列表"
+private fun AccessMode.labelRes(): Int = when (this) {
+    AccessMode.All -> R.string.access_mode_all
+    AccessMode.AllowList -> R.string.access_mode_allow_list
+    AccessMode.DenyList -> R.string.access_mode_deny_list
 }
