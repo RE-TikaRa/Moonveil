@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.access.AccessMode
+import com.tikara.moonveil.core.access.AppAccessSettings
 import com.tikara.moonveil.core.access.AppAccessStore
 import com.tikara.moonveil.core.config.ConfigCodec
 import com.tikara.moonveil.core.config.ConfigDocument
@@ -13,6 +14,7 @@ import com.tikara.moonveil.core.config.DnsServer
 import com.tikara.moonveil.core.config.GroupType
 import com.tikara.moonveil.core.config.OutboundDefinition
 import com.tikara.moonveil.core.config.MergeStage
+import com.tikara.moonveil.core.config.PlatformNetworkPolicy
 import com.tikara.moonveil.core.config.RawConfigImporter
 import com.tikara.moonveil.core.config.ScriptDefinition
 import com.tikara.moonveil.core.config.ScriptStage
@@ -45,6 +47,35 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+
+internal fun PlatformNetworkPolicy.forSession(
+    tun: Boolean,
+    access: AppAccessSettings,
+    settings: AppSettings,
+    packageName: String,
+): PlatformNetworkPolicy {
+    if (!tun) return this
+    val allowed = when (access.mode) {
+        AccessMode.All -> allowedApplications
+        AccessMode.AllowList -> access.packages
+        AccessMode.DenyList -> emptySet()
+    }
+    val denied = when (access.mode) {
+        AccessMode.All -> disallowedApplications
+        AccessMode.AllowList -> emptySet()
+        AccessMode.DenyList -> access.packages
+    }
+    val useAllowList = access.mode == AccessMode.AllowList || allowed.isNotEmpty()
+    val clients = allowed - packageName
+    require(!useAllowList || clients.isNotEmpty()) { "允许列表中没有可代理的应用" }
+    return copy(
+        allowedApplications = clients,
+        disallowedApplications = if (useAllowList) denied else denied + packageName,
+        ipv4Enabled = ipv4Enabled && settings.ipv4Enabled,
+        ipv6Enabled = ipv6Enabled && settings.ipv6Enabled,
+        localNetworkBypass = localNetworkBypass || settings.bypassLan,
+    )
+}
 
 class ConfigGenerationPipeline(context: Context) {
     private val app = context.applicationContext
@@ -163,23 +194,7 @@ class ConfigGenerationPipeline(context: Context) {
         val payload = transform(original, input, settings, raw != null)
         val processed = if (raw != null) original else ConfigCodec.decode(payload.toString()).also(original::requireSameIdentity)
         report.stage = "policy"
-        val policy = processed.platformPolicy
-        if (access.mode == AccessMode.AllowList) require(access.packages.isNotEmpty()) { "请先选择允许使用 VPN 的应用" }
-        val effective = policy.copy(
-            allowedApplications = when (access.mode) {
-                AccessMode.All -> policy.allowedApplications
-                AccessMode.AllowList -> access.packages
-                AccessMode.DenyList -> emptySet()
-            },
-            disallowedApplications = when (access.mode) {
-                AccessMode.All -> policy.disallowedApplications
-                AccessMode.AllowList -> emptySet()
-                AccessMode.DenyList -> access.packages
-            },
-            ipv4Enabled = policy.ipv4Enabled && settings.ipv4Enabled,
-            ipv6Enabled = policy.ipv6Enabled && settings.ipv6Enabled,
-            localNetworkBypass = policy.localNetworkBypass || settings.bypassLan,
-        )
+        val effective = processed.platformPolicy.forSession(tun, access, settings, app.packageName)
         val dns = processed.dns
         val nameservers = settings.dnsNameserver.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         val useDefaults = dns.servers.isEmpty() && (settings.dnsEnabled || tun)

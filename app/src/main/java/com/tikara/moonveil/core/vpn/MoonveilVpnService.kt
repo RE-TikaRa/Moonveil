@@ -48,6 +48,47 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal fun PlatformNetworkPolicy.routes(
+    includeRoute: (InetAddress, Int) -> Unit,
+    excludeRoute: ((InetAddress, Int) -> Unit)?,
+) {
+    fun route(default: String, vararg local: String) {
+        if (!localNetworkBypass) {
+            includeRoute(InetAddress.getByName(default), 0)
+            return
+        }
+        val excluded = local.map { InetAddress.getByName(it.substringBefore('/')) to it.substringAfter('/').toInt() }
+        if (excludeRoute != null) {
+            includeRoute(InetAddress.getByName(default), 0)
+            excluded.forEach { (address, length) -> excludeRoute(address, length) }
+            return
+        }
+
+        // Android 12 accepts only positive routes. Split paths down to each excluded prefix.
+        fun include(bytes: ByteArray, length: Int, skips: List<Pair<InetAddress, Int>>) {
+            if (skips.isEmpty()) {
+                includeRoute(InetAddress.getByAddress(bytes), length)
+                return
+            }
+            if (skips.any { it.second == length }) return
+            val offset = length / 8
+            val mask = 128 shr (length % 8)
+            val (low, high) = skips.partition { (address, _) -> address.address[offset].toInt() and mask == 0 }
+            include(bytes, length + 1, low)
+            val upper = bytes.copyOf()
+            upper[offset] = (upper[offset].toInt() or mask).toByte()
+            include(upper, length + 1, high)
+        }
+        include(InetAddress.getByName(default).address, 0, excluded)
+    }
+
+    if (ipv4Enabled) route("0.0.0.0", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")
+    if (ipv6Enabled) route("::", "fc00::/7", "fe80::/10")
+    if (localNetworkBypass) {
+        for (address in tunDns) if (':' in address) includeRoute(InetAddress.getByName(address), 128)
+    }
+}
+
 private const val TUN_ENABLED_EXTRA = "tun_enabled"
 private const val PROFILE_ID_EXTRA = "profile_id"
 
@@ -298,56 +339,23 @@ class MoonveilVpnService : VpnService() {
         for (prefix in policy.tunAddresses) {
             builder.addAddress(prefix.substringBefore('/'), prefix.substringAfter('/').toInt())
         }
-        if (policy.ipv4Enabled) builder.route("0.0.0.0", policy.localNetworkBypass,
-            "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")
-        if (policy.ipv6Enabled) builder.route("::", policy.localNetworkBypass, "fc00::/7", "fe80::/10")
-        for (address in policy.tunDns) {
-            builder.addDnsServer(address)
-            if (policy.localNetworkBypass && ':' in address) builder.addRoute(address, 128)
-        }
-        val allowed = policy.allowedApplications - packageName
-        val denied = if (policy.allowedApplications.isEmpty()) policy.disallowedApplications + packageName else emptySet()
-        require(allowed.isNotEmpty() || denied.isNotEmpty()) { "允许列表中没有可代理的应用" }
-        allowed.forEach(builder::addAllowedApplication)
-        denied.forEach(builder::addDisallowedApplication)
+        policy.routes(
+            includeRoute = { address, length -> builder.addRoute(address, length) },
+            excludeRoute = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                { address, length -> builder.excludeRoute(android.net.IpPrefix(address, length)) }
+            } else null,
+        )
+        policy.tunDns.forEach(builder::addDnsServer)
+        policy.allowedApplications.forEach(builder::addAllowedApplication)
+        policy.disallowedApplications.forEach(builder::addDisallowedApplication)
         return TunConfiguration(
             descriptor = requireNotNull(builder.establish()) { "无法建立 VPN，请检查授权" },
             stack = "system",
             gateway = policy.tunAddresses.joinToString(","),
             dns = policy.tunDns.joinToString(","),
-            allowedApplications = allowed,
-            disallowedApplications = denied,
+            allowedApplications = policy.allowedApplications,
+            disallowedApplications = policy.disallowedApplications,
         )
-    }
-
-    private fun Builder.route(default: String, bypass: Boolean, vararg local: String) {
-        if (!bypass) {
-            addRoute(default, 0)
-            return
-        }
-        val excluded = local.map { InetAddress.getByName(it.substringBefore('/')) to it.substringAfter('/').toInt() }
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            addRoute(default, 0)
-            excluded.forEach { (address, length) -> excludeRoute(android.net.IpPrefix(address, length)) }
-            return
-        }
-
-        // Android 12 accepts only positive routes. Split paths down to each excluded prefix.
-        fun include(bytes: ByteArray, length: Int, skips: List<Pair<InetAddress, Int>>) {
-            if (skips.isEmpty()) {
-                addRoute(InetAddress.getByAddress(bytes), length)
-                return
-            }
-            if (skips.any { it.second == length }) return
-            val offset = length / 8
-            val mask = 128 shr (length % 8)
-            val (low, high) = skips.partition { (address, _) -> address.address[offset].toInt() and mask == 0 }
-            include(bytes, length + 1, low)
-            val upper = bytes.copyOf()
-            upper[offset] = (upper[offset].toInt() or mask).toByte()
-            include(upper, length + 1, high)
-        }
-        include(InetAddress.getByName(default).address, 0, excluded)
     }
 
     private fun createNotificationChannel() {

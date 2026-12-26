@@ -34,7 +34,9 @@ The last manual request and the automatic resume flag are distinct. An explicit 
 | Packages | Choose allow or deny mode. Remove Moonveil from the allow set and exclude it in deny mode. Reject an empty effective allow list. The package list uses launchable apps visible through Android package queries. |
 | Local mode | Start only the selected core’s listeners and controller. A PAC file targets a selected loopback HTTP, mixed or SOCKS5 inbound. It bypasses localhost and loopback IPs. |
 
-The platform policy and core routing rules have separate scopes. Each core has a distinct descriptor contract.
+The [pipeline](../../app/src/main/java/com/tikara/moonveil/core/pipeline/ConfigGenerationPipeline.kt) computes the VPN package set before replacing a session. In local proxy mode, an empty VPN allow list does not prevent a local listener from starting. In TUN mode the app-wide allow or deny list replaces the corresponding document selection. With all apps selected, the document policy applies. The Android builder and libbox receive the same effective package sets.
+
+The [network policy tests](../../app/src/test/java/com/tikara/moonveil/core/vpn/NetworkPolicyTest.kt) compare both Android routing forms using longest-prefix matching at the subnet boundaries, including the VPN resolver inside the IPv6 exclusion. Actual traffic routing and package visibility require a device. Each core has a distinct descriptor contract.
 
 * **Mihomo** uses JNI. The listener owns a detached duplicate of the service descriptor. Mode changes call the embedded Go API. See [Mihomo on Android](../MIHOMO_CORE.md).
 * **Xray** receives the descriptor through an Android local socket using descriptor passing. The service checks the peer UID. The [child bootstrap](../../native/xray/tun_android.go) sets `XRAY_TUN_FD` to the descriptor number in the child. [The Android TUN implementation](https://github.com/XTLS/Xray-core/blob/v26.12.22/proxy/tun/tun_android.go) duplicates it for reading. The process observes the parent pipe for shutdown.
