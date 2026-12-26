@@ -5,7 +5,10 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.Process
 import android.system.OsConstants
 import com.tikara.moonveil.BuildConfig
@@ -161,6 +164,7 @@ private class AndroidPlatform(
 ) : PlatformInterface {
     private val connectivity = service.getSystemService(ConnectivityManager::class.java)
     private var callback: ConnectivityManager.NetworkCallback? = null
+    private var monitorThread: HandlerThread? = null
 
     override fun usePlatformAutoDetectInterfaceControl() = tun != null
     override fun autoDetectInterfaceControl(fd: Int) {
@@ -194,17 +198,30 @@ private class AndroidPlatform(
 
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         closeMonitor()
+        // The app's default network can be the VPN itself.
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
         val monitor = object : ConnectivityManager.NetworkCallback() {
+            private var metered = false
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            }
+
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                 val name = linkProperties.interfaceName ?: return
                 val index = NetworkInterface.getByName(name)?.index ?: return
-                listener.updateDefaultInterface(name, index, connectivity.isActiveNetworkMetered, false)
+                listener.updateDefaultInterface(name, index, metered, false)
             }
             override fun onLost(network: Network) {
                 listener.updateDefaultInterface("", -1, false, false)
             }
         }
-        connectivity.registerDefaultNetworkCallback(monitor)
+        val thread = HandlerThread("sing-box network").apply { start() }
+        monitorThread = thread
+        connectivity.registerBestMatchingNetworkCallback(request, monitor, Handler(thread.looper))
         callback = monitor
     }
 
@@ -213,6 +230,8 @@ private class AndroidPlatform(
     fun closeMonitor() {
         callback?.let(connectivity::unregisterNetworkCallback)
         callback = null
+        monitorThread?.quitSafely()
+        monitorThread = null
     }
 
     override fun getInterfaces(): NetworkInterfaceIterator {
