@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -106,6 +107,7 @@ internal fun RuleEditor(
     rule: RouteRule? = null,
     suggestions: List<RouteCondition> = emptyList(),
     allowDefault: Boolean = false,
+    saving: Boolean = false,
     onDismiss: () -> Unit,
     save: (RouteRule) -> Unit,
 ) {
@@ -136,7 +138,7 @@ internal fun RuleEditor(
         else -> null
     }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(stringResource(if (rule == null) R.string.config_studio_add_rule_title else R.string.edit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -191,10 +193,11 @@ internal fun RuleEditor(
                         }
                     }
                 }
+                if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.profile_cancel)) } },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text(stringResource(R.string.profile_cancel)) } },
         confirmButton = {
             Button(onClick = {
                 runCatching {
@@ -210,7 +213,7 @@ internal fun RuleEditor(
                         error = null
                     }
                 }.onFailure { error = it.message }
-            }, enabled = draft.logical || type == "always" || draft.value.isNotBlank()) {
+            }, enabled = !saving && (draft.logical || type == "always" || draft.value.isNotBlank())) {
                 Text(stringResource(if (draft == root) R.string.profile_save else R.string.condition_done))
             }
         },

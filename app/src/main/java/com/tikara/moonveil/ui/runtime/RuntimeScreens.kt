@@ -14,13 +14,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.ConfigValidator
-import com.tikara.moonveil.core.config.RawConfigImporter
 import com.tikara.moonveil.core.config.RouteCondition
 import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
-import com.tikara.moonveil.core.runtime.StartRequest
-import com.tikara.moonveil.core.vpn.MoonveilVpnService
+import com.tikara.moonveil.core.runtime.RuntimeUpdate
 import com.tikara.moonveil.ui.config.RuleEditor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -99,6 +98,8 @@ fun ConnectionsScreen(innerPadding: PaddingValues) {
     val status by viewModel.status.collectAsStateWithLifecycle()
     val active = status.session
     val configs = remember { ConfigRepository(app) }
+    val pipeline = remember { ConfigGenerationPipeline(app) }
+    var saving by remember(active) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var selected by remember(active) { mutableStateOf<ConnectionInfo?>(null) }
     var editing by remember(active) { mutableStateOf<ConfigDocument?>(null) }
@@ -109,17 +110,19 @@ fun ConnectionsScreen(innerPadding: PaddingValues) {
     selected?.let { connection ->
         val doc = editing
         if (doc != null) {
-            RuleEditor(doc, suggestions = connection.conditions(), onDismiss = { editing = null }) { rule ->
+            RuleEditor(doc, suggestions = connection.conditions(), saving = saving, onDismiss = { editing = null }) { rule ->
+                saving = true
                 scope.launch {
                     runCatching {
-                        check(active == RuntimeMonitor.status.value.session) { "运行中的配置已改变" }
+                        val session = requireNotNull(active)
                         val next = doc.copy(routeRules = listOf(rule) + doc.routeRules)
-                        val context = com.tikara.moonveil.core.generator.GenerationContext(app.cacheDir, tunEnabled = active?.tunEnabled == true)
-                        com.tikara.moonveil.core.generator.CoreGeneratorFactory().create(next.targetCore).validate(next, context).requireValid()
-                        configs.save(next, "connection")
-                        if (next.id == active?.profileId) app.startService(MoonveilVpnService.reloadIntent(app))
-                        else app.startForegroundService(MoonveilVpnService.startIntent(app, StartRequest(next.id, active?.tunEnabled == true)))
+                        pipeline.validateNative(next, null, session.tunEnabled)
+                        check(configs.find(session.profileId)?.revision == session.revision) { "配置已有新版本，请重载后再添加规则" }
+                        check(session === RuntimeMonitor.status.value.session) { "运行中的配置已改变" }
+                        val saved = configs.save(next, "connection")
+                        RuntimeMonitor.updates.emit(RuntimeUpdate.Profile(saved.id, saved.revision, session))
                     }.onSuccess { selected = null; editing = null }.onFailure { failure = it.message }
+                    saving = false
                 }
             }
         } else AlertDialog(
@@ -141,10 +144,7 @@ fun ConnectionsScreen(innerPadding: PaddingValues) {
                         runCatching {
                             val current = requireNotNull(configs.find(requireNotNull(active).profileId))
                             check(current.revision == active.revision) { "配置已有新版本，请重载后再添加规则" }
-                            editing = if (current.nativeSnapshotId == null) current else withContext(Dispatchers.IO) {
-                                RawConfigImporter().import(configs.raw(current), current.targetCore, "${current.name} · 编排")
-                                    .copy(platformPolicy = current.platformPolicy)
-                            }
+                            editing = if (current.nativeSnapshotId == null) current else pipeline.normalize(current)
                         }.onFailure { failure = it.message }
                     }
                 }) { Text(stringResource(R.string.config_studio_add_rule)) }

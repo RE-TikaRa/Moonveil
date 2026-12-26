@@ -131,11 +131,6 @@ class ConfigRepository(context: Context) {
         return if (document.nativeSnapshotId != null) saveSnapshot(copy, snapshot(document), "copy") else save(copy, "copy")
     }
 
-    suspend fun normalize(document: ConfigDocument): ConfigDocument = withContext(Dispatchers.IO) {
-        val imported = RawConfigImporter().import(raw(document), document.targetCore, document.name)
-        save(imported.copy(name = "${document.name} · 编排", platformPolicy = document.platformPolicy), "normalize")
-    }
-
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
         val paths = database.withTransaction {
             val files = dao.snapshotPaths(id)

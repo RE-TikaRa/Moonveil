@@ -95,6 +95,8 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
 
     fun save(document: ConfigDocument) = perform { repository.save(document) }
 
+    suspend fun normalize(document: ConfigDocument) = repository.save(pipeline.normalize(document), "normalize")
+
     suspend fun read(document: ConfigDocument) = withContext(Dispatchers.IO) {
         if (document.nativeSnapshotId != null) repository.raw(document)
         else JSONObject(ConfigCodec.encode(document)).toString(2)
@@ -420,7 +422,7 @@ private fun ConfigDetails(
                 TextButton(enabled = available, onClick = { model.perform { editing = document to model.read(document) } }) {
                     Text(stringResource(if (native) R.string.profile_editor_title else R.string.edit_json))
                 }
-                if (native) TextButton(onClick = { model.perform { open(model.repository.normalize(document)) } }) {
+                if (native) TextButton(onClick = { model.perform { open(model.normalize(document)) } }) {
                     Text(stringResource(R.string.normalize_config))
                 }
                 TextButton(enabled = available, onClick = { export(ExportFormat.Document) }) {

@@ -20,10 +20,11 @@ internal fun parseNativeConfig(raw: String, core: CoreType): JSONObject {
 }
 
 class RawConfigImporter {
-    fun import(raw: String, coreType: CoreType, name: String): ConfigDocument {
-        val graph = NativeGraph(parseNativeConfig(raw, coreType), coreType)
-        return graph.read(name).also { ConfigValidator.validate(it).requireValid() }
-    }
+    fun import(raw: String, coreType: CoreType, name: String): ConfigDocument =
+        import(parseNativeConfig(raw, coreType), coreType, name)
+
+    internal fun import(root: JSONObject, coreType: CoreType, name: String): ConfigDocument =
+        NativeGraph(root, coreType).read(name).also { ConfigValidator.validate(it).requireValid() }
 }
 
 internal fun JSONObject.objects(key: String): List<JSONObject> {

@@ -12,6 +12,7 @@ import com.tikara.moonveil.core.config.DnsServer
 import com.tikara.moonveil.core.config.GroupType
 import com.tikara.moonveil.core.config.OutboundDefinition
 import com.tikara.moonveil.core.config.MergeStage
+import com.tikara.moonveil.core.config.RawConfigImporter
 import com.tikara.moonveil.core.config.ScriptDefinition
 import com.tikara.moonveil.core.config.ScriptStage
 import com.tikara.moonveil.core.config.parseNativeConfig
@@ -79,7 +80,15 @@ class ConfigGenerationPipeline(context: Context) {
         return current
     }
 
-    suspend fun validateNative(document: ConfigDocument, raw: String, tun: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun normalize(document: ConfigDocument): ConfigDocument = withContext(Dispatchers.IO) {
+        val input = parseNativeConfig(repository.raw(document), document.targetCore)
+        // Materialize document transforms against their native schema. App settings apply when the graph runs.
+        val native = transform(document, input, AppSettings(), native = true)
+        RawConfigImporter().import(native, document.targetCore, "${document.name} · 编排")
+            .copy(platformPolicy = document.platformPolicy, geoResources = document.geoResources)
+    }
+
+    suspend fun validateNative(document: ConfigDocument, raw: String?, tun: Boolean = false) = withContext(Dispatchers.IO) {
         val directory = Files.createTempDirectory(app.cacheDir.toPath(), "validate-").toFile()
         try {
             build(document, raw, tun, directory)

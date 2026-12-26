@@ -17,7 +17,7 @@ data class RuntimeStatus(
 )
 
 internal sealed interface RuntimeUpdate {
-    data class Profile(val id: String, val revision: Long) : RuntimeUpdate
+    data class Profile(val id: String, val revision: Long, val previous: CoreSession? = null) : RuntimeUpdate
     data class Resource(val id: String) : RuntimeUpdate
     class Restore(val previous: CoreSession, val revision: Long?) : RuntimeUpdate {
         val result = CompletableDeferred<Unit>()
@@ -39,7 +39,9 @@ internal sealed interface RuntimeUpdate {
     }
 
     fun revisionFor(session: CoreSession): Long? = when (this) {
-        is Profile -> revision.takeIf { session.profileId == id && it > session.revision }
+        is Profile -> revision.takeIf {
+            if (previous != null) session === previous else session.profileId == id && it > session.revision
+        }
         is Resource -> session.revision.takeIf { id in session.resourceIds }
         is Restore -> revision.takeIf { previous === session }
     }

@@ -85,7 +85,8 @@ class MoonveilVpnService : VpnService() {
                     } else {
                         val session = active ?: return@trySend
                         val revision = update.revisionFor(session) ?: return@trySend
-                        switchTo(session.request, revision)
+                        val request = if (update is RuntimeUpdate.Profile) session.request.copy(profileId = update.id) else session.request
+                        switchTo(request, revision)
                     }
                 }
             }
