@@ -14,11 +14,12 @@ import (
 	"strings"
 	"sync"
 
-	M "github.com/metacubex/mihomo/constant"
-	LC "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/config"
+	M "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
+	"github.com/metacubex/mihomo/hub/route"
+	LC "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	"github.com/metacubex/mihomo/tunnel"
 )
@@ -46,7 +47,7 @@ func moonveilStart(home, configPath *C.char) C.int {
 	if err != nil {
 		return 2
 	}
-	if err := hub.Parse(content, hub.WithExternalController("127.0.0.1:9090")); err != nil {
+	if err := hub.Parse(content); err != nil {
 		return 3
 	}
 	return 0
@@ -61,6 +62,7 @@ func moonveilStop() {
 	}
 	tunLock.Unlock()
 	executor.Shutdown()
+	route.ReCreateServer(&route.Config{})
 }
 
 //export moonveilStartTun
