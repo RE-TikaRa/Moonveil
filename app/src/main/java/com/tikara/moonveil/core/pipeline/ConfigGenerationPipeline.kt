@@ -40,7 +40,6 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 
 class ConfigGenerationPipeline(context: Context) {
@@ -227,9 +226,8 @@ class ConfigGenerationPipeline(context: Context) {
         val tunnels = entries.filter { it.optString(kind) == "tun" }
         require(tunnels.size <= 1) { "只能建立一个 Android VPN 接口" }
         val tunName = tunnels.singleOrNull()?.optString("tag")?.ifBlank { null } ?: "moonveil-tun"
-        if (core != CoreType.Mihomo && !context.tunEnabled && entries.all { it in tunnels }) {
-            root.arrayAt("inbounds").put(JSONObject().put(kind, "mixed").put("listen", "127.0.0.1")
-                .put(if (core == CoreType.Xray) "port" else "listen_port", 7890))
+        if (core == CoreType.SingBox && !context.tunEnabled && entries.all { it in tunnels }) {
+            root.arrayAt("inbounds").put(JSONObject().put("type", "mixed").put("listen", "127.0.0.1").put("listen_port", 7890))
         }
         if (settings.dnsEnabled || (context.tunEnabled && !root.has("dns"))) {
             val defaults = ConfigDocument(name = document.name, targetCore = core, dns = document.dns, platformPolicy = context.platformPolicy)
@@ -249,10 +247,7 @@ class ConfigGenerationPipeline(context: Context) {
                 ) root.put("mixed-port", 7890)
                 prepareMihomo(root, context)
             }
-            CoreType.Xray -> {
-                if (tunnels.isNotEmpty()) root.put("inbounds", JSONArray(entries - tunnels.toSet()))
-                prepareXray(root, context, tunName)
-            }
+            CoreType.Xray -> prepareXray(root, context, tunName)
             CoreType.SingBox -> prepareSingBox(root, context, tunName)
         }
     }

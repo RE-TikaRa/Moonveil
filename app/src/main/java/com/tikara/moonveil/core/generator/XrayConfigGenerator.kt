@@ -6,6 +6,8 @@ import com.tikara.moonveil.core.config.NodeProtocol
 import com.tikara.moonveil.core.config.OutboundDefinition
 import com.tikara.moonveil.core.config.RouteAction
 import com.tikara.moonveil.core.config.RouteCondition
+import com.tikara.moonveil.core.config.objects
+import com.tikara.moonveil.core.config.values
 import com.tikara.moonveil.core.model.CoreType
 import org.json.JSONArray
 import org.json.JSONObject
@@ -198,18 +200,31 @@ internal fun prepareXray(config: JSONObject, context: GenerationContext, tunName
         put("statsOutboundUplink", true)
         put("statsOutboundDownlink", true)
     }
+    val listeners = JSONArray(config.objects("inbounds").filterNot { it.optString("protocol") == "tun" })
+    config.put("inbounds", listeners)
     if (context.tunEnabled) {
-        config.arrayAt("inbounds").put(handler(tunName, "tun").put("port", 0)
+        listeners.put(handler(tunName, "tun").put("port", 0)
             .put("settings", JSONObject().put("mtu", 9000)).put("sniffing", sniffing()))
         val resolver = "moonveil-dns"
-        config.arrayAt("outbounds").put(handler(resolver, "dns"))
+        val existing = config.objects("outbounds").filter { it.optString("tag") == resolver }
+        if (existing.isEmpty()) {
+            config.arrayAt("outbounds").put(handler(resolver, "dns"))
+        } else {
+            require(existing.singleOrNull()?.optString("protocol") == "dns") { "Xray 出站标签冲突 · $resolver" }
+        }
         val routing = config.objectAt("routing")
-        val original = routing.arrayAt("rules")
         val rules = JSONArray().put(JSONObject().put("inboundTag", JSONArray().put(tunName))
             .put("port", 53).put("outboundTag", resolver))
-        repeat(original.length()) { rules.put(original.get(it)) }
+        for (rule in routing.objects("rules")) {
+            if (rule.length() == 3 && rule.optString("outboundTag") == resolver &&
+                rule.optString("port") == "53" && rule.values("inboundTag") == listOf(tunName)
+            ) continue
+            rules.put(rule)
+        }
         routing.put("rules", rules)
         if (!config.has("dns")) config.put("dns", JSONObject().put("servers", JSONArray().put("223.5.5.5")))
+    } else if (listeners.length() == 0) {
+        listeners.put(JSONObject().put("protocol", "mixed").put("listen", "127.0.0.1").put("port", 7890))
     }
     return config
 }

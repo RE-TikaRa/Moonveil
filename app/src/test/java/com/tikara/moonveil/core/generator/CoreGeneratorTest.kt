@@ -97,6 +97,35 @@ class CoreGeneratorTest {
     }
 
     @Test
+    fun nativeXrayKeepsOneTunnelAndResolverAcrossImports() {
+        val config = JSONObject("""
+            {
+              "inbounds": [{"protocol":"tun","tag":"android"}],
+              "outbounds": [{"protocol":"freedom","tag":"exit"}],
+              "routing": {"rules":[{"port":53,"outboundTag":"exit"}]}
+            }
+        """)
+        val context = GenerationContext(temp.newFolder(), tunEnabled = true)
+        repeat(2) { prepareXray(config, context, "android") }
+
+        assertEquals("android", config.objects("inbounds").single().getString("tag"))
+        assertEquals(listOf("exit", "moonveil-dns"), config.objects("outbounds").map { it.getString("tag") })
+        val rules = config.getJSONObject("routing").objects("rules")
+        assertEquals(listOf("moonveil-dns", "exit"), rules.map { it.getString("outboundTag") })
+        assertEquals(listOf("android"), rules.first().values("inboundTag"))
+
+        prepareXray(config, context.copy(tunEnabled = false), "android")
+        val listener = config.objects("inbounds").single()
+        assertEquals("mixed", listener.getString("protocol"))
+        assertEquals("127.0.0.1", listener.getString("listen"))
+        assertEquals(7890, localProxies(config, CoreType.Xray).single().port)
+        listener.put("port", 7891)
+        prepareXray(config, context, "android")
+        assertEquals(7891, localProxies(config, CoreType.Xray).single().port)
+        assertEquals(2, config.objects("inbounds").size)
+    }
+
+    @Test
     fun manualXraySelectionRequiresAcknowledgementAndStartsOnTheChosenMember() = runBlocking {
         val doc = document.copy(targetCore = CoreType.Xray)
         val generator = XrayConfigGenerator()
