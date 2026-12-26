@@ -6,8 +6,12 @@ data class Profile(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val source: Source,
+    val coreType: CoreType = CoreType.Mihomo,
     val updateIntervalMinutes: Long = 0,
-    val contentFile: String? = null,
+    val snapshotId: String? = null,
+    val lastUpdatedAt: Long? = null,
+    val userAgent: String = "",
+    val throughProxy: Boolean = false,
 ) {
     sealed interface Source {
         data class File(val path: String) : Source

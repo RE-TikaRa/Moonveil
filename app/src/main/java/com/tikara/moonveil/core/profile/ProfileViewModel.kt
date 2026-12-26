@@ -33,6 +33,10 @@ class ProfileViewModel(
         initialValue = emptyList(),
     )
 
+    init {
+        viewModelScope.launch { repository.scheduleAll() }
+    }
+
     fun save(profile: Profile) {
         viewModelScope.launch {
             repository.save(profile)

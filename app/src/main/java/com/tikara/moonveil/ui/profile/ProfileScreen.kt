@@ -37,12 +37,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
+import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.model.Profile
 import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.profile.ProfileOperation
 import com.tikara.moonveil.core.profile.ProfileViewModel
-import com.tikara.moonveil.core.vpn.MoonveilVpnService
-import java.io.File
+import com.tikara.moonveil.core.runtime.StartRequest
 
 private enum class ProfileSourceType {
     Url,
@@ -50,7 +50,7 @@ private enum class ProfileSourceType {
 }
 
 @Composable
-fun ProfilesScreen(innerPadding: PaddingValues) {
+fun ProfilesScreen(innerPadding: PaddingValues, onStart: (StartRequest) -> Unit) {
     val context = LocalContext.current
     val profileViewModel: ProfileViewModel = viewModel {
         ProfileViewModel(ProfileRepository(context))
@@ -154,24 +154,8 @@ fun ProfilesScreen(innerPadding: PaddingValues) {
                                 editingProfileId = profile.id
                                 profileViewModel.readContent(profile)
                             },
-                            onStartTun = {
-                                profile.contentFile?.let { contentFile ->
-                                    val intent = MoonveilVpnService.startTunIntent(
-                                        context,
-                                        File(context.filesDir, contentFile).absolutePath,
-                                    )
-                                    context.startForegroundService(intent)
-                                }
-                            },
-                        onStart = {
-                            profile.contentFile?.let { contentFile ->
-                                val intent = MoonveilVpnService.startProxyIntent(
-                                    context,
-                                    File(context.filesDir, contentFile).absolutePath,
-                                )
-                                context.startForegroundService(intent)
-                            }
-                        },
+                            onStartTun = { onStart(StartRequest(profile.id, true)) },
+                            onStart = { onStart(StartRequest(profile.id, false)) },
                         )
                     }
                 }
@@ -198,6 +182,11 @@ private fun ProfileCard(
         is Profile.Source.File -> source.path
         is Profile.Source.Url -> source.value
     }
+    val coreLabel = when (profile.coreType) {
+        CoreType.Mihomo -> stringResource(R.string.profile_core_mihomo)
+        CoreType.Xray -> stringResource(R.string.profile_core_xray)
+        CoreType.SingBox -> stringResource(R.string.profile_core_sing_box)
+    }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -207,12 +196,14 @@ private fun ProfileCard(
             ) {
                 Text(profile.name, style = MaterialTheme.typography.titleMedium)
                 Row {
-                    if (profile.contentFile != null) {
+                    if (profile.snapshotId != null) {
                         TextButton(onClick = onStart) {
                             Text(stringResource(R.string.profile_start))
                         }
-                        TextButton(onClick = onStartTun) {
-                            Text(stringResource(R.string.profile_start_tun))
+                        if (profile.coreType.supportsTun) {
+                            TextButton(onClick = onStartTun) {
+                                Text(stringResource(R.string.profile_start_tun))
+                            }
                         }
                         TextButton(onClick = onEdit) {
                             Text(stringResource(R.string.profile_edit))
@@ -227,6 +218,11 @@ private fun ProfileCard(
                 }
             }
             Text(
+                text = stringResource(R.string.profile_core_summary, coreLabel),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
                 text = sourceLabel,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
@@ -236,6 +232,17 @@ private fun ProfileCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (profile.updateIntervalMinutes > 0) {
+                Text(
+                    text = stringResource(
+                        R.string.profile_update_interval_summary,
+                        profile.updateIntervalMinutes,
+                    ),
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -245,14 +252,25 @@ private fun AddProfileDialog(
     onDismissRequest: () -> Unit,
     onSave: (Profile) -> Unit,
 ) {
+    val context = LocalContext.current
     var name by rememberSaveable { mutableStateOf("") }
     var sourceValue by rememberSaveable { mutableStateOf("") }
     var sourceType by rememberSaveable { mutableStateOf(ProfileSourceType.Url) }
+    var coreTypeName by rememberSaveable { mutableStateOf(CoreType.Mihomo.name) }
+    var updateInterval by rememberSaveable { mutableStateOf("") }
+    val coreType = CoreType.entries.firstOrNull { it.name == coreTypeName } ?: CoreType.Mihomo
     val canSave = name.isNotBlank() && sourceValue.isNotBlank()
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (_: SecurityException) {
+            }
             sourceType = ProfileSourceType.File
             sourceValue = uri.toString()
         }
@@ -277,6 +295,7 @@ private fun AddProfileDialog(
                             filePicker.launch(
                                 arrayOf(
                                     "application/yaml",
+                                    "application/json",
                                     "text/yaml",
                                     "text/plain",
                                 ),
@@ -302,6 +321,27 @@ private fun AddProfileDialog(
                         onClick = { sourceType = ProfileSourceType.File },
                         label = { Text(stringResource(R.string.profile_source_file)) },
                     )
+                }
+                Text(
+                    text = stringResource(R.string.profile_core_title),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CoreType.entries.forEach { item ->
+                        FilterChip(
+                            selected = coreType == item,
+                            onClick = { coreTypeName = item.name },
+                            label = {
+                                Text(
+                                    when (item) {
+                                        CoreType.Mihomo -> stringResource(R.string.profile_core_mihomo)
+                                        CoreType.Xray -> stringResource(R.string.profile_core_xray)
+                                        CoreType.SingBox -> stringResource(R.string.profile_core_sing_box)
+                                    },
+                                )
+                            },
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = sourceValue,
@@ -331,6 +371,14 @@ private fun AddProfileDialog(
                     },
                     singleLine = true,
                 )
+                OutlinedTextField(
+                    value = updateInterval,
+                    onValueChange = { updateInterval = it.filter(Char::isDigit) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.profile_update_interval)) },
+                    placeholder = { Text(stringResource(R.string.profile_update_interval_hint)) },
+                    singleLine = true,
+                )
                 if (!canSave) {
                     Text(
                         text = stringResource(R.string.profile_invalid),
@@ -353,7 +401,14 @@ private fun AddProfileDialog(
                     } else {
                         Profile.Source.File(sourceValue.trim())
                     }
-                    onSave(Profile(name = name.trim(), source = source))
+                    onSave(
+                        Profile(
+                            name = name.trim(),
+                            source = source,
+                            coreType = coreType,
+                            updateIntervalMinutes = updateInterval.toLongOrNull() ?: 0,
+                        ),
+                    )
                 },
                 enabled = canSave,
             ) {
