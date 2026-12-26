@@ -237,7 +237,15 @@ data class GeoResourceDefinition(
     val name: String,
     val type: String,
     val url: String,
-)
+) {
+    val fileName get() = when (type.lowercase()) {
+        "geoip", "geoip.dat" -> "geoip.dat"
+        "geosite", "geosite.dat" -> "geosite.dat"
+        "mmdb", "country.mmdb" -> "country.mmdb"
+        "asn", "asn.mmdb" -> "ASN.mmdb"
+        else -> null
+    }
+}
 
 data class ScriptDefinition(
     val id: String = UUID.randomUUID().toString(),

@@ -1,12 +1,14 @@
 package com.tikara.moonveil.core.generator
 
 import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.GeoResourceDefinition
 import com.tikara.moonveil.core.config.GroupType
 import com.tikara.moonveil.core.config.InboundDefinition
 import com.tikara.moonveil.core.config.InboundType
 import com.tikara.moonveil.core.config.NodeDefinition
 import com.tikara.moonveil.core.config.NodeProtocol
 import com.tikara.moonveil.core.config.OutboundDefinition
+import com.tikara.moonveil.core.config.ProviderResourceDefinition
 import com.tikara.moonveil.core.config.RawConfigImporter
 import com.tikara.moonveil.core.config.RouteAction
 import com.tikara.moonveil.core.config.RouteCondition
@@ -105,6 +107,27 @@ class CoreGeneratorTest {
                 assertEquals("GLOBAL", modes.last().getString("outbound"))
             }
         }
+    }
+
+    @Test
+    fun providerFormatAndGeoFileSelectionMustMatchTheTarget() = runBlocking {
+        val dat = GeoResourceDefinition(name = "GeoIP", type = "geoip", url = "https://example.org/geoip.dat")
+        val mmdb = GeoResourceDefinition(name = "Country", type = "country.mmdb", url = "https://example.org/Country.mmdb")
+        val files = listOf(dat, mmdb).associate { it.id to temp.newFile(requireNotNull(it.fileName)) }
+        val context = GenerationContext(temp.newFolder(), resourceFiles = files)
+        val generator = MihomoConfigGenerator()
+        for (geo in listOf(dat, mmdb)) {
+            val doc = document.copy(geoResources = listOf(geo))
+            val file = generator.generate(doc, context).mainFile
+            assertEquals(geo == dat, JSONObject(file.readText()).getBoolean("geodata-mode"))
+        }
+        assertFalse(generator.validate(document.copy(geoResources = listOf(dat, mmdb)), context).isValid)
+        val xray = document.copy(targetCore = CoreType.Xray, geoResources = listOf(mmdb))
+        assertTrue(XrayConfigGenerator().validate(xray, context).issues.any { it.path == "geoResources[0].type" })
+        val mrs = ProviderResourceDefinition(name = "Rules", type = "rule", format = "mrs", url = "https://example.org/rules.mrs")
+        assertFalse(generator.validate(document.copy(providers = listOf(mrs)), context).isValid)
+        assertTrue(generator.validate(document.copy(providers = listOf(mrs.copy(behavior = "domain"))), context).isValid)
+        assertFalse(generator.validate(document.copy(providers = listOf(mrs.copy(format = "srs"))), context).isValid)
     }
 
     @Test

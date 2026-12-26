@@ -29,6 +29,7 @@ import com.tikara.moonveil.core.generator.prepareXray
 import com.tikara.moonveil.core.generator.tag
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
+import com.tikara.moonveil.core.resource.ResourceKind
 import com.tikara.moonveil.core.resource.ResourceRepository
 import com.tikara.moonveil.core.runtime.CoreSession
 import com.tikara.moonveil.core.runtime.RuntimeLog
@@ -268,6 +269,8 @@ class ConfigGenerationPipeline(context: Context) {
                 if (!context.tunEnabled && root.optInt("mixed-port") == 0 && root.optInt("port") == 0 &&
                     root.optInt("socks-port") == 0 && (root.optJSONArray("listeners")?.length() ?: 0) == 0
                 ) root.put("mixed-port", 7890)
+                val geoIp = document.geoResources.firstOrNull { it.fileName in setOf("geoip.dat", "country.mmdb") }
+                root.put("geodata-mode", if (geoIp == null) root.optBoolean("geodata-mode") else geoIp.fileName == "geoip.dat")
                 prepareMihomo(root, context)
             }
             CoreType.Xray -> prepareXray(root, context, tunName)
@@ -289,13 +292,10 @@ class ConfigGenerationPipeline(context: Context) {
         }
         for (geo in document.geoResources) {
             val resource = requireNotNull(resources[geo.id]) { "找不到资源 · ${geo.name}" }
-            val name = when (geo.type.lowercase()) {
-                "geoip", "geoip.dat" -> "geoip.dat"
-                "geosite", "geosite.dat" -> "geosite.dat"
-                "mmdb", "country.mmdb" -> "country.mmdb"
-                "asn", "asn.mmdb" -> "ASN.mmdb"
-                else -> error("未知 Geo 数据类型 · ${geo.type}")
-            }
+            require(resource.kind == ResourceKind.Geo &&
+                resource.url == geo.url && resource.type.equals(geo.type, true)
+            ) { "资源与配置不匹配 · ${geo.name}" }
+            val name = requireNotNull(geo.fileName)
             val file = File(app.filesDir, requireNotNull(resource.localPath) { "请先下载 ${geo.name}" })
             files[geo.id] = file.copyTo(File(directory, name))
         }

@@ -11,7 +11,7 @@ internal fun JSONObject.requireFields(path: String, vararg supported: String) {
 internal fun JSONObject.checkNativeOptions(core: CoreType) {
     when (core) {
         CoreType.Mihomo -> {
-            requireFields("Mihomo", "mode", "log-level", "sniffer", "proxies", "proxy-groups", "listeners",
+            requireFields("Mihomo", "mode", "log-level", "geodata-mode", "sniffer", "proxies", "proxy-groups", "listeners",
                 "mixed-port", "port", "socks-port", "bind-address", "allow-lan", "authentication",
                 "rules", "rule-providers", "proxy-providers", "dns", "hosts", "external-controller",
                 "external-controller-tls", "external-controller-unix", "secret", "tun")

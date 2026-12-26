@@ -195,7 +195,12 @@ private fun AddResourceDialog(
                     ResourceKind.entries.forEach { item ->
                         FilterChip(
                             selected = item == kind,
-                            onClick = { kindName = item.name },
+                            onClick = {
+                                if (kind != item) {
+                                    kindName = item.name
+                                    type = item.formats.first()
+                                }
+                            },
                             label = {
                                 Text(
                                     when (item) {
@@ -208,12 +213,12 @@ private fun AddResourceDialog(
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = type,
-                    onValueChange = { type = it },
-                    label = { Text(stringResource(R.string.provider_type)) },
-                    singleLine = true,
-                )
+                Text(stringResource(R.string.provider_type))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    kind.formats.forEach { format ->
+                        FilterChip(type == format, { type = format }, { Text(format) })
+                    }
+                }
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },

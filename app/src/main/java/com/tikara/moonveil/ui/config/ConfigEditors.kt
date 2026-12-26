@@ -56,6 +56,7 @@ import com.tikara.moonveil.core.config.WireGuardOptions
 import com.tikara.moonveil.core.config.chainMembers
 import com.tikara.moonveil.core.config.insertBeforeDefault
 import com.tikara.moonveil.core.config.members
+import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.resource.ManagedResource
 import com.tikara.moonveil.core.resource.ResourceKind
 import org.json.JSONObject
@@ -327,11 +328,22 @@ internal fun LazyListScope.resourceItems(
                 } else {
                     val type = if (resource.kind == ResourceKind.ProxyProvider) "proxy" else "rule"
                     val value = ProviderResourceDefinition(resource.id, resource.name, type, resource.url,
-                        resource.updateIntervalMinutes, resource.headers, resource.type)
+                        resource.updateIntervalMinutes, resource.headers, resource.type,
+                        behavior = if (resource.type == "mrs") "domain" else "classical")
                     save(doc.copy(providers = if (enabled) doc.providers + value else doc.providers.filterNot { it.id == resource.id }))
                 }
             }, enabled = links == null)
         }) { Text(resource.name) }
+        if (doc.targetCore == CoreType.Mihomo && provider?.type == "rule") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (behavior in listOf("domain", "ipcidr", "classical")) {
+                    if (provider.format == "mrs" && behavior == "classical") continue
+                    FilterChip(provider.behavior == behavior, {
+                        save(doc.copy(providers = doc.providers.replace(provider, provider.copy(behavior = behavior))))
+                    }, { Text(behavior) })
+                }
+            }
+        }
     }
 }
 

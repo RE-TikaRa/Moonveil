@@ -28,7 +28,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
 
-enum class ResourceKind { ProxyProvider, RuleProvider, Geo }
+enum class ResourceKind(val formats: List<String>) {
+    ProxyProvider(listOf("yaml")),
+    RuleProvider(listOf("yaml", "text", "mrs", "json", "srs")),
+    Geo(listOf("geoip.dat", "geosite.dat", "country.mmdb", "ASN.mmdb")),
+}
 
 data class ManagedResource(
     val id: String = UUID.randomUUID().toString(),

@@ -157,7 +157,16 @@ private class GraphValidation(private val document: ConfigDocument) {
                 issue("providers[$i].format", "请填写资源格式，例如 yaml 或 srs")
             }
         }
-        document.geoResources.forEachIndexed { i, geo -> id("geoResources[$i].id", geo.id) }
+        val geoFiles = mutableSetOf<String>()
+        document.geoResources.forEachIndexed { i, geo ->
+            id("geoResources[$i].id", geo.id)
+            val file = geo.fileName
+            if (file == null) issue("geoResources[$i].type", "未知 Geo 数据类型")
+            else if (!geoFiles.add(file)) issue("geoResources[$i]", "重复的 Geo 数据 · $file")
+        }
+        if ("geoip.dat" in geoFiles && "country.mmdb" in geoFiles) {
+            issue("geoResources", "GeoIP 只能使用 DAT 和 MMDB 中的一种")
+        }
         document.merges.forEachIndexed { i, merge -> id("merges[$i].id", merge.id) }
         document.scripts.forEachIndexed { i, script -> id("scripts[$i].id", script.id) }
         return issues

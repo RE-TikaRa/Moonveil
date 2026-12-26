@@ -106,6 +106,7 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
         val extensions = when (core) {
             CoreType.Mihomo -> CoreExtensions(mihomo = buildMap {
                 root.string("log-level")?.let { put("log-level", it) }
+                if (root.optBoolean("geodata-mode")) put("geodata-mode", "true")
                 root.optJSONObject("sniffer")?.let { put("sniffer", it.optBoolean("enable").toString()) }
             })
             CoreType.Xray -> CoreExtensions(xray = buildMap {

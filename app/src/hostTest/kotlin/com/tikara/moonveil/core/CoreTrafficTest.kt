@@ -2,6 +2,7 @@ package com.tikara.moonveil.core
 
 import com.tikara.moonveil.core.clash.MihomoControllerClient
 import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.GeoResourceDefinition
 import com.tikara.moonveil.core.config.InboundDefinition
 import com.tikara.moonveil.core.config.InboundType
 import com.tikara.moonveil.core.config.NodeDefinition
@@ -16,7 +17,6 @@ import com.tikara.moonveil.core.generator.CoreGeneratorFactory
 import com.tikara.moonveil.core.generator.GenerationContext
 import com.tikara.moonveil.core.model.CoreType
 import java.io.File
-import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ServerSocket
@@ -107,22 +107,53 @@ class CoreTrafficTest {
         )
     }
 
+    private fun fetch(port: Int, domain: String, destination: Int): String {
+        val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(loopback, port))
+        return Socket(proxy).use { socket ->
+            socket.soTimeout = 5000
+            socket.connect(InetSocketAddress.createUnresolved(domain, destination), 5000)
+            socket.getOutputStream().write("GET / HTTP/1.1\r\nHost: $domain\r\nConnection: close\r\n\r\n".encodeToByteArray())
+            val input = socket.getInputStream().bufferedReader()
+            val status = input.readLine() ?: return@use ""
+            check(status == "HTTP/1.1 200 OK") { status }
+            val headers = generateSequence(input::readLine).takeWhile { it.isNotEmpty() }
+            val length = headers.single { it.startsWith("Content-Length: ") }.substringAfter(": ").toInt()
+            buildString { repeat(length) { append(input.read().toChar()) } }
+        }
+    }
+
     private fun request(port: Int, domain: String, destination: Int, vararg path: Int) {
         visits.clear()
-        val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(loopback, port))
         val response = try {
-            Socket(proxy).use { socket ->
-                socket.soTimeout = 5000
-                socket.connect(InetSocketAddress.createUnresolved(domain, destination), 5000)
-                socket.getOutputStream().write("GET / HTTP/1.1\r\nHost: $domain\r\nConnection: close\r\n\r\n".encodeToByteArray())
-                socket.getInputStream().bufferedReader().readText().substringAfter("\r\n\r\n")
-            }
+            fetch(port, domain, destination)
         } catch (error: SocketException) {
             if (path.isNotEmpty()) throw error
             ""
         }
         assertEquals(domain, path.toList(), visits.toList())
         assertEquals(domain, path.lastOrNull()?.toString().orEmpty(), response)
+    }
+
+    @Test
+    fun geoIpUsesTheSuppliedDatFile() = runBlocking {
+        for (core in listOf(CoreType.Mihomo, CoreType.Xray)) {
+            val directory = files.newFolder()
+            val geo = GeoResourceDefinition(name = "GeoIP", type = "geoip.dat", url = "https://example.org/geoip.dat")
+            // A GeoIPList containing one CN entry for the documentation prefix 192.0.2.0/24.
+            val asset = directory.resolve("geoip.dat").apply { writeBytes("0a0e0a02434e12080a04c00002001018".hexToByteArray()) }
+            val context = GenerationContext(directory, resourceFiles = mapOf(geo.id to asset))
+            val doc = ConfigDocument(name = "Geo", targetCore = core, geoResources = listOf(geo), routeRules = listOf(
+                RouteRule(name = "Local database", condition = RouteCondition.GeoIp("CN"), action = RouteAction.Block),
+            ))
+            val file = CoreGeneratorFactory().create(core).generate(doc, context).mainFile
+            val binary = File(System.getProperty("moonveil.hostCores"), "${core.directoryName}.exe")
+            val args = if (core == CoreType.Mihomo) listOf("-t", "-d", ".", "-f", file.name)
+                else listOf("run", "-test", "-config", file.name)
+            val check = ProcessBuilder(listOf(binary.absolutePath) + args).directory(directory).redirectErrorStream(true)
+            check.environment()["XRAY_LOCATION_ASSET"] = directory.absolutePath
+            check.output()
+            assertEquals(16L, asset.length())
+        }
     }
 
     @Test fun mihomo() = verify(CoreType.Mihomo)
@@ -166,15 +197,20 @@ class CoreTrafficTest {
         val log = directory.resolve("core.log")
         val process = start.redirectOutput(log).start()
         try {
+            // Mihomo opens listeners before its routing table accepts external traffic.
             withTimeout(10000) {
                 while (true) {
                     check(process.isAlive) { log.readText() }
-                    try {
-                        Socket(loopback, port).close()
-                        break
-                    } catch (_: ConnectException) {
-                        delay(50)
+                    val reply = try {
+                        fetch(port, "ready.test", 443)
+                    } catch (_: SocketException) {
+                        ""
                     }
+                    if (reply.isNotEmpty()) {
+                        assertEquals(b.toString(), reply)
+                        break
+                    }
+                    delay(50)
                 }
             }
             request(port, "www.alpha.test", 443, a)

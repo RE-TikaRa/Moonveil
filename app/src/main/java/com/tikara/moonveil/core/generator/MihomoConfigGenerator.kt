@@ -12,6 +12,8 @@ class MihomoConfigGenerator : TargetGenerator(CoreType.Mihomo) {
     internal override fun encode(graph: CompiledGraph): JSONObject {
         val config = JSONObject()
             .put("mode", "rule")
+            .put("geodata-mode", graph.document.geoResources.any { it.fileName == "geoip.dat" } ||
+                graph.extensions["geodata-mode"] == "true")
             .put("log-level", graph.extensions["log-level"] ?: "info")
             .put("listeners", JSONArray(graph.listeners.map { listener ->
                 JSONObject().put("name", listener.name).put("type", listener.type.name.lowercase())
@@ -50,7 +52,10 @@ class MihomoConfigGenerator : TargetGenerator(CoreType.Mihomo) {
             } else {
                 JSONObject().put("type", "file").put("path", file.relativeTo(graph.context.artifactDirectory).invariantSeparatorsPath)
             }
-            if (provider.type == "rule") options.put("behavior", provider.behavior).put("format", provider.format)
+            if (provider.type == "rule") {
+                val format = if (provider.format == "yml") "yaml" else provider.format
+                options.put("behavior", provider.behavior).put("format", format)
+            }
             config.objectAt("${provider.type}-providers").put(provider.name, options)
         }
         val dns = graph.document.dns

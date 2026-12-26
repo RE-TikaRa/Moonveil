@@ -30,6 +30,20 @@ Proxy YAML requires a proxies array, rule YAML requires a payload array, JSON so
 
 Mihomo copies managed providers under `providers/` using relative paths. Xray loads supported Geo files from its asset directory. sing-box uses local source or binary rule sets. A provider with a required request header must have a local copy for a target that cannot express the header. Core-native URL providers and app-managed resources have different update owners.
 
+## File types and target selection
+
+| Resource | Representation |
+| --- | --- |
+| Proxy provider | Mihomo YAML with a `proxies` array |
+| Mihomo rule provider | YAML or text with `domain`, `ipcidr` or `classical` behavior. MRS supports domain and IP prefix rules. |
+| sing-box rule set | JSON source or SRS binary |
+| GeoIP and GeoSite | DAT assets for Mihomo and Xray. Each file name can appear only once per configuration. |
+| Country and ASN | MMDB files for Mihomo. The country database and GeoIP DAT are alternative lookup sources. |
+
+The document stores rule behavior on the provider reference. This allows two profiles to use different sets of rules. The editor offers formats appropriate to the resource kind and the target validator checks the selected combination against the [Mihomo provider options](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/constant/provider/interface.go). For MRS, the core checks the compressed header and encoded behavior during [native parsing](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/rules/provider/mrs_reader.go).
+
+Mihomo [selects the GeoIP database](https://github.com/MetaCubeX/mihomo/blob/v1.19.36/component/geodata/init.go) with `geodata-mode`. The generator sets it for DAT and clears it for MMDB. The loader verifies the configured file and can request a replacement if the file is missing or invalid. Xray looks up [geoip.dat and geosite.dat](https://github.com/XTLS/Xray-core/blob/v26.12.22/common/geodata/rule_parser.go) under the asset directory. To verify a local import, use a known test prefix and confirm the core reads the supplied file.
+
 Selecting a valid history entry makes it active and discards previous HTTP validators. A resource cannot be deleted while the active session or a current document references it. A historical document may need its resources restored separately.
 
 ## Scheduling and failure behavior

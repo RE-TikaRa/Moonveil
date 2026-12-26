@@ -203,6 +203,12 @@ abstract class TargetGenerator(final override val coreType: CoreType) : CoreConf
         if (!mihomo && document.dns.fallback.isNotEmpty()) reject("dns.fallback", "不支持 Mihomo 的 DNS 回退语义")
         document.providers.forEachIndexed { i, provider ->
             if (xray || (singBox && provider.type == "proxy")) reject("providers[$i]", "没有对应的原生 Provider")
+            if (mihomo && provider.type == "rule") {
+                if (provider.format !in setOf("yaml", "yml", "text", "mrs")) reject("providers[$i].format", "需要 YAML、text 或 MRS 规则集")
+                if (provider.behavior !in setOf("domain", "ipcidr", "classical") ||
+                    (provider.format == "mrs" && provider.behavior == "classical")
+                ) reject("providers[$i].behavior", "规则集行为与格式不匹配")
+            }
             if (singBox && provider.format !in setOf("binary", "source", "srs", "json")) reject("providers[$i].format", "需要 SRS 或 JSON")
             if (singBox && provider.headers.isNotEmpty() && provider.id !in context.resourceFiles) {
                 reject("providers[$i].headers", "带请求头的规则集需要先下载到本地")
@@ -211,10 +217,17 @@ abstract class TargetGenerator(final override val coreType: CoreType) : CoreConf
         if (singBox && document.geoResources.isNotEmpty()) reject("geoResources", "该核心使用规则集")
         document.geoResources.forEachIndexed { i, geo ->
             if (geo.id !in context.resourceFiles) reject("geoResources[$i]", "请先下载 Geo 数据")
+            if (xray && geo.fileName?.endsWith(".mmdb") == true) reject("geoResources[$i].type", "仅支持 GeoIP 和 GeoSite 的 DAT 文件")
+            if (mihomo && geo.fileName in setOf("geoip.dat", "country.mmdb")) {
+                val mode = document.extensions.mihomo["geodata-mode"]?.toBooleanStrictOrNull()
+                if (mode != null && mode != (geo.fileName == "geoip.dat")) {
+                    reject("geoResources[$i].type", "GeoIP 文件格式与 geodata-mode 不匹配")
+                }
+            }
         }
         document.extensions.forCore(coreType).forEach { (key, value) ->
             val allowed = when (coreType) {
-                CoreType.Mihomo -> key == "log-level" || (key == "sniffer" && value.toBooleanStrictOrNull() != null)
+                CoreType.Mihomo -> key == "log-level" || (key in setOf("sniffer", "geodata-mode") && value.toBooleanStrictOrNull() != null)
                 CoreType.Xray -> key == "loglevel" || (key == "domainStrategy" && value in setOf("AsIs", "IPIfNonMatch", "IPOnDemand"))
                 CoreType.SingBox -> key == "log_level"
             }

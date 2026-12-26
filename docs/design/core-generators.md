@@ -56,4 +56,4 @@ DNS servers use typed transports. A named DNS endpoint needs a domain resolver. 
 
 ## Extensions and upgrades
 
-Global extensions accept Mihomo log level and sniffer, Xray log level and domain strategy, and sing-box log level. Per-node flags include Mihomo UDP and the two other cores’ TCP Fast Open settings. The target checks the option namespace and value. For a core upgrade, verify source tags and binding version, inspect option changes, update the matrix, then run the [compatibility suite](testing-strategy.md).
+Global extensions accept Mihomo log level, sniffer and GeoIP data mode, Xray log level and domain strategy, and sing-box log level. An explicit Mihomo data mode must agree with the [bound GeoIP file](resource-management.md). Per-node flags include Mihomo UDP and the two other cores’ TCP Fast Open settings. The target checks the option namespace and value. For a core upgrade, verify source tags and binding version, inspect option changes, update the matrix, then run the [compatibility suite](testing-strategy.md).
