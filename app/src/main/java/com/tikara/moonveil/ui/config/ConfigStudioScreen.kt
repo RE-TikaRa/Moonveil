@@ -348,6 +348,7 @@ internal enum class Section(val label: Int) {
     Outbounds(R.string.outbounds_title),
     Rules(R.string.nav_rules),
     Inbounds(R.string.inbounds_title),
+    Users(R.string.rule_user),
     Dns(R.string.settings_dns_title),
     Resources(R.string.provider_managed_title),
     Transforms(R.string.transforms_title),

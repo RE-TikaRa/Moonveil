@@ -121,14 +121,17 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             require(previous.credential == password) { "不同入站使用同名账户和不同密码 · $name" }
             return previous.id
         }
+        val defaults = if (mihomo) root.values("authentication").map {
+            require(':' in it) { "入站账户缺少密码" }
+            user(it.substringBefore(':'), it.substringAfter(':'))
+        } else emptyList()
         if (mihomo) {
-            val auth = root.values("authentication").map { user(it.substringBefore(':'), it.substringAfter(':')) }
             for ((key, type) in listOf("mixed-port" to InboundType.Mixed, "port" to InboundType.Http, "socks-port" to InboundType.Socks)) {
                 val port = root.optInt(key)
                 if (port > 0) {
                     val bind = if (root.optBoolean("allow-lan")) root.optString("bind-address", "*") else "127.0.0.1"
                     listeners += InboundDefinition(name = key, type = type, port = port,
-                        listenHost = if (bind == "*") "0.0.0.0" else bind, userIds = auth)
+                        listenHost = if (bind == "*") "0.0.0.0" else bind, userIds = defaults)
                 }
             }
         }
@@ -136,9 +139,15 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             val type = InboundType.entries.firstOrNull { it.name.equals(item.getString(kind), true) }
                 ?: error("无法转换入站 · ${item.getString(kind)}")
             val settings = if (xray) item.optJSONObject("settings") ?: JSONObject() else item
-            val auth = settings.objects("users").map {
-                user(it.getString(if (xray) "user" else "username"), it.getString(if (xray) "pass" else "password"))
+            val field = if (xray && settings.has("accounts")) "accounts" else "users"
+            val auth = when {
+                mihomo && !settings.has(field) -> defaults
+                xray && type != InboundType.Http && settings.string("auth") != "password" -> emptyList()
+                else -> settings.objects(field).map {
+                    user(it.getString(if (xray) "user" else "username"), it.getString(if (xray) "pass" else "password"))
+                }
             }
+            if (xray && settings.string("auth") == "password") require(auth.isNotEmpty()) { "入站缺少密码账户" }
             listeners += InboundDefinition(name = item.string(label) ?: "入站 ${listeners.size + 1}",
                 type = type, listenHost = item.optString("listen", "127.0.0.1"),
                 port = item.optInt(if (core == CoreType.SingBox) "listen_port" else "port"), userIds = auth)

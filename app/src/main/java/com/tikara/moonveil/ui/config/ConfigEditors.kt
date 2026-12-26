@@ -50,6 +50,7 @@ import com.tikara.moonveil.core.config.ScriptDefinition
 import com.tikara.moonveil.core.config.ScriptStage
 import com.tikara.moonveil.core.config.TlsOptions
 import com.tikara.moonveil.core.config.TransportOptions
+import com.tikara.moonveil.core.config.UserIdentity
 import com.tikara.moonveil.core.config.WireGuardOptions
 import com.tikara.moonveil.core.config.insertBeforeDefault
 import com.tikara.moonveil.core.config.members
@@ -96,6 +97,7 @@ internal fun LazyListScope.editorItems(
                     Section.Outbounds -> R.string.add_group
                     Section.Rules -> R.string.config_studio_add_rule
                     Section.Inbounds -> R.string.add_inbound
+                    Section.Users -> R.string.add_user
                     Section.Dns -> R.string.add_dns
                     Section.Transforms -> R.string.add_merge
                     else -> error(section)
@@ -171,8 +173,17 @@ internal fun LazyListScope.editorItems(
             }
             addRules(doc.routeRules, null)
         }
+        Section.Users -> items(doc.users, key = { it.id }) { user ->
+            val listeners = doc.inbounds.filter { user.id in it.userIds }.joinToString { it.name }
+            EditorItem(user.name, listeners.ifEmpty { stringResource(R.string.user_unassigned) }, { edit(Editor(section, user.id)) }) {
+                save(doc.copy(users = doc.users - user))
+            }
+        }
         Section.Inbounds -> items(doc.inbounds, key = { it.id }) { listener ->
-            EditorItem(listener.name, "${listener.type} · ${listener.listenHost}:${listener.port}", { edit(Editor(section, listener.id)) }) {
+            val users = doc.users.filter { it.id in listener.userIds }.joinToString { it.name }
+            val summary = if (listener.type == InboundType.Tun) "TUN" else
+                listOf("${listener.type} · ${listener.listenHost}:${listener.port}", users).filter(String::isNotEmpty).joinToString(" · ")
+            EditorItem(listener.name, summary, { edit(Editor(section, listener.id)) }) {
                 save(doc.copy(inbounds = doc.inbounds - listener))
             }
         }
@@ -246,6 +257,7 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
     val node = doc.nodes.find { it.id == editor.id }
     val outbound = doc.outbounds.find { it.id == editor.id }
     val inbound = doc.inbounds.find { it.id == editor.id }
+    val user = doc.users.find { it.id == editor.id }
     val server = doc.dns.servers.find { it.id == editor.id }
     val dnsRule = doc.dns.rules.find { it.id == editor.id }
     val merge = doc.merges.find { it.id == editor.id }
@@ -261,14 +273,14 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
         }
         return
     }
-    var name by remember { mutableStateOf(node?.name ?: outbound?.name ?: inbound?.name ?: server?.name
+    var name by remember { mutableStateOf(node?.name ?: outbound?.name ?: inbound?.name ?: user?.name ?: server?.name
         ?: merge?.name ?: script?.name.orEmpty()) }
     var address by remember { mutableStateOf(node?.server ?: inbound?.listenHost ?: server?.address
         ?: if (editor.section == Section.Inbounds) "127.0.0.1" else "") }
     var port by remember { mutableStateOf((node?.port ?: inbound?.port ?: if (editor.section == Section.Inbounds) 7890 else 1080).toString()) }
     var protocol by remember { mutableStateOf(node?.protocol ?: NodeProtocol.Socks) }
     var username by remember { mutableStateOf(node?.username.orEmpty()) }
-    val credential = remember { TextFieldState(node?.credential.orEmpty()) }
+    val credential = remember { TextFieldState((user?.credential ?: node?.credential).orEmpty()) }
     var cipher by remember { mutableStateOf(node?.cipher.orEmpty()) }
     var flow by remember { mutableStateOf(node?.flow.orEmpty()) }
     var useTls by remember { mutableStateOf(node?.tls?.enabled == true) }
@@ -294,6 +306,7 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
     var testUrl by remember { mutableStateOf(group?.testUrl.orEmpty()) }
     var listener by remember { mutableStateOf(inbound?.type ?: InboundType.Mixed) }
     var participate by remember { mutableStateOf(inbound?.routeRulesEnabled ?: true) }
+    var accounts by remember { mutableStateOf(inbound?.userIds.orEmpty()) }
     var via by remember { mutableStateOf(server?.outboundId) }
     var resolve by remember { mutableStateOf(dnsRule?.serverId ?: doc.dns.servers.firstOrNull()?.id) }
     var domain by remember { mutableStateOf(dnsRule?.condition?.valueText().orEmpty()) }
@@ -349,9 +362,14 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
                 }
                 doc.copy(outbounds = doc.outbounds.replace(outbound, value))
             }
+            Section.Users -> {
+                val value = (user ?: UserIdentity(name = title)).copy(name = title, credential = credential.text.toString())
+                doc.copy(users = doc.users.replace(user, value))
+            }
             Section.Inbounds -> {
                 val value = (inbound ?: InboundDefinition(name = title, type = listener)).copy(name = title,
                     type = listener, listenHost = address.trim(), port = if (listener == InboundType.Tun) 0 else port.toInt(),
+                    userIds = if (listener == InboundType.Tun) emptyList() else accounts,
                     routeRulesEnabled = listener == InboundType.Tun || participate)
                 doc.copy(inbounds = doc.inbounds.replace(inbound, value))
             }
@@ -385,7 +403,12 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (editor.section != Section.Dns || !secondary) {
-                    Field(if (editor.section == Section.Nodes) R.string.config_studio_node_name else R.string.config_studio_name, name) { name = it }
+                    val label = when (editor.section) {
+                        Section.Nodes -> R.string.config_studio_node_name
+                        Section.Users -> R.string.username
+                        else -> R.string.config_studio_name
+                    }
+                    Field(label, name) { name = it }
                 }
                 if (editor.section == Section.Nodes) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -402,6 +425,15 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
                     }
                     if (listener != InboundType.Tun) {
                         ListItem(trailingContent = { Switch(participate, { participate = it }) }) { Text(stringResource(R.string.use_rules)) }
+                        Text(stringResource(R.string.rule_user), style = MaterialTheme.typography.titleMedium)
+                        if (accounts.isEmpty()) Text(stringResource(R.string.inbound_no_auth), style = MaterialTheme.typography.bodySmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            doc.users.forEach { item ->
+                                FilterChip(item.id in accounts, {
+                                    accounts = if (item.id in accounts) accounts - item.id else accounts + item.id
+                                }, { Text(item.name) })
+                            }
+                        }
                     }
                 }
                 if (editor.section == Section.Nodes || editor.section == Section.Inbounds && listener != InboundType.Tun) {
@@ -409,8 +441,10 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
                     Field(R.string.config_studio_node_port, port) { port = it.filter(Char::isDigit) }
                 }
                 when (editor.section) {
+                    Section.Users -> OutlinedSecureTextField(credential, Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.password)) })
                     Section.Nodes -> {
-                        if (isAuth) Field(R.string.settings_webdav_username, username) { username = it }
+                        if (isAuth) Field(R.string.username, username) { username = it }
                         OutlinedSecureTextField(credential, Modifier.fillMaxWidth(),
                             label = { Text(stringResource(if (wireGuard) R.string.wg_private else R.string.node_secret)) })
                         if (wireGuard) {
@@ -504,7 +538,11 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
             Button(onClick = {
                 runCatching { apply().also { ConfigValidator.validate(it).requireValid() } }
                     .onSuccess(save).onFailure { error = it.message }
-            }, enabled = if (editor.section == Section.Dns && secondary) domain.isNotBlank() else name.isNotBlank()) {
+            }, enabled = when {
+                editor.section == Section.Dns && secondary -> domain.isNotBlank()
+                editor.section == Section.Users -> name.isNotBlank() && credential.text.isNotEmpty()
+                else -> name.isNotBlank()
+            }) {
                 Text(stringResource(R.string.profile_save))
             }
         },
