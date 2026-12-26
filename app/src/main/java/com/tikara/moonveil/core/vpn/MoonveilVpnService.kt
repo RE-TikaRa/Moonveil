@@ -3,110 +3,283 @@ package com.tikara.moonveil.core.vpn
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
-import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
+import com.tikara.moonveil.MainActivity
 import com.tikara.moonveil.R
-import com.tikara.moonveil.core.clash.NativeCore
+import com.tikara.moonveil.core.clash.clash
+import com.tikara.moonveil.core.config.PlatformNetworkPolicy
+import com.tikara.moonveil.core.engine.CoreRuntime
+import com.tikara.moonveil.core.engine.CoreRuntimeFactory
+import com.tikara.moonveil.core.engine.TunConfiguration
+import com.tikara.moonveil.core.model.CoreState
+import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
+import com.tikara.moonveil.core.profile.ProfileRepository
+import com.tikara.moonveil.core.profile.moonveilDataStore
+import com.tikara.moonveil.core.runtime.CoreSession
+import com.tikara.moonveil.core.runtime.CoreSessionStore
+import com.tikara.moonveil.core.runtime.RuntimeLog
+import com.tikara.moonveil.core.runtime.RuntimeMonitor
+import com.tikara.moonveil.core.runtime.RuntimeStatus
+import com.tikara.moonveil.core.runtime.StartRequest
 import java.io.File
+import java.net.ConnectException
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-private const val CONFIG_PATH_EXTRA = "config_path"
 private const val TUN_ENABLED_EXTRA = "tun_enabled"
-private const val CORE_DIR = "mihomo"
-private const val CORE_LIBRARY = "libmihomo.so"
+private const val PROFILE_ID_EXTRA = "profile_id"
 
 class MoonveilVpnService : VpnService() {
-    private var coreProcess: Process? = null
-    private var nativeCoreStarted = false
-    private var tunInterface: ParcelFileDescriptor? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sessionStore by lazy { CoreSessionStore(moonveilDataStore) }
+    private val pipeline by lazy { ConfigGenerationPipeline(this) }
+    private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    private var runtime: CoreRuntime? = null
+    private var tunnel: TunConfiguration? = null
+    private var active: CoreSession? = null
+    private var watcher: Job? = null
+    private var logs: HttpURLConnection? = null
+    private var currentStartId = 0
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        serviceScope.launch {
+            RuntimeLog.open(filesDir)
+            try {
+                for (command in commands) {
+                    try {
+                        command()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        reportFailure(error)
+                    }
+                }
+            } finally {
+                stopRuntime()
+            }
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        val action = intent?.action
+        if (action != ACTION_STOP) startForeground(NOTIFICATION_ID, createNotification())
+        commands.trySend {
+            currentStartId = startId
+            if (action == ACTION_STOP) {
+                stop(startId)
+            } else {
+                val request = when (action) {
+                    ACTION_START -> StartRequest(requireNotNull(intent.getStringExtra(PROFILE_ID_EXTRA)),
+                        intent.getBooleanExtra(TUN_ENABLED_EXTRA, false))
+                    ACTION_RELOAD -> active?.request
+                    else -> sessionStore.resumeRequest.first()
+                }
+                if (request == null) stop(startId) else switchTo(request)
+            }
         }
+        return if (action == ACTION_STOP) START_NOT_STICKY else START_STICKY
+    }
 
-        createNotificationChannel()
-        startForeground(NOTIFICATION_ID, createNotification())
-        intent?.getStringExtra(CONFIG_PATH_EXTRA)?.let(::startCore)
-        if (intent?.getBooleanExtra(TUN_ENABLED_EXTRA, false) == true) {
-            startTun()
-        }
-        return START_STICKY
+    override fun onRevoke() {
+        commands.trySend { stop(currentStartId) }
     }
 
     override fun onDestroy() {
-        coreProcess?.destroy()
-        coreProcess = null
-        if (nativeCoreStarted) {
-            NativeCore.nativeStop()
-            nativeCoreStarted = false
-        }
-        tunInterface?.close()
-        tunInterface = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        commands.close()
+        serviceScope.cancel()
         super.onDestroy()
     }
 
-    private fun startTun() {
-        if (tunInterface != null) return
-        tunInterface = Builder()
-            .setSession(getString(R.string.app_name))
-            .setMtu(9000)
-            .addAddress("198.18.0.1", 30)
-            .addRoute("0.0.0.0", 0)
-            .addDnsServer("198.18.0.2")
-            .establish()
-        tunInterface?.let { descriptor ->
-            NativeCore.nativeStartTun(
-                descriptor.fd,
-                "system",
-                "198.18.0.1/30",
-                "198.18.0.2",
-            )
+    private suspend fun stop(startId: Int) {
+        stopRuntime()
+        sessionStore.stopped()
+        RuntimeMonitor.publish(RuntimeStatus())
+        stopSelfResult(startId)
+    }
+
+    private suspend fun switchTo(request: StartRequest) {
+        val previous = active
+        RuntimeMonitor.publish(RuntimeMonitor.status.value.copy(state = CoreState.Starting, error = null))
+        if (request.tunEnabled) check(prepare(this) == null) { "请先授权 VPN" }
+        ProfileRepository(this).migrate()
+        val candidate = pipeline.generate(request)
+        stopRuntime()
+        try {
+            startRuntime(candidate)
+            sessionStore.save(request)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            stopRuntime()
+            if (previous != null) {
+                try {
+                    startRuntime(previous)
+                } catch (restore: Exception) {
+                    if (restore is CancellationException) throw restore
+                    stopRuntime()
+                    throw IllegalStateException("${error.message} · 恢复失败 · ${restore.message}", error)
+                }
+            }
+            throw error
+        }
+        previous?.let { File(it.configurationPath).parentFile?.deleteRecursively() }
+    }
+
+    private suspend fun startRuntime(session: CoreSession) {
+        val engine = CoreRuntimeFactory(this).create(session.coreType)
+        runtime = engine
+        if (session.tunEnabled) tunnel = establishTun(session.policy)
+        engine.start(session.configurationPath, tunnel)
+        if (session.coreType != CoreType.Xray) {
+            val controller = session.clash()
+            // Mihomo starts its HTTP listener asynchronously after parsing the configuration.
+            val ready = withTimeoutOrNull(5000) {
+                var version: String? = null
+                while (version == null) {
+                    try {
+                        version = controller.version()
+                    } catch (_: ConnectException) {
+                        delay(100)
+                    }
+                }
+                version
+            }
+            check(ready != null) { "本机控制器未启动" }
+            if (session.coreType == CoreType.Mihomo) {
+                val stream = controller.streamLogs()
+                logs = stream
+                serviceScope.launch {
+                    try {
+                        controller.readLogs(stream)
+                    } catch (error: Exception) {
+                        if (logs === stream) RuntimeLog.append("warning", error.message.orEmpty())
+                    } finally {
+                        stream.disconnect()
+                    }
+                }
+            }
+        }
+        val state = engine.state.value
+        check(state is CoreState.Running) { "核心未进入运行状态" }
+        active = session
+        RuntimeMonitor.publish(RuntimeStatus(state, session, System.currentTimeMillis()))
+        RuntimeLog.append("info", "${state.version} · ${session.name} · #${session.revision}")
+        updateNotification("${session.name} · ${state.version}")
+        watcher = serviceScope.launch {
+            val failure = engine.state.first { it is CoreState.Failed } as CoreState.Failed
+            commands.trySend {
+                if (runtime === engine) {
+                    stopRuntime()
+                    reportFailure(IllegalStateException(failure.message))
+                }
+            }
         }
     }
 
-    private fun startCore(configuration: String) {
-        if (coreProcess?.isAlive == true || nativeCoreStarted) return
+    private suspend fun reportFailure(error: Exception) {
+        val message = RuntimeLog.redact(error.message ?: getString(R.string.vpn_service_notification_error))
+        RuntimeLog.append("error", message)
+        val session = active
+        if (session == null) {
+            RuntimeMonitor.publish(RuntimeStatus(CoreState.Failed(message), error = message))
+            sessionStore.stopped()
+            stopSelfResult(currentStartId)
+        } else {
+            RuntimeMonitor.publish(RuntimeMonitor.status.value.copy(state = requireNotNull(runtime).state.value,
+                session = session, error = message))
+            updateNotification(session.name)
+        }
+    }
 
-        val home = File(filesDir, CORE_DIR).apply { mkdirs() }
-        val nativeResult = runCatching {
-            NativeCore.nativeStart(home.absolutePath, configuration)
-        }.getOrDefault(-1)
-        if (nativeResult == 0) {
-            nativeCoreStarted = true
+    private fun stopRuntime() {
+        watcher?.cancel()
+        watcher = null
+        val stream = logs
+        logs = null
+        stream?.disconnect()
+        try {
+            runtime?.stop()
+        } finally {
+            runtime = null
+            active = null
+            tunnel?.descriptor?.close()
+            tunnel = null
+        }
+    }
+
+    private fun establishTun(policy: PlatformNetworkPolicy): TunConfiguration {
+        val builder = Builder().setSession(getString(R.string.app_name)).setMtu(9000)
+        for (prefix in policy.tunAddresses) {
+            builder.addAddress(prefix.substringBefore('/'), prefix.substringAfter('/').toInt())
+        }
+        if (policy.ipv4Enabled) builder.route("0.0.0.0", policy.localNetworkBypass,
+            "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")
+        if (policy.ipv6Enabled) builder.route("::", policy.localNetworkBypass, "fc00::/7", "fe80::/10")
+        for (address in policy.tunDns) {
+            builder.addDnsServer(address)
+            if (policy.localNetworkBypass && ':' in address) builder.addRoute(address, 128)
+        }
+        val allowed = policy.allowedApplications - packageName
+        val denied = if (policy.allowedApplications.isEmpty()) policy.disallowedApplications + packageName else emptySet()
+        require(allowed.isNotEmpty() || denied.isNotEmpty()) { "允许列表中没有可代理的应用" }
+        allowed.forEach(builder::addAllowedApplication)
+        denied.forEach(builder::addDisallowedApplication)
+        return TunConfiguration(
+            descriptor = requireNotNull(builder.establish()) { "无法建立 VPN，请检查授权" },
+            stack = "system",
+            gateway = policy.tunAddresses.joinToString(","),
+            dns = policy.tunDns.joinToString(","),
+            allowedApplications = allowed,
+            disallowedApplications = denied,
+        )
+    }
+
+    private fun Builder.route(default: String, bypass: Boolean, vararg local: String) {
+        if (!bypass) {
+            addRoute(default, 0)
+            return
+        }
+        val excluded = local.map { InetAddress.getByName(it.substringBefore('/')) to it.substringAfter('/').toInt() }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            addRoute(default, 0)
+            excluded.forEach { (address, length) -> excludeRoute(android.net.IpPrefix(address, length)) }
             return
         }
 
-        val executable = File(filesDir, "$CORE_DIR/$CORE_LIBRARY")
-        executable.parentFile?.mkdirs()
-        if (!executable.exists()) {
-            File(applicationInfo.nativeLibraryDir, CORE_LIBRARY).inputStream().use { input ->
-                executable.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+        // Android 12 accepts only positive routes. Split paths down to each excluded prefix.
+        fun include(bytes: ByteArray, length: Int, skips: List<Pair<InetAddress, Int>>) {
+            if (skips.isEmpty()) {
+                addRoute(InetAddress.getByAddress(bytes), length)
+                return
             }
+            if (skips.any { it.second == length }) return
+            val offset = length / 8
+            val mask = 128 shr (length % 8)
+            val (low, high) = skips.partition { (address, _) -> address.address[offset].toInt() and mask == 0 }
+            include(bytes, length + 1, low)
+            val upper = bytes.copyOf()
+            upper[offset] = (upper[offset].toInt() or mask).toByte()
+            include(upper, length + 1, high)
         }
-        executable.setExecutable(true, false)
-
-        coreProcess = ProcessBuilder(
-            executable.absolutePath,
-            "-d", home.absolutePath,
-            "-f", configuration,
-            "-ext-ctl", "127.0.0.1:9090",
-        )
-            .directory(home)
-            .redirectErrorStream(true)
-            .start()
-        Thread {
-            coreProcess?.inputStream?.bufferedReader()?.use { reader ->
-                while (reader.readLine() != null) {
-                }
-            }
-        }.start()
+        include(InetAddress.getByName(default).address, 0, excluded)
     }
 
     private fun createNotificationChannel() {
@@ -120,11 +293,33 @@ class MoonveilVpnService : VpnService() {
         )
     }
 
-    private fun createNotification(): Notification =
+    private fun updateNotification(message: String) {
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, createNotification(message))
+    }
+
+    private fun createNotification(
+        text: String = getString(R.string.vpn_service_notification_text),
+    ): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.moonveil_icon)
             .setContentTitle(getString(R.string.vpn_service_notification_title))
-            .setContentText(getString(R.string.vpn_service_notification_text))
+            .setContentText(text)
+            .addAction(
+                NotificationCompat.Action(
+                    R.drawable.moonveil_icon,
+                    getString(R.string.vpn_service_notification_stop),
+                    PendingIntent.getService(
+                        this,
+                        NOTIFICATION_ID,
+                        stopIntent(this),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                ),
+            )
+            .setContentIntent(PendingIntent.getActivity(
+                this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+            ))
             .setOngoing(true)
             .build()
 
@@ -133,15 +328,15 @@ class MoonveilVpnService : VpnService() {
         private const val NOTIFICATION_ID = 1001
         const val ACTION_START = "com.tikara.moonveil.action.START_VPN"
         const val ACTION_STOP = "com.tikara.moonveil.action.STOP_VPN"
+        const val ACTION_RELOAD = "com.tikara.moonveil.action.RELOAD_VPN"
 
-        fun startIntent(context: Context): Intent =
+        fun startIntent(context: Context, request: StartRequest): Intent =
             Intent(context, MoonveilVpnService::class.java).setAction(ACTION_START)
+                .putExtra(PROFILE_ID_EXTRA, request.profileId)
+                .putExtra(TUN_ENABLED_EXTRA, request.tunEnabled)
 
-        fun startProxyIntent(context: Context, configuration: String): Intent =
-            startIntent(context).putExtra(CONFIG_PATH_EXTRA, configuration)
-
-        fun startTunIntent(context: Context, configuration: String): Intent =
-            startProxyIntent(context, configuration).putExtra(TUN_ENABLED_EXTRA, true)
+        fun reloadIntent(context: Context): Intent =
+            Intent(context, MoonveilVpnService::class.java).setAction(ACTION_RELOAD)
 
         fun stopIntent(context: Context): Intent =
             Intent(context, MoonveilVpnService::class.java).setAction(ACTION_STOP)
