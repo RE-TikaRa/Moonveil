@@ -5,6 +5,7 @@ data class ProxyGroup(
     val type: String,
     val now: String?,
     val proxies: List<String>,
+    val delays: Map<String, Long> = emptyMap(),
 )
 
 data class RuleInfo(
@@ -22,11 +23,28 @@ data class ConnectionInfo(
     val rule: String,
     val upload: Long,
     val download: Long,
+    val host: String = "",
+    val destinationIp: String = "",
+    val destinationPort: Int = 0,
+    val packageName: String = "",
+    val processPath: String = "",
+    val network: String = "",
+    val startedAt: String = "",
 )
 
 data class LogEntry(
     val level: String,
     val message: String,
+    val timestamp: Long = System.currentTimeMillis(),
+)
+
+data class CoreStatistics(
+    val upload: Long = 0,
+    val download: Long = 0,
+    val memory: Long? = null,
+    val uptimeSeconds: Long? = null,
+    val inbounds: List<String> = emptyList(),
+    val outbounds: List<String> = emptyList(),
 )
 
 data class ProviderInfo(

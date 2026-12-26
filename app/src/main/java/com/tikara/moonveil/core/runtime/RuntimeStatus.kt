@@ -1,0 +1,87 @@
+package com.tikara.moonveil.core.runtime
+
+import com.tikara.moonveil.core.model.CoreState
+import com.tikara.moonveil.core.model.LogEntry
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+
+data class RuntimeStatus(
+    val state: CoreState = CoreState.Stopped,
+    val session: CoreSession? = null,
+    val startedAt: Long? = null,
+    val error: String? = null,
+)
+
+object RuntimeMonitor {
+    private val current = MutableStateFlow(RuntimeStatus())
+    val status = current.asStateFlow()
+
+    fun publish(value: RuntimeStatus) {
+        current.value = value
+    }
+}
+
+object RuntimeLog {
+    private const val MAX_ENTRIES = 500
+    private val history = MutableStateFlow<List<LogEntry>>(emptyList())
+    val entries = history.asStateFlow()
+    private var journal: File? = null
+
+    private val endpoint = Regex("""(?i)\b[a-z][\w+.-]*://\S+""")
+    private val secret = Regex("""(?i)(authorization|secret|password|passwd|token|uuid|private[-_]?key|cookie)["']?\s*[:=]\s*[^\r\n]+""")
+    private val identifier = Regex("""(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b""")
+
+    fun redact(text: String): String = text.take(2048)
+        .replace(endpoint, "[URL]")
+        .replace(secret) { "${it.groupValues[1]}=[…]" }
+        .replace(identifier, "[ID]")
+
+    @Synchronized
+    fun open(directory: File) {
+        if (journal != null) return
+        val file = File(directory, "runtime.jsonl")
+        journal = file
+        if (!file.isFile) return
+        val saved = file.useLines { lines ->
+            lines.mapNotNull { line ->
+                runCatching {
+                    val item = JSONObject(line)
+                    LogEntry(item.getString("level"), item.getString("message"), item.getLong("time"))
+                }.getOrNull()
+            }.toList()
+        }
+        history.value = (saved + history.value).takeLast(MAX_ENTRIES)
+    }
+
+    @Synchronized
+    fun append(level: String, message: String) {
+        val entry = LogEntry(level.lowercase(), redact(message))
+        history.value = (history.value + entry).takeLast(MAX_ENTRIES)
+        val file = journal ?: return
+        try {
+            if (file.length() > 1024 * 1024) {
+                file.bufferedWriter().use { output ->
+                    history.value.takeLast(200).forEach { output.write(serialize(it)) }
+                }
+            } else {
+                file.appendText(serialize(entry))
+            }
+        } catch (error: java.io.IOException) {
+            android.util.Log.w("Moonveil", "Log journal unavailable", error)
+        }
+    }
+
+    private fun serialize(entry: LogEntry): String = JSONObject()
+        .put("level", entry.level)
+        .put("message", entry.message)
+        .put("time", entry.timestamp)
+        .toString() + "\n"
+
+    @Synchronized
+    fun clear() {
+        journal?.delete()
+        history.value = emptyList()
+    }
+}
