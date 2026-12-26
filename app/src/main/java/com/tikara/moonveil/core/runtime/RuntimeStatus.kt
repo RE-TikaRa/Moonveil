@@ -64,12 +64,16 @@ object RuntimeLog {
     private var journal: File? = null
 
     private val endpoint = Regex("""(?i)\b[a-z][\w+.-]*://\S+""")
-    private val secret = Regex("""(?i)(authorization|secret|password|passwd|token|uuid|private[-_]?key|cookie)["']?\s*[:=]\s*[^\r\n]+""")
+    private val secret = Regex("""(?i)\b(authorization|(?:controller[-_]?)?secret|(?:webdav[-_]?)?password|passwd|pass|(?:access[-_]?)?token|uuid|credential|private[-_]?key|pre[-_]?shared[-_]?key|secret[-_]?key|api[-_]?key|cookie|headers?)["']?\s*[:=]\s*[^\r\n]+""")
+    private val identity = Regex("""(?i)\bAGE-SECRET-KEY-[a-z0-9-]+""")
+    private val privatePath = Regex("""/data/(?:user(?:_de)?/\d+|data)/[^\s"'<>]+""")
     private val identifier = Regex("""(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b""")
 
     fun redact(text: String): String = text.take(2048)
         .replace(endpoint, "[URL]")
         .replace(secret) { "${it.groupValues[1]}=[…]" }
+        .replace(identity, "[…]")
+        .replace(privatePath, "[路径]")
         .replace(identifier, "[ID]")
 
     @Synchronized
@@ -78,15 +82,19 @@ object RuntimeLog {
         val file = File(directory, "runtime.jsonl")
         journal = file
         if (!file.isFile) return
-        val saved = file.useLines { lines ->
-            lines.mapNotNull { line ->
-                runCatching {
-                    val item = JSONObject(line)
-                    LogEntry(item.getString("level"), item.getString("message"), item.getLong("time"))
-                }.getOrNull()
-            }.toList()
+        try {
+            val saved = file.useLines { lines ->
+                lines.mapNotNull { line ->
+                    runCatching {
+                        val item = JSONObject(line)
+                        LogEntry(item.getString("level"), redact(item.getString("message")), item.getLong("time"))
+                    }.getOrNull()
+                }.toList()
+            }
+            history.value = (saved + history.value).takeLast(MAX_ENTRIES)
+        } catch (error: java.io.IOException) {
+            android.util.Log.w("Moonveil", "Log journal unavailable", error)
         }
-        history.value = (saved + history.value).takeLast(MAX_ENTRIES)
     }
 
     @Synchronized

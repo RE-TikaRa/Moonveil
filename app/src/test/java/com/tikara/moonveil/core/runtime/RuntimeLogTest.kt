@@ -1,0 +1,35 @@
+package com.tikara.moonveil.core.runtime
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+class RuntimeLogTest {
+    @Test
+    fun knownSecretFieldsAndIdentityTextAreMaskedBeforeExport() {
+        val raw = """
+            Authorization: Bearer sample1
+            {"credential":"sample2","name":"local"}
+            private-key: sample3
+            pre_shared_key = sample4
+            controllerSecret: sample5
+            secretKey: sample6
+            webDavPassword: sample7
+            access_token=sample8
+            AGE-SECRET-KEY-PQ-1SAMPLE9
+            {"headers":{"X-Key":"sample10"}}
+        """.trimIndent()
+        val safe = RuntimeLog.redact(raw)
+        assertFalse(safe.contains("sample", ignoreCase = true))
+        assertEquals(raw.lines().size, safe.lines().size)
+        assertEquals(safe, RuntimeLog.redact(safe))
+    }
+
+    @Test
+    fun diagnosticsKeepFieldPathsButOmitPrivateStorageAndSourceLocations() {
+        val message = "nodes[1].port · /data/user/0/com.tikara.moonveil/files/raw/file.json · " +
+            "https://example.org/profile?key=sample · 01234567-89ab-cdef-0123-456789abcdef"
+        assertEquals("nodes[1].port · [路径] · [URL] · [ID]", RuntimeLog.redact(message))
+        assertEquals("bypass: enabled", RuntimeLog.redact("bypass: enabled"))
+    }
+}

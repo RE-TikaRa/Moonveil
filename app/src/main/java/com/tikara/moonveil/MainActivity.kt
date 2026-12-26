@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import com.tikara.moonveil.core.model.CoreState
+import com.tikara.moonveil.core.backup.BackupRepository
+import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeStatus
 import com.tikara.moonveil.core.runtime.StartRequest
 import com.tikara.moonveil.core.settings.AppSettingsFactory
@@ -54,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -87,6 +90,7 @@ import com.tikara.moonveil.ui.access.AppAccessScreen
 import com.tikara.moonveil.ui.provider.ProviderScreen
 import com.tikara.moonveil.ui.config.ConfigStudioScreen
 import com.tikara.moonveil.ui.diagnostics.DiagnosticsScreen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,15 +98,26 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private var subscription by mutableStateOf<Profile?>(null)
     private var action by mutableStateOf<String?>(null)
+    private var startupError by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null || savedInstanceState.getBoolean("pendingIntent")) handleIntent(intent)
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            com.tikara.moonveil.core.runtime.RuntimeLog.open(filesDir)
-            com.tikara.moonveil.core.backup.BackupRepository(applicationContext).recoverPendingRestore()
-            ProfileRepository(applicationContext).migrate()
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    RuntimeLog.open(filesDir)
+                    BackupRepository(applicationContext).recoverPendingRestore()
+                    ProfileRepository(applicationContext).migrate()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val message = RuntimeLog.redact(error.message ?: error.javaClass.simpleName)
+                withContext(Dispatchers.IO) { RuntimeLog.append("error", message) }
+                startupError = message
+            }
         }
         setContent {
             val preferences: AppSettingsViewModel = viewModel(factory = AppSettingsFactory(applicationContext))
@@ -113,6 +128,16 @@ class MainActivity : ComponentActivity() {
                 else -> isSystemInDarkTheme()
             }
             MoonveilTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) {
+                startupError?.let { message ->
+                    AlertDialog(
+                        onDismissRequest = { startupError = null },
+                        title = { Text(stringResource(R.string.startup_data_error)) },
+                        text = { Text(message) },
+                        confirmButton = {
+                            TextButton(onClick = { startupError = null }) { Text(stringResource(R.string.profile_editor_close)) }
+                        },
+                    )
+                }
                 MoonveilApp(settings.tunEnabled, subscription, action) {
                     subscription = null
                     action = null
@@ -179,9 +204,9 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
         mutableStateOf(MoonveilDestination.Home.name)
     }
     val selectedDestination = MoonveilDestination.valueOf(selectedDestinationName)
-    var home by rememberSaveable { mutableStateOf(R.string.nav_status) }
-    var config by rememberSaveable { mutableStateOf(R.string.nav_config_studio) }
-    var tools by rememberSaveable { mutableStateOf(R.string.nav_connections) }
+    var home by rememberSaveable { mutableIntStateOf(R.string.nav_status) }
+    var config by rememberSaveable { mutableIntStateOf(R.string.nav_config_studio) }
+    var tools by rememberSaveable { mutableIntStateOf(R.string.nav_connections) }
     LaunchedEffect(action) {
         when (action) {
             ACTION_PROXY -> {
@@ -376,7 +401,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
 private fun PacExport(proxies: List<LocalProxy>) {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
-    var selection by remember(proxies) { mutableStateOf(0) }
+    var selection by remember(proxies) { mutableIntStateOf(0) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     var error by rememberSaveable { mutableStateOf(false) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ns-proxy-autoconfig")) { uri ->

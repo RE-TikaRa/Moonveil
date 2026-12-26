@@ -12,6 +12,7 @@
     <string name="control_no_profile">请在应用中选择配置并启动一次。</string>
     <string name="control_resume">将使用上次的配置和运行模式重新连接。</string>
     <string name="nav_home">首页</string>
+    <string name="startup_data_error">启动时未能完成数据恢复或迁移</string>
     <string name="nav_proxy">代理</string>
     <string name="nav_profiles">配置</string>
     <string name="nav_settings">设置</string>
