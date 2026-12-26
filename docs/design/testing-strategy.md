@@ -10,6 +10,8 @@ Run the root Gradle wrapper in the Android build environment described in the [p
 
 [Local tests](../../app/src/test/java/com/tikara/moonveil/core) use JUnit with a JVM JSON implementation. [Android integration tests](../../app/src/androidTest/java/com/tikara/moonveil/core/AndroidIntegrationTest.kt) require an arm64 target with the installed package. On a designated test device run `.\gradlew.bat connectedDebugAndroidTest`. The Android suite uses disposable configuration files and an in-memory database. It never requests VPN permission or replaces the active library.
 
+For Windows [host integration tests](../../app/src/hostTest/kotlin/com/tikara/moonveil/core/CoreTrafficTest.kt), add `-PhostChecks` to the root build command. The native build prepares the three Windows executables in the JVM temporary directory alongside the Android build. The tests allocate loopback ports, generate and check each configuration, start the real core, observe local proxy requests and query the controller. The same traffic sequence runs after native reimport. The tests stop their processes before returning.
+
 Record the build revision, pinned core versions, ABI, API, mode, network family and observed outcome. Distinguish compilation, parser success, controller readiness, actual traffic and system VPN routing. Absence of a device or a compatible server leaves the corresponding result unverified.
 
 ## Model and persistence

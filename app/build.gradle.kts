@@ -10,11 +10,17 @@ plugins {
 val coreVersionsFile = rootProject.file("gradle/core-versions.properties")
 val coreVersions = Properties().apply { coreVersionsFile.inputStream().use { load(it) } }
 val libbox = file("libs/libbox-${coreVersions.getProperty("singBox").removePrefix("v")}.aar")
+val hostChecks = providers.gradleProperty("hostChecks").isPresent
+val hostCores = File(System.getProperty("java.io.tmpdir"), "moonveil-core-build")
 
 val prepareCores = tasks.register<Exec>("prepareCores") {
     inputs.files(coreVersionsFile, rootProject.fileTree("native"), rootProject.fileTree("scripts"))
     outputs.dir(file("native/arm64-v8a"))
     commandLine("pwsh", "-File", rootProject.file("scripts/build-core-binaries.ps1"))
+    if (hostChecks) {
+        args("-HostChecks", "-BuildRoot", hostCores)
+        outputs.files(listOf("mihomo", "xray", "sing-box").map { hostCores.resolve("$it.exe") })
+    }
 }
 
 val prepareLibbox = tasks.register<Exec>("prepareLibbox") {
@@ -24,6 +30,14 @@ val prepareLibbox = tasks.register<Exec>("prepareLibbox") {
 }
 
 tasks.named("preBuild").configure { dependsOn(prepareCores, prepareLibbox) }
+
+if (hostChecks) {
+    android.sourceSets.named("test") { kotlin.directories.add("src/hostTest/kotlin") }
+    tasks.withType<Test>().configureEach {
+        systemProperty("moonveil.hostCores", hostCores.absolutePath)
+        inputs.files(prepareCores)
+    }
+}
 
 android {
     namespace = "com.tikara.moonveil"
