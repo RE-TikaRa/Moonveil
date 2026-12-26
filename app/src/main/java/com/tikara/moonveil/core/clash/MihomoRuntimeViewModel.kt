@@ -2,116 +2,146 @@ package com.tikara.moonveil.core.clash
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.tikara.moonveil.core.settings.AppSettings
-import com.tikara.moonveil.core.settings.AppSettingsStore
 import com.tikara.moonveil.core.model.ConnectionInfo
-import com.tikara.moonveil.core.model.LogEntry
+import com.tikara.moonveil.core.model.CoreStatistics
+import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.model.ProviderInfo
 import com.tikara.moonveil.core.model.ProxyGroup
 import com.tikara.moonveil.core.model.RuleInfo
-import com.tikara.moonveil.core.model.ProviderInfo
+import com.tikara.moonveil.core.runtime.CoreSession
+import com.tikara.moonveil.core.runtime.RuntimeLog
+import com.tikara.moonveil.core.runtime.RuntimeMonitor
+import com.tikara.moonveil.core.xray.XrayCommandController
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+enum class RuntimePage { Groups, Connections, Rules, Providers }
 
 data class MihomoRuntimeState(
+    val core: CoreType? = null,
     val loading: Boolean = false,
     val groups: List<ProxyGroup> = emptyList(),
+    val mode: String? = null,
     val rules: List<RuleInfo> = emptyList(),
     val connections: List<ConnectionInfo> = emptyList(),
-    val logs: List<LogEntry> = emptyList(),
+    val statistics: CoreStatistics = CoreStatistics(),
     val providers: List<ProviderInfo> = emptyList(),
     val error: String? = null,
 )
 
-class MihomoRuntimeViewModel(
-    private val settingsStore: AppSettingsStore,
-) : ViewModel() {
-    private val _state = MutableStateFlow(MihomoRuntimeState())
-    val state: StateFlow<MihomoRuntimeState> = _state.asStateFlow()
+class MihomoRuntimeViewModel(private val libraries: File) : ViewModel() {
+    private val current = MutableStateFlow(MihomoRuntimeState())
+    val state = current.asStateFlow()
+    val logs = RuntimeLog.entries
+    private var page: RuntimePage? = null
+    private var refreshJob: Job? = null
 
-    private val settings = settingsStore.settings.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = AppSettings(),
-    )
-
-    private fun controller(): MihomoController = MihomoControllerClient(
-        baseUrl = settings.value.controllerAddress,
-        secret = settings.value.controllerSecret,
-    )
-
-    fun refresh() {
+    init {
         viewModelScope.launch {
-            _state.value = _state.value.copy(loading = true, error = null)
-            runCatching {
-                val activeController = controller()
-                val groups = activeController.proxyGroups()
-                val rules = activeController.rules()
-                val connections = activeController.connections()
-                val logs = activeController.logs()
-                val providers = activeController.providers()
-                _state.value = MihomoRuntimeState(
-                    groups = groups,
-                    rules = rules,
-                    connections = connections,
-                    logs = logs,
-                    providers = providers,
-                )
-            }.onFailure { error ->
-                _state.value = _state.value.copy(
-                    loading = false,
-                    error = error.message ?: "Mihomo Controller unavailable",
-                )
+            RuntimeMonitor.status.map { it.session }.distinctUntilChanged().collect { session ->
+                refreshJob?.cancel()
+                current.value = MihomoRuntimeState(core = session?.coreType)
+                if (session != null) refresh()
             }
         }
     }
 
-    fun selectProxy(group: String, proxy: String) {
-        viewModelScope.launch {
-            runCatching { controller().selectProxy(group, proxy) }
-                .onSuccess { refresh() }
-                .onFailure { error ->
-                    _state.value = _state.value.copy(
-                        error = error.message ?: "Unable to select proxy",
+    fun show(section: RuntimePage) {
+        page = section
+        refresh()
+    }
+
+    fun refresh() {
+        val section = page ?: return
+        refreshJob?.cancel()
+        refreshJob = perform { session ->
+            current.update { it.copy(loading = true, error = null) }
+            val result = if (session.coreType == CoreType.Xray) {
+                if (section == RuntimePage.Providers) {
+                    current.value.copy(providers = emptyList())
+                } else {
+                    val snapshot = xray(session).dashboard()
+                    current.value.copy(groups = snapshot.groups, rules = snapshot.rules, statistics = snapshot.stats)
+                }
+            } else {
+                val client = session.clash()
+                when (section) {
+                    RuntimePage.Groups -> current.value.copy(
+                        groups = client.proxyGroups(),
+                        mode = JSONObject(client.currentConfiguration()).optString("mode").lowercase(),
+                    )
+                    RuntimePage.Rules -> current.value.copy(rules = client.rules())
+                    RuntimePage.Connections -> {
+                        val (statistics, connections) = client.connectionSnapshot()
+                        current.value.copy(connections = connections, statistics = statistics)
+                    }
+                    RuntimePage.Providers -> current.value.copy(
+                        providers = if (session.coreType == CoreType.Mihomo) client.providers() else emptyList(),
                     )
                 }
+            }
+            if (RuntimeMonitor.status.value.session == session && section == page) {
+                current.value = result.copy(core = session.coreType, loading = false)
+            }
         }
     }
 
-    fun setMode(mode: String) {
-        viewModelScope.launch {
-            runCatching { controller().setMode(mode) }
-                .onSuccess { refresh() }
-                .onFailure { error ->
-                    _state.value = _state.value.copy(
-                        error = error.message ?: "Unable to change proxy mode",
-                    )
+    fun selectProxy(group: String, proxy: String) = change { session ->
+        if (session.coreType == CoreType.Xray) xray(session).select(group, proxy)
+        else session.clash().selectProxy(group, proxy)
+    }
+
+    fun testDelay(group: String, proxy: String) {
+        perform { session ->
+            val delay = session.clash().delay(proxy)
+            if (RuntimeMonitor.status.value.session == session) {
+                current.update { state ->
+                    state.copy(groups = state.groups.map {
+                        if (it.name == group) it.copy(delays = it.delays + (proxy to delay)) else it
+                    }, error = null)
                 }
+            }
         }
     }
 
-    fun closeConnection(id: String) {
-        viewModelScope.launch {
-            runCatching { controller().closeConnection(id) }
-                .onSuccess { refresh() }
-                .onFailure { error ->
-                    _state.value = _state.value.copy(
-                        error = error.message ?: "Unable to close connection",
-                    )
-                }
+    fun setMode(mode: String) = change { it.clash().setMode(mode) }
+    fun closeConnection(id: String) = change { it.clash().closeConnection(id) }
+    fun closeAll() = change { it.clash().closeAll() }
+    fun updateProvider(type: String, name: String) = change { it.clash().updateProvider(type, name) }
+    fun restartLogger() = change { xray(it).restartLogger() }
+
+    private fun change(operation: suspend (CoreSession) -> Unit) {
+        perform { session ->
+            operation(session)
+            if (RuntimeMonitor.status.value.session == session) refresh()
         }
     }
 
-    fun updateProvider(type: String, name: String) {
-        viewModelScope.launch {
-            runCatching { controller().updateProvider(type, name) }
-                .onSuccess { refresh() }
-                .onFailure { error ->
-                    _state.value = _state.value.copy(error = error.message ?: "Unable to update provider")
-                }
+    private fun perform(operation: suspend (CoreSession) -> Unit): Job = viewModelScope.launch {
+        val session = RuntimeMonitor.status.value.session ?: return@launch
+        try {
+            operation(session)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (RuntimeMonitor.status.value.session == session) {
+                current.update { it.copy(loading = false, error = RuntimeLog.redact(error.message.orEmpty())) }
+            }
         }
     }
+
+    private fun xray(session: CoreSession) = XrayCommandController(libraries, File(session.configurationPath))
+}
+
+internal fun CoreSession.clash(): MihomoControllerClient {
+    check(coreType != CoreType.Xray) { "Xray 使用 gRPC 控制接口" }
+    return MihomoControllerClient("http://$controllerAddress", controllerSecret)
 }
