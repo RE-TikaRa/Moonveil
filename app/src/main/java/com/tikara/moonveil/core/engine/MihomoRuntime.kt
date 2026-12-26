@@ -28,7 +28,9 @@ internal class MihomoRuntime : CoreRuntime {
             check(result == 0) { "Mihomo 启动失败 · $result" }
             started = true
             if (tun != null) {
-                val status = NativeCore.nativeStartTun(tun.descriptor.fd, tun.stack, tun.gateway, tun.dns)
+                // sing-tun takes ownership of the descriptor and closes it with the listener.
+                val fd = tun.descriptor.dup().detachFd()
+                val status = NativeCore.nativeStartTun(fd, tun.stack, tun.gateway, tun.dns)
                 check(status == 0) { "Mihomo TUN 启动失败 · $status" }
             }
             current.value = CoreState.Running("Mihomo ${BuildConfig.MIHOMO_VERSION}")

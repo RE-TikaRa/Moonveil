@@ -150,7 +150,7 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
                 val stream = requireNotNull(resolver.openOutputStream(destination, "wt"))
                 stream.bufferedWriter().use { it.write(json.toString(2)) }
             } finally {
-                file.parentFile?.deleteRecursively()
+                pipeline.release(session)
             }
         }
     }

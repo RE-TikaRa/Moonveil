@@ -41,6 +41,7 @@ import org.json.JSONObject
 class ConfigGenerationPipeline(context: Context) {
     private val app = context.applicationContext
     private val repository = ConfigRepository(app)
+    private val artifacts = File(app.noBackupFilesDir, "artifacts")
     private val nativeValidator = NativeConfigValidator(app)
     private val scripts = QuickJsScriptEngine()
 
@@ -88,16 +89,22 @@ class ConfigGenerationPipeline(context: Context) {
         val document = requireNotNull(repository.find(request.profileId)) { "找不到要启动的配置" }
         val raw = document.nativeSnapshotId?.let { repository.raw(document) }
         require(document.source == null || raw != null) { "请先更新订阅" }
-        val root = File(app.filesDir, "artifacts").apply { mkdirs() }
-        val staging = Files.createTempDirectory(root.toPath(), "staging-").toFile()
+        artifacts.mkdirs()
+        val staging = Files.createTempDirectory(artifacts.toPath(), "staging-").toFile()
         try {
             val session = build(document, raw, request.tunEnabled, staging)
-            val active = File(root, "${document.id}-${document.revision}-${staging.name.removePrefix("staging-")}")
+            val active = File(artifacts, "${document.id}-${document.revision}-${staging.name.removePrefix("staging-")}")
             Files.move(staging.toPath(), active.toPath(), StandardCopyOption.ATOMIC_MOVE)
             session.copy(configurationPath = File(active, File(session.configurationPath).name).absolutePath)
         } finally {
             if (staging.exists()) staging.deleteRecursively()
         }
+    }
+
+    internal fun release(session: CoreSession) {
+        val directory = requireNotNull(File(session.configurationPath).parentFile)
+        require(directory.parentFile == artifacts && directory.name.startsWith("${session.profileId}-${session.revision}-"))
+        if (!directory.deleteRecursively()) RuntimeLog.append("warning", "无法移除已结束的运行配置")
     }
 
     private suspend fun build(

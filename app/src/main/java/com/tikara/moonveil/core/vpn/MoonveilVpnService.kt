@@ -26,7 +26,6 @@ import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.RuntimeStatus
 import com.tikara.moonveil.core.runtime.StartRequest
-import java.io.File
 import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.InetAddress
@@ -73,7 +72,9 @@ class MoonveilVpnService : VpnService() {
                     }
                 }
             } finally {
-                stopRuntime()
+                val session = active
+                closeSession()
+                if (session != null && RuntimeMonitor.status.value.session === session) RuntimeMonitor.publish(RuntimeStatus())
             }
         }
     }
@@ -109,7 +110,7 @@ class MoonveilVpnService : VpnService() {
     }
 
     private suspend fun stop(startId: Int) {
-        stopRuntime()
+        closeSession()
         sessionStore.stopped()
         RuntimeMonitor.publish(RuntimeStatus())
         stopSelfResult(startId)
@@ -122,26 +123,27 @@ class MoonveilVpnService : VpnService() {
         com.tikara.moonveil.core.backup.BackupRepository(this).recoverPendingRestore()
         ProfileRepository(this).migrate()
         val candidate = pipeline.generate(request)
-        stopRuntime()
         try {
+            stopRuntime()
             startRuntime(candidate)
             sessionStore.save(request)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (error: Exception) {
             stopRuntime()
+            if (error is CancellationException) throw error
             if (previous != null) {
                 try {
                     startRuntime(previous)
                 } catch (restore: Exception) {
-                    if (restore is CancellationException) throw restore
                     stopRuntime()
+                    if (restore is CancellationException) throw restore
                     throw IllegalStateException("${error.message} · 恢复失败 · ${restore.message}", error)
                 }
             }
             throw error
+        } finally {
+            if (active !== candidate) pipeline.release(candidate)
+            if (previous != null && active !== previous) pipeline.release(previous)
         }
-        previous?.let { File(it.configurationPath).parentFile?.deleteRecursively() }
     }
 
     private suspend fun startRuntime(session: CoreSession) {
@@ -188,7 +190,7 @@ class MoonveilVpnService : VpnService() {
             val failure = engine.state.first { it is CoreState.Failed } as CoreState.Failed
             commands.trySend {
                 if (runtime === engine) {
-                    stopRuntime()
+                    closeSession()
                     reportFailure(IllegalStateException(failure.message))
                 }
             }
@@ -210,6 +212,15 @@ class MoonveilVpnService : VpnService() {
         }
     }
 
+    private fun closeSession() {
+        val session = active
+        try {
+            stopRuntime()
+        } finally {
+            session?.let(pipeline::release)
+        }
+    }
+
     private fun stopRuntime() {
         watcher?.cancel()
         watcher = null
@@ -221,8 +232,9 @@ class MoonveilVpnService : VpnService() {
         } finally {
             runtime = null
             active = null
-            tunnel?.descriptor?.close()
+            val descriptor = tunnel?.descriptor
             tunnel = null
+            descriptor?.close()
         }
     }
 
