@@ -101,7 +101,7 @@ class ProfileRepository(context: Context) {
 
     suspend fun scheduleAll() {
         migrate()
-        scheduler.scheduleAll(profiles.first())
+        scheduler.reconcile(profiles.first(), com.tikara.moonveil.core.resource.ResourceRepository(app).resources.first())
     }
 
     suspend fun readContent(profile: Profile): String = configs.raw(requireNotNull(configs.find(profile.id)))

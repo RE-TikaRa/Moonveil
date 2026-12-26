@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.parseNativeConfig
 import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.profile.ProfileScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import com.tikara.moonveil.core.config.ManagedResourceDao
@@ -63,6 +64,7 @@ class ResourceRepository(
         require(URL(resource.url).protocol in setOf("http", "https")) { "请输入 HTTP 或 HTTPS 地址" }
         require(resource.updateIntervalMinutes >= 0)
         dao.upsertResource(toEntity(resource))
+        ProfileScheduler(appContext).schedule(resource)
     }
 
     suspend fun delete(resource: ManagedResource) = withContext(Dispatchers.IO) {
@@ -76,6 +78,7 @@ class ResourceRepository(
             dao.deleteRevisions(resource.id)
             files
         }
+        ProfileScheduler(appContext).schedule(resource.copy(updateIntervalMinutes = 0))
         files.forEach { File(appContext.filesDir, it).delete() }
     }
 
