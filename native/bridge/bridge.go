@@ -17,9 +17,11 @@ import (
 
 	"github.com/metacubex/mihomo/config"
 	M "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/dns"
 	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/hub/route"
+	"github.com/metacubex/mihomo/listener"
 	LC "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	"github.com/metacubex/mihomo/tunnel"
@@ -72,6 +74,18 @@ func moonveilStop() {
 		tunCloser = nil
 	}
 	tunLock.Unlock()
+	// Shutdown only closes Mihomo's own TUN. The next core reuses the same ports.
+	listener.PatchInboundListeners(nil, tunnel.Tunnel, true)
+	listener.PatchTunnel(nil, tunnel.Tunnel)
+	listener.ReCreateHTTP(0, tunnel.Tunnel)
+	listener.ReCreateSocks(0, tunnel.Tunnel)
+	listener.ReCreateMixed(0, tunnel.Tunnel)
+	listener.ReCreateRedir(0, tunnel.Tunnel)
+	listener.ReCreateTProxy(0, tunnel.Tunnel)
+	listener.ReCreateShadowSocks("", tunnel.Tunnel)
+	listener.ReCreateVmess("", tunnel.Tunnel)
+	listener.ReCreateTuic(LC.TuicServer{}, tunnel.Tunnel)
+	dns.ReCreateServer("", nil, nil)
 	executor.Shutdown()
 	route.ReCreateServer(&route.Config{})
 }

@@ -18,7 +18,7 @@ Moonveil 使用 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) 的正�
 2. 独立程序使用 `-t -d <目录> -f <文件>` 校验配置。通过后，流水线发布会话目录，服务创建 [MihomoRuntime](../app/src/main/java/com/tikara/moonveil/core/engine/MihomoRuntime.kt)。
 3. JNI 启动入口设置工作目录和配置路径，再调用 `config.Init` 与 `hub.Parse`。本地代理模式只使用配置中的监听器。缺少本地入口时，原生配置默认建立回环混合端口 7890。
 4. VPN 模式由 [MoonveilVpnService](../app/src/main/java/com/tikara/moonveil/core/vpn/MoonveilVpnService.kt) 建立接口。运行时将描述符副本交给 `sing_tun.New`，监听器关闭时释放副本。服务保留原描述符。地址、DNS、MTU 和应用策略见[网络边界](design/runtime-control.md)。
-5. 服务等待控制器返回版本，恢复可用的代理选择并订阅日志。停止时断开日志流，关闭 TUN 监听器，再关闭执行器和控制器。服务最后关闭系统描述符。
+5. 服务等待控制器返回版本，恢复可用的代理选择并订阅日志。停止时断开日志流，关闭 TUN、本地入站、端口转发与 DNS 监听器，再关闭执行器和控制器。服务最后关闭系统描述符。
 
 ## 控制接口
 

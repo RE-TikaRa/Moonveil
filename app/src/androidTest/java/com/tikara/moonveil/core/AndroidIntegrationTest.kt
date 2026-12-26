@@ -18,6 +18,7 @@ import com.tikara.moonveil.core.config.MoonveilDatabaseProvider
 import com.tikara.moonveil.core.config.PendingPreferences
 import com.tikara.moonveil.core.config.ScriptDefinition
 import com.tikara.moonveil.core.config.ScriptStage
+import com.tikara.moonveil.core.engine.MihomoRuntime
 import com.tikara.moonveil.core.generator.CoreGeneratorFactory
 import com.tikara.moonveil.core.generator.GenerationContext
 import com.tikara.moonveil.core.model.CoreType
@@ -25,6 +26,9 @@ import com.tikara.moonveil.core.pipeline.NativeConfigValidator
 import com.tikara.moonveil.core.pipeline.QuickJsScriptEngine
 import com.tikara.moonveil.core.pipeline.ScriptExecutionContext
 import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -58,6 +62,28 @@ class AndroidIntegrationTest {
                 assertTrue(core.name, failure is IllegalArgumentException && failure.message.orEmpty().contains(core.name))
             }
         }
+    }
+
+    @Test
+    fun stoppingMihomoReleasesNamedAndMixedListeners() = runBlocking {
+        val host = InetAddress.getByName("127.0.0.1")
+        val (mixed, named) = ServerSocket(0, 1, host).use { a ->
+            ServerSocket(0, 1, host).use { b -> a.localPort to b.localPort }
+        }
+        val config = files.newFolder().resolve("config.yaml")
+        config.writeText("""
+            mixed-port: $mixed
+            listeners:
+              - {name: local, type: http, listen: 127.0.0.1, port: $named}
+        """.trimIndent())
+        val runtime = MihomoRuntime()
+        runtime.start(config.absolutePath)
+        try {
+            for (port in listOf(mixed, named)) Socket(host, port).use { assertTrue(it.isConnected) }
+        } finally {
+            runtime.stop()
+        }
+        for (port in listOf(mixed, named)) ServerSocket(port, 1, host).use { assertTrue(it.isBound) }
     }
 
     @Test
