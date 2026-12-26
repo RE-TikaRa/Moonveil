@@ -90,6 +90,17 @@ data class NodeDefinition(
     val username: String? = null,
     val cipher: String? = null,
     val flow: String? = null,
+    val wireGuard: WireGuardOptions? = null,
+)
+
+data class WireGuardOptions(
+    val addresses: List<String>,
+    val publicKey: String,
+    val preSharedKey: String? = null,
+    val allowedIps: List<String> = listOf("0.0.0.0/0", "::/0"),
+    val mtu: Int = 1420,
+    val keepAlive: Int = 0,
+    val reserved: List<Int> = emptyList(),
 )
 
 data class TlsOptions(
@@ -99,6 +110,7 @@ data class TlsOptions(
     val realityPublicKey: String? = null,
     val realityShortId: String? = null,
     val fingerprint: String? = null,
+    val echConfig: String? = null,
 )
 
 data class TransportOptions(

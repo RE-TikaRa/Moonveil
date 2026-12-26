@@ -87,7 +87,17 @@ class MihomoConfigGenerator : TargetGenerator(CoreType.Mihomo) {
         }
         val proxy = JSONObject().put("name", hop.tag).put("type", type)
             .put("server", node.server).put("port", node.port).put("dialer-proxy", hop.dialer)
-        if (node.protocol == NodeProtocol.Vmess || node.protocol == NodeProtocol.Vless) {
+        if (node.protocol == NodeProtocol.WireGuard) {
+            val options = requireNotNull(node.wireGuard)
+            val peer = JSONObject().put("server", node.server).put("port", node.port)
+                .put("public-key", options.publicKey).put("pre-shared-key", options.preSharedKey)
+                .put("allowed-ips", JSONArray(options.allowedIps)).put("reserved", JSONArray(options.reserved))
+            proxy.put("ip", options.addresses.firstOrNull { ':' !in it })
+                .put("ipv6", options.addresses.firstOrNull { ':' in it })
+                .put("private-key", node.credential).put("mtu", options.mtu)
+                .put("persistent-keepalive", options.keepAlive).put("udp", true)
+                .put("peers", JSONArray().put(peer))
+        } else if (node.protocol == NodeProtocol.Vmess || node.protocol == NodeProtocol.Vless) {
             proxy.put("uuid", node.credential).put("flow", node.flow)
             if (node.protocol == NodeProtocol.Vmess) proxy.put("alterId", 0).put("cipher", node.cipher ?: "auto")
         } else {
@@ -98,6 +108,7 @@ class MihomoConfigGenerator : TargetGenerator(CoreType.Mihomo) {
             val key = if (node.protocol in setOf(NodeProtocol.Vless, NodeProtocol.Vmess)) "servername" else "sni"
             proxy.put("tls", true).put(key, tls.serverName).put("skip-cert-verify", tls.allowInsecure)
                 .put("client-fingerprint", tls.fingerprint)
+            tls.echConfig?.let { proxy.put("ech-opts", JSONObject().put("enable", true).put("config", it)) }
             if (tls.realityPublicKey != null) {
                 proxy.put("client-fingerprint", tls.fingerprint ?: "chrome")
                     .put("reality-opts", JSONObject().put("public-key", tls.realityPublicKey)

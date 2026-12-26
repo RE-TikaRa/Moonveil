@@ -264,4 +264,12 @@
     <string name="logs_export">导出筛选结果</string>
     <string name="logs_clear">清空日志</string>
     <string name="logs_restart">重启日志服务</string>
+    <string name="wg_private">WireGuard 私钥</string>
+    <string name="wg_addresses">接口地址及前缀，用逗号分隔</string>
+    <string name="wg_public">对端公钥</string>
+    <string name="wg_psk">预共享密钥（选填）</string>
+    <string name="wg_allowed">允许的 IP 地址段</string>
+    <string name="wg_mtu">MTU</string>
+    <string name="wg_keepalive">保活间隔（秒）</string>
+    <string name="ech_config">ECH 配置（Base64）</string>
 </resources>

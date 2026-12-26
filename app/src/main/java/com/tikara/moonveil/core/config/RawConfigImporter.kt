@@ -31,7 +31,7 @@ internal fun JSONObject.objects(key: String): List<JSONObject> {
 }
 
 internal fun JSONObject.values(key: String): List<String> = when (val value = opt(key)) {
-    is JSONArray -> List(value.length()) { value.getString(it) }
+    is JSONArray -> List(value.length()) { value.get(it).toString() }
     null, JSONObject.NULL -> emptyList()
     else -> listOf(value.toString())
 }
@@ -55,7 +55,8 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
     fun read(name: String): ConfigDocument {
         readListeners()
         readProviders()
-        val endpoints = root.objects(if (mihomo) "proxies" else "outbounds")
+        val endpoints = root.objects(if (mihomo) "proxies" else "outbounds") +
+            if (core == CoreType.SingBox) root.objects("endpoints") else emptyList()
         val groups = when (core) {
             CoreType.Mihomo -> root.objects("proxy-groups")
             CoreType.Xray -> root.optJSONObject("routing")?.objects("balancers").orEmpty()
@@ -193,7 +194,19 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
         val stream = item.optJSONObject("streamSettings") ?: JSONObject()
         val transport = transport(item, stream)
         val tls = tls(item, stream, protocol)
+        val wireGuard = protocol == NodeProtocol.WireGuard
+        val peer = if (wireGuard) {
+            val peers = settings.objects("peers")
+            require(peers.size <= 1) { "多个 WireGuard 对端请保留原文" }
+            peers.singleOrNull() ?: settings
+        } else null
+        val endpoint = if (xray) peer?.getString("endpoint") else null
         val credential = when (protocol) {
+            NodeProtocol.WireGuard -> settings.getString(when (core) {
+                CoreType.Mihomo -> "private-key"
+                CoreType.Xray -> "secretKey"
+                CoreType.SingBox -> "private_key"
+            })
             NodeProtocol.Vless, NodeProtocol.Vmess -> settings.getString(if (xray) "id" else "uuid")
             NodeProtocol.Socks, NodeProtocol.Http -> settings.string(if (xray) "pass" else "password")
             NodeProtocol.Hysteria2 -> if (xray) stream.getJSONObject("hysteriaSettings").getString("auth") else settings.getString("password")
@@ -211,8 +224,14 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             singBox = if (item.has("tcp_fast_open")) mapOf("tcp_fast_open" to item.getBoolean("tcp_fast_open").toString()) else emptyMap(),
         )
         val node = NodeDefinition(name = tag, protocol = protocol,
-            server = settings.getString(if (xray) "address" else "server"),
-            port = settings.getInt(if (core == CoreType.SingBox) "server_port" else "port"),
+            server = when {
+                endpoint != null -> endpoint.substringBeforeLast(':').removeSurrounding("[", "]")
+                peer != null -> peer.getString(if (mihomo) "server" else "address")
+                else -> settings.getString(if (xray) "address" else "server")
+            },
+            port = endpoint?.substringAfterLast(':')?.toInt() ?: peer?.getInt("port")
+                ?: settings.getInt(if (core == CoreType.SingBox) "server_port" else "port"),
+            wireGuard = peer?.let { readPeer(settings, it) },
             credential = credential, username = settings.string(if (xray) "user" else "username"),
             flow = settings.string("flow"), cipher = cipher, tls = tls, transport = transport, extensions = extensions)
         nodes += node
@@ -228,6 +247,31 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             outbounds += exit
             outbounds += OutboundDefinition.Chain(id(tag), tag, listOf(id(via), exit.id))
         }
+    }
+
+    private fun readPeer(settings: JSONObject, peer: JSONObject): WireGuardOptions {
+        val addresses = if (mihomo) listOfNotNull(settings.string("ip"), settings.string("ipv6")) else settings.values("address")
+        fun key(dash: String, camel: String) = when (core) {
+            CoreType.Mihomo -> dash
+            CoreType.Xray -> camel
+            CoreType.SingBox -> dash.replace('-', '_')
+        }
+        val allowed = peer.values(key("allowed-ips", "allowedIPs"))
+        return WireGuardOptions(
+            addresses = addresses.map { if ('/' in it) it else it + if (':' in it) "/128" else "/32" },
+            publicKey = peer.getString(key("public-key", "publicKey")),
+            preSharedKey = peer.string(key("pre-shared-key", "preSharedKey")),
+            allowedIps = allowed.ifEmpty { listOf("0.0.0.0/0", "::/0") },
+            mtu = settings.optInt("mtu", 1420),
+            keepAlive = when (core) {
+                CoreType.Mihomo -> settings.optInt("persistent-keepalive")
+                CoreType.Xray -> peer.optInt("keepAlive")
+                CoreType.SingBox -> peer.optInt("persistent_keepalive_interval")
+            },
+            reserved = (if (xray) settings else peer).optJSONArray("reserved")?.let { bytes ->
+                List(bytes.length()) { bytes.getInt(it) }
+            }.orEmpty(),
+        )
     }
 
     private fun transport(item: JSONObject, stream: JSONObject): TransportOptions {
@@ -270,6 +314,14 @@ private class NativeGraph(private val root: JSONObject, private val core: CoreTy
             allowInsecure = options.optBoolean("skip-cert-verify") || options.optBoolean("insecure"),
             realityPublicKey = reality?.string("public-key") ?: reality?.string("password") ?: reality?.string("public_key"),
             realityShortId = reality?.string("short-id") ?: reality?.string("shortId") ?: reality?.string("short_id"),
+            echConfig = when (core) {
+                CoreType.Mihomo -> options.optJSONObject("ech-opts")?.takeIf { it.optBoolean("enable") }?.getString("config")
+                CoreType.Xray -> options.string("echConfigList")
+                CoreType.SingBox -> options.optJSONObject("ech")?.takeIf { it.optBoolean("enabled") }?.let { ech ->
+                    ech.values("config").joinToString("\n").lineSequence().filterNot { it.startsWith("-----") }
+                        .joinToString("").also { require(it.isNotBlank()) { "动态 ECH 配置请保留原文" } }
+                }
+            },
             fingerprint = when (core) {
                 CoreType.Xray -> options.string("fingerprint")
                 CoreType.Mihomo -> options.string("client-fingerprint")

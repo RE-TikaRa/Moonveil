@@ -116,6 +116,11 @@ object ConfigCodec {
         .put("id", value.id).put("name", value.name).put("protocol", value.protocol.name)
         .put("server", value.server).put("port", value.port).put("credential", value.credential)
         .put("username", value.username).put("cipher", value.cipher).put("flow", value.flow)
+        .put("wireGuard", value.wireGuard?.let {
+            JSONObject().put("addresses", JSONArray(it.addresses)).put("publicKey", it.publicKey)
+                .put("preSharedKey", it.preSharedKey).put("allowedIps", JSONArray(it.allowedIps))
+                .put("mtu", it.mtu).put("keepAlive", it.keepAlive).put("reserved", JSONArray(it.reserved))
+        })
         .put("tls", value.tls?.let(::encodeTls)).put("transport", encodeTransport(value.transport))
         .put("extensions", encodeExtensions(value.extensions))
 
@@ -127,6 +132,13 @@ object ConfigCodec {
         flow = value.optString("flow").ifBlank { null },
         server = value.optString("server"), port = value.optInt("port", 0),
         credential = value.optString("credential").ifBlank { null },
+        wireGuard = value.optJSONObject("wireGuard")?.let {
+            WireGuardOptions(it.getJSONArray("addresses").toStringList(), it.getString("publicKey"),
+                it.optString("preSharedKey").ifBlank { null },
+                it.optJSONArray("allowedIps")?.toStringList() ?: listOf("0.0.0.0/0", "::/0"),
+                it.optInt("mtu", 1420), it.optInt("keepAlive"),
+                it.optJSONArray("reserved")?.let { bytes -> List(bytes.length()) { i -> bytes.getInt(i) } }.orEmpty())
+        },
         tls = value.optJSONObject("tls")?.let(::decodeTls),
         transport = decodeTransport(value.optJSONObject("transport")),
         extensions = decodeExtensions(value.optJSONObject("extensions")),
@@ -136,6 +148,7 @@ object ConfigCodec {
         .put("enabled", value.enabled).put("serverName", value.serverName)
         .put("allowInsecure", value.allowInsecure).put("realityPublicKey", value.realityPublicKey)
         .put("realityShortId", value.realityShortId).put("fingerprint", value.fingerprint)
+        .put("echConfig", value.echConfig)
 
     private fun decodeTls(value: JSONObject) = TlsOptions(
         enabled = value.optBoolean("enabled"), serverName = value.optString("serverName").ifBlank { null },
@@ -143,6 +156,7 @@ object ConfigCodec {
         realityPublicKey = value.optString("realityPublicKey").ifBlank { null },
         realityShortId = value.optString("realityShortId").ifBlank { null },
         fingerprint = value.optString("fingerprint").ifBlank { null },
+        echConfig = value.optString("echConfig").ifBlank { null },
     )
 
     private fun encodeTransport(value: TransportOptions) = JSONObject()

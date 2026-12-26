@@ -26,7 +26,11 @@ class SingBoxConfigGenerator : TargetGenerator(CoreType.SingBox) {
             outbounds.put(JSONObject().put("type", "direct").put("tag", graph.tag(item.id)))
         }
         if (outbounds.length() == 0) outbounds.put(JSONObject().put("type", "direct").put("tag", graph.direct))
-        graph.hops.forEach { outbounds.put(encodeHop(it)) }
+        val endpoints = JSONArray()
+        for (hop in graph.hops) {
+            val list = if (hop.node.protocol == NodeProtocol.WireGuard) endpoints else outbounds
+            list.put(encodeHop(hop))
+        }
         for (group in graph.groups) {
             val selector = group.type == GroupType.Selector
             val options = JSONObject().put("type", if (selector) "selector" else "urltest")
@@ -70,6 +74,7 @@ class SingBoxConfigGenerator : TargetGenerator(CoreType.SingBox) {
             .put("log", JSONObject().put("level", graph.extensions["log_level"] ?: "info"))
             .put("inbounds", JSONArray(listeners)).put("outbounds", outbounds).put("route", route)
             .put("dns", dns(graph, route))
+        if (endpoints.length() > 0) config.put("endpoints", endpoints)
         return prepareSingBox(config, graph.context, graph.tunName)
     }
 
@@ -83,7 +88,17 @@ class SingBoxConfigGenerator : TargetGenerator(CoreType.SingBox) {
             NodeProtocol.Vmess -> proxy.put("uuid", node.credential).put("security", node.cipher ?: "auto")
             NodeProtocol.Vless -> proxy.put("uuid", node.credential).put("flow", node.flow)
             NodeProtocol.Trojan, NodeProtocol.Hysteria2, NodeProtocol.AnyTls -> proxy.put("password", node.credential)
-            NodeProtocol.WireGuard -> error("WireGuard 需要独立端点")
+            NodeProtocol.WireGuard -> {
+                val options = requireNotNull(node.wireGuard)
+                proxy.remove("server")
+                proxy.remove("server_port")
+                val peer = JSONObject().put("address", node.server).put("port", node.port)
+                    .put("public_key", options.publicKey).put("pre_shared_key", options.preSharedKey)
+                    .put("allowed_ips", JSONArray(options.allowedIps)).put("reserved", JSONArray(options.reserved))
+                    .put("persistent_keepalive_interval", options.keepAlive)
+                proxy.put("address", JSONArray(options.addresses)).put("private_key", node.credential)
+                    .put("mtu", options.mtu).put("peers", JSONArray().put(peer))
+            }
         }
         node.extensions.singBox["tcp_fast_open"]?.let { proxy.put("tcp_fast_open", it.toBooleanStrict()) }
         node.tls?.takeIf { it.enabled }?.let { tls ->
@@ -91,6 +106,10 @@ class SingBoxConfigGenerator : TargetGenerator(CoreType.SingBox) {
                 .put("insecure", tls.allowInsecure)
             if (tls.fingerprint != null || tls.realityPublicKey != null) {
                 options.put("utls", JSONObject().put("enabled", true).put("fingerprint", tls.fingerprint ?: "chrome"))
+            }
+            tls.echConfig?.let { config ->
+                val pem = "-----BEGIN ECH CONFIGS-----\n${config.chunked(64).joinToString("\n")}\n-----END ECH CONFIGS-----"
+                options.put("ech", JSONObject().put("enabled", true).put("config", pem))
             }
             if (tls.realityPublicKey != null) {
                 options.put("reality", JSONObject().put("enabled", true).put("public_key", tls.realityPublicKey)

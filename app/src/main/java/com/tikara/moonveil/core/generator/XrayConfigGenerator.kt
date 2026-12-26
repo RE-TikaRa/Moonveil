@@ -140,7 +140,19 @@ class XrayConfigGenerator : TargetGenerator(CoreType.Xray) {
                     .put("hysteriaSettings", JSONObject().put("version", 2).put("auth", node.credential))
                 "hysteria"
             }
-            else -> error("不支持 ${node.protocol}")
+            NodeProtocol.WireGuard -> {
+                val options = requireNotNull(node.wireGuard)
+                val host = if (':' in node.server) "[${node.server}]" else node.server
+                val peer = JSONObject().put("endpoint", "$host:${node.port}").put("publicKey", options.publicKey)
+                    .put("preSharedKey", options.preSharedKey).put("keepAlive", options.keepAlive)
+                    .put("allowedIPs", JSONArray(options.allowedIps))
+                settings.remove("port")
+                settings.put("address", JSONArray(options.addresses))
+                    .put("secretKey", node.credential).put("noKernelTun", true)
+                    .put("reserved", JSONArray(options.reserved)).put("mtu", options.mtu).put("peers", JSONArray().put(peer))
+                "wireguard"
+            }
+            NodeProtocol.AnyTls -> error("不支持 ${node.protocol}")
         }
         node.tls?.takeIf { it.enabled }?.let { tls ->
             val options = JSONObject().put("serverName", tls.serverName ?: node.server)
@@ -150,6 +162,7 @@ class XrayConfigGenerator : TargetGenerator(CoreType.Xray) {
                     .put("fingerprint", tls.fingerprint ?: "chrome")
                 stream.put("security", "reality").put("realitySettings", options)
             } else {
+                options.put("echConfigList", tls.echConfig)
                 stream.put("security", "tls").put("tlsSettings", options)
             }
         }

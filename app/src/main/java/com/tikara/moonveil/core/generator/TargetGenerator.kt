@@ -60,9 +60,28 @@ abstract class TargetGenerator(final override val coreType: CoreType) : CoreConf
         }
         document.nodes.forEachIndexed { i, node ->
             val path = "nodes[$i]"
-            if (node.protocol == NodeProtocol.WireGuard || (xray && node.protocol == NodeProtocol.AnyTls)) {
-                reject("$path.protocol", "无法从当前节点字段生成 ${node.protocol}")
-            }
+            if (xray && node.protocol == NodeProtocol.AnyTls) reject("$path.protocol", "没有 AnyTLS 出站")
+            if (node.protocol == NodeProtocol.WireGuard) {
+                val peer = node.wireGuard
+                if (peer == null) reject("$path.protocol", "请填写 WireGuard 地址和对端公钥")
+                else {
+                    if (peer.addresses.isEmpty() || peer.addresses.any { !ConfigValidator.validCidr(it) }) {
+                        reject("$path.wireGuard.addresses", "请填写接口地址及前缀长度")
+                    }
+                    if (mihomo && peer.addresses.groupBy { ':' in it }.any { it.value.size > 1 }) {
+                        reject("$path.wireGuard.addresses", "每个 IP 版本支持一个接口地址")
+                    }
+                    if (peer.allowedIps.isEmpty() || peer.allowedIps.any { !ConfigValidator.validCidr(it) }) {
+                        reject("$path.wireGuard.allowedIps", "请填写有效的路由前缀")
+                    }
+                    if (peer.publicKey.isBlank()) reject("$path.wireGuard.publicKey", "缺少对端公钥")
+                    if (peer.mtu <= 0 || peer.keepAlive !in 0..65535) reject("$path.wireGuard", "MTU 或保活间隔无效")
+                    if (peer.reserved.size !in listOf(0, 3) || peer.reserved.any { it !in 0..255 }) {
+                        reject("$path.wireGuard.reserved", "保留字段需要三个字节")
+                    }
+                    if (node.tls?.enabled == true) reject("$path.tls", "WireGuard 不使用 TLS")
+                }
+            } else if (node.wireGuard != null) reject("$path.wireGuard", "节点协议与 WireGuard 选项不匹配")
             if (node.protocol == NodeProtocol.Shadowsocks && node.cipher.isNullOrBlank()) reject("$path.cipher", "请输入加密方法")
             if (node.protocol in setOf(NodeProtocol.Vmess, NodeProtocol.Vless) &&
                 runCatching { java.util.UUID.fromString(node.credential) }.isFailure
@@ -78,6 +97,10 @@ abstract class TargetGenerator(final override val coreType: CoreType) : CoreConf
             if (tls?.enabled == true && (node.protocol == NodeProtocol.Shadowsocks ||
                     (singBox && node.protocol == NodeProtocol.Socks))
             ) reject("$path.tls", "此协议没有可用的 TLS 映射")
+            if (tls?.echConfig != null && (!tls.enabled || tls.realityPublicKey != null ||
+                (mihomo && node.protocol in setOf(NodeProtocol.Http, NodeProtocol.Socks)))) {
+                reject("$path.tls.echConfig", "此 TLS 配置无法启用 ECH")
+            }
             if (xray && tls?.allowInsecure == true) reject("$path.tls.allowInsecure", "该版本已移除 allowInsecure")
             if (tls?.realityPublicKey != null && node.protocol != NodeProtocol.Vless) {
                 reject("$path.tls.realityPublicKey", "此节点没有 Reality 映射")

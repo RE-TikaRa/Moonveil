@@ -50,6 +50,7 @@ import com.tikara.moonveil.core.config.ScriptDefinition
 import com.tikara.moonveil.core.config.ScriptStage
 import com.tikara.moonveil.core.config.TlsOptions
 import com.tikara.moonveil.core.config.TransportOptions
+import com.tikara.moonveil.core.config.WireGuardOptions
 import com.tikara.moonveil.core.config.insertBeforeDefault
 import com.tikara.moonveil.core.config.members
 import com.tikara.moonveil.core.resource.ManagedResource
@@ -275,6 +276,13 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
     var fingerprint by remember { mutableStateOf(node?.tls?.fingerprint.orEmpty()) }
     var publicKey by remember { mutableStateOf(node?.tls?.realityPublicKey.orEmpty()) }
     var shortId by remember { mutableStateOf(node?.tls?.realityShortId.orEmpty()) }
+    var ech by remember { mutableStateOf(node?.tls?.echConfig.orEmpty()) }
+    var addresses by remember { mutableStateOf(node?.wireGuard?.addresses?.joinToString().orEmpty()) }
+    var peerKey by remember { mutableStateOf(node?.wireGuard?.publicKey.orEmpty()) }
+    val sharedKey = remember { TextFieldState(node?.wireGuard?.preSharedKey.orEmpty()) }
+    var allowed by remember { mutableStateOf(node?.wireGuard?.allowedIps?.joinToString() ?: "0.0.0.0/0, ::/0") }
+    var mtu by remember { mutableStateOf((node?.wireGuard?.mtu ?: 1420).toString()) }
+    var keepAlive by remember { mutableStateOf((node?.wireGuard?.keepAlive ?: 0).toString()) }
     var transport by remember { mutableStateOf(node?.transport?.type ?: "tcp") }
     var path by remember { mutableStateOf(node?.transport?.path.orEmpty()) }
     var host by remember { mutableStateOf(node?.transport?.host.orEmpty()) }
@@ -296,7 +304,8 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
     val isAuth = protocol == NodeProtocol.Socks || protocol == NodeProtocol.Http
     val transports = protocol in setOf(NodeProtocol.Vmess, NodeProtocol.Vless, NodeProtocol.Trojan)
     val requiresTls = protocol in setOf(NodeProtocol.Hysteria2, NodeProtocol.AnyTls, NodeProtocol.Trojan)
-    val tls = requiresTls || useTls && protocol != NodeProtocol.Shadowsocks
+    val wireGuard = protocol == NodeProtocol.WireGuard
+    val tls = requiresTls || useTls && protocol != NodeProtocol.Shadowsocks && !wireGuard
     val chain = secondary || groupType == GroupType.Relay
     fun apply(): ConfigDocument {
         val title = name.trim()
@@ -310,7 +319,11 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
                     flow = flow.takeIf { it.isNotBlank() && protocol == NodeProtocol.Vless },
                     tls = if (!tls) null else TlsOptions(true, sni.ifBlank { null }, node?.tls?.allowInsecure ?: false,
                         publicKey.takeIf { protocol == NodeProtocol.Vless && it.isNotBlank() },
-                        shortId.takeIf { protocol == NodeProtocol.Vless && it.isNotBlank() }, fingerprint.ifBlank { null }),
+                        shortId.takeIf { protocol == NodeProtocol.Vless && it.isNotBlank() }, fingerprint.ifBlank { null },
+                        ech.trim().ifEmpty { null }),
+                    wireGuard = if (wireGuard) WireGuardOptions(addresses.split(',').map(String::trim), peerKey.trim(),
+                        sharedKey.text.toString().trim().ifEmpty { null }, allowed.split(',').map(String::trim),
+                        mtu.toInt(), keepAlive.toInt(), node?.wireGuard?.reserved.orEmpty()) else null,
                     transport = if (!transports) TransportOptions() else TransportOptions(transport,
                         path.takeIf { transport in listOf("ws", "httpupgrade") && it.isNotBlank() },
                         host.takeIf { transport in listOf("ws", "httpupgrade") && it.isNotBlank() },
@@ -399,17 +412,26 @@ internal fun ConfigEditor(doc: ConfigDocument, editor: Editor, onDismiss: () -> 
                     Section.Nodes -> {
                         if (isAuth) Field(R.string.settings_webdav_username, username) { username = it }
                         OutlinedSecureTextField(credential, Modifier.fillMaxWidth(),
-                            label = { Text(stringResource(R.string.node_secret)) })
+                            label = { Text(stringResource(if (wireGuard) R.string.wg_private else R.string.node_secret)) })
+                        if (wireGuard) {
+                            Field(R.string.wg_addresses, addresses) { addresses = it }
+                            Field(R.string.wg_public, peerKey) { peerKey = it }
+                            OutlinedSecureTextField(sharedKey, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.wg_psk)) })
+                            Field(R.string.wg_allowed, allowed) { allowed = it }
+                            Field(R.string.wg_mtu, mtu) { mtu = it.filter(Char::isDigit) }
+                            Field(R.string.wg_keepalive, keepAlive) { keepAlive = it.filter(Char::isDigit) }
+                        }
                         if (protocol == NodeProtocol.Shadowsocks || protocol == NodeProtocol.Vmess) {
                             Field(R.string.cipher, cipher) { cipher = it }
                         }
                         if (protocol == NodeProtocol.Vless) Field(R.string.vless_flow, flow) { flow = it }
-                        if (!requiresTls && protocol != NodeProtocol.Shadowsocks) {
+                        if (!requiresTls && protocol != NodeProtocol.Shadowsocks && !wireGuard) {
                             ListItem(trailingContent = { Switch(useTls, { useTls = it }) }) { Text("TLS") }
                         }
                         if (tls) {
                             Field(R.string.server_name, sni) { sni = it }
                             Field(R.string.fingerprint, fingerprint) { fingerprint = it }
+                            Field(R.string.ech_config, ech) { ech = it }
                             if (protocol == NodeProtocol.Vless) {
                                 Field(R.string.reality_public_key, publicKey) { publicKey = it }
                                 Field(R.string.reality_short_id, shortId) { shortId = it }
