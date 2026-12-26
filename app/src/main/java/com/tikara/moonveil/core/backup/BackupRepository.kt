@@ -5,11 +5,13 @@ import android.net.Uri
 import androidx.room.withTransaction
 import com.tikara.moonveil.core.config.MoonveilDatabaseProvider
 import com.tikara.moonveil.core.config.PendingPreferences
+import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.profile.ProfileScheduler
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.runtime.CoreSessionStore
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
+import com.tikara.moonveil.core.runtime.RuntimeUpdate
 import com.tikara.moonveil.core.settings.AppSettingsStore
 import java.io.File
 import java.io.IOException
@@ -18,14 +20,18 @@ import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Base64
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal class RestoreRuntimeException(val backup: String, cause: Exception) : IOException(cause.message, cause)
 
 class BackupRepository(context: Context) {
     private val app = context.applicationContext
@@ -74,7 +80,7 @@ class BackupRepository(context: Context) {
     }
 
     suspend fun restore(file: File, includeSettings: Boolean) = withContext(Dispatchers.IO) {
-        lock.withLock {
+        val (backup, request) = lock.withLock {
             val stage = Files.createTempDirectory(app.filesDir.toPath(), "library-").toFile()
             var committed = false
             try {
@@ -84,7 +90,8 @@ class BackupRepository(context: Context) {
                 val documents = archive.documents()
                 val preferences = if (includeSettings) archive.preferences else settings.snapshot()
                 settings.validateSnapshot(preferences)
-                create("pre-restore")
+                val backup = create("pre-restore")
+                check(RuntimeMonitor.status.value.state != CoreState.Starting) { "正在切换配置，请稍后恢复备份" }
                 withContext(NonCancellable) {
                     database.withTransaction {
                         dao.clearRevisions()
@@ -102,20 +109,32 @@ class BackupRepository(context: Context) {
                         dao.stagePreferences(PendingPreferences(payload = preferences.toString()))
                     }
                     committed = true
-                    finishRestore()
+                    backup.name to finishRestore()
                 }
             } finally {
                 if (!committed) stage.deleteRecursively()
+            }
+        }
+        // The service also acquires the restore lock before generating its configuration.
+        if (request != null) {
+            try {
+                withTimeoutOrNull(90_000) { request.result.await() } ?: error("等待核心确认超时")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                request.result.cancel()
+                throw RestoreRuntimeException(backup, error)
             }
         }
     }
 
     suspend fun recoverPendingRestore() = withContext(Dispatchers.IO) {
         lock.withLock { finishRestore() }
+        Unit
     }
 
-    private suspend fun finishRestore() {
-        val pending = dao.pendingPreferences() ?: return
+    private suspend fun finishRestore(): RuntimeUpdate.Restore? {
+        val pending = dao.pendingPreferences() ?: return null
         settings.restore(JSONObject(pending.payload))
         val sessions = CoreSessionStore(app.moonveilDataStore)
         val last = sessions.lastRequest.first()
@@ -123,12 +142,11 @@ class BackupRepository(context: Context) {
         ProfileRepository(app).scheduleAll()
         ProfileScheduler(app).backup(settings.settings.first().autoBackupEnabled)
         dao.finishRestore()
-        val session = RuntimeMonitor.status.value.session
-        if (session != null && database.configDocumentDao().findDocument(session.profileId) != null) {
-            app.startService(com.tikara.moonveil.core.vpn.MoonveilVpnService.reloadIntent(app))
-        } else if (session != null) {
-            app.startService(com.tikara.moonveil.core.vpn.MoonveilVpnService.stopIntent(app))
-        }
+        val session = RuntimeMonitor.status.value.session ?: return null
+        val revision = database.configDocumentDao().findDocument(session.profileId)?.revision
+        val request = RuntimeUpdate.Restore(session, revision)
+        RuntimeMonitor.updates.emit(request)
+        return request
     }
 
     suspend fun autoBackup(enabled: Boolean) {

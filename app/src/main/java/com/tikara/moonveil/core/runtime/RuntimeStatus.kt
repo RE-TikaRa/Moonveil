@@ -3,6 +3,7 @@ package com.tikara.moonveil.core.runtime
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.model.LogEntry
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,10 +19,29 @@ data class RuntimeStatus(
 internal sealed interface RuntimeUpdate {
     data class Profile(val id: String, val revision: Long) : RuntimeUpdate
     data class Resource(val id: String) : RuntimeUpdate
+    class Restore(val previous: CoreSession, val revision: Long?) : RuntimeUpdate {
+        val result = CompletableDeferred<Unit>()
+
+        suspend fun apply(active: CoreSession?, switch: suspend (Long?) -> Unit) {
+            if (!result.isActive) return
+            if (previous !== active) {
+                result.completeExceptionally(IllegalStateException("运行中的配置已改变"))
+                return
+            }
+            try {
+                switch(revision)
+                result.complete(Unit)
+            } catch (error: Exception) {
+                result.completeExceptionally(IllegalStateException(error.message, error))
+                throw error
+            }
+        }
+    }
 
     fun revisionFor(session: CoreSession): Long? = when (this) {
         is Profile -> revision.takeIf { session.profileId == id && it > session.revision }
         is Resource -> session.revision.takeIf { id in session.resourceIds }
+        is Restore -> revision.takeIf { previous === session }
     }
 }
 

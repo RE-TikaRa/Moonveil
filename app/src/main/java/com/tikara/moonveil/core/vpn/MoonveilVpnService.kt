@@ -25,6 +25,7 @@ import com.tikara.moonveil.core.runtime.CoreSessionStore
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.RuntimeStatus
+import com.tikara.moonveil.core.runtime.RuntimeUpdate
 import com.tikara.moonveil.core.runtime.StartRequest
 import com.tikara.moonveil.core.settings.AppSettingsStore
 import com.tikara.moonveil.core.xray.XrayCommandController
@@ -77,9 +78,15 @@ class MoonveilVpnService : VpnService() {
         serviceScope.launch {
             RuntimeMonitor.updates.collect { update ->
                 commands.trySend {
-                    val session = active ?: return@trySend
-                    val revision = update.revisionFor(session) ?: return@trySend
-                    switchTo(session.request, revision)
+                    if (update is RuntimeUpdate.Restore) {
+                        update.apply(active) { revision ->
+                            if (revision == null) stop(currentStartId) else switchTo(update.previous.request, revision)
+                        }
+                    } else {
+                        val session = active ?: return@trySend
+                        val revision = update.revisionFor(session) ?: return@trySend
+                        switchTo(session.request, revision)
+                    }
                 }
             }
         }

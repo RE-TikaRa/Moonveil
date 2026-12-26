@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
 import java.io.File
+import com.tikara.moonveil.core.runtime.RuntimeLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +23,7 @@ sealed interface BackupState {
     data class Created(val path: String) : BackupState
     data object Exported : BackupState
     data object Restored : BackupState
+    data class RuntimeFailed(val backup: String, val message: String) : BackupState
     data object Synced : BackupState
     data class Failed(val message: String) : BackupState
 }
@@ -47,8 +50,12 @@ class BackupViewModel(
             _state.value = busy
             _state.value = try {
                 operation()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: RestoreRuntimeException) {
+                BackupState.RuntimeFailed(error.backup, RuntimeLog.redact(error.message.orEmpty()))
             } catch (error: Exception) {
-                BackupState.Failed(error.message.orEmpty())
+                BackupState.Failed(RuntimeLog.redact(error.message.orEmpty()))
             }
             refreshHistory()
         }

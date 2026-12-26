@@ -262,6 +262,8 @@ fun SettingsScreen(innerPadding: PaddingValues) {
                     is BackupState.Created -> Text(stringResource(R.string.settings_backup_created, state.path))
                     BackupState.Exported -> Text(stringResource(R.string.settings_backup_exported))
                     BackupState.Restored -> Text(stringResource(R.string.settings_backup_restored))
+                    is BackupState.RuntimeFailed -> Text(stringResource(R.string.restore_runtime_failed, state.backup, state.message),
+                        color = MaterialTheme.colorScheme.error)
                     BackupState.Synced -> Text(stringResource(R.string.settings_webdav_synced))
                     is BackupState.Failed -> Text(stringResource(R.string.settings_backup_failed, state.message),
                         color = MaterialTheme.colorScheme.error)
