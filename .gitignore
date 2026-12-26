@@ -13,5 +13,10 @@ captures/
 *.aab
 *.hprof
 
+app/libs/libbox-*.aar
+app/native/
+app/src/main/jniLibs/*/libxray.so
+app/src/main/jniLibs/*/libmoonveil_runtime.so
+
 .DS_Store
 Thumbs.db

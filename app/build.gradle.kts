@@ -1,9 +1,29 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
+
+val coreVersionsFile = rootProject.file("gradle/core-versions.properties")
+val coreVersions = Properties().apply { coreVersionsFile.inputStream().use { load(it) } }
+val libbox = file("libs/libbox-${coreVersions.getProperty("singBox").removePrefix("v")}.aar")
+
+val prepareCores = tasks.register<Exec>("prepareCores") {
+    inputs.files(coreVersionsFile, rootProject.fileTree("native"), rootProject.fileTree("scripts"))
+    outputs.dir(file("native/arm64-v8a"))
+    commandLine("pwsh", "-File", rootProject.file("scripts/build-core-binaries.ps1"))
+}
+
+val prepareLibbox = tasks.register<Exec>("prepareLibbox") {
+    inputs.files(coreVersionsFile, rootProject.file("scripts/build-libbox.ps1"))
+    outputs.file(libbox)
+    commandLine("pwsh", "-File", rootProject.file("scripts/build-libbox.ps1"))
+}
+
+tasks.named("preBuild").configure { dependsOn(prepareCores, prepareLibbox) }
 
 android {
     namespace = "com.tikara.moonveil"
@@ -19,10 +39,16 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0"
+        for (key in listOf("mihomo", "xray", "singBox")) {
+            buildConfigField("String", "${key.uppercase()}_VERSION", "\"${coreVersions.getProperty(key)}\"")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+        ndk {
+            abiFilters += "arm64-v8a"
         }
     }
 
@@ -52,7 +78,13 @@ android {
         compose = true
     }
 
+    sourceSets["main"].jniLibs.directories.apply {
+        clear()
+        add("native")
+    }
+
     packaging {
+        jniLibs.useLegacyPackaging = true
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -67,7 +99,11 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.snakeyaml)
+    implementation(files(libbox).builtBy(prepareLibbox))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -76,7 +112,10 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core)
 
+    ksp(libs.androidx.room.compiler)
+
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

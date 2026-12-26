@@ -12,8 +12,12 @@ Moonveil 原创代码和项目素材（另有说明的内容除外）使用 Apac
 | Gradle Wrapper | Apache-2.0 | [Gradle](https://github.com/gradle/gradle) |
 | JUnit 4 | EPL-1.0 | [JUnit 4](https://github.com/junit-team/junit4) |
 | Mihomo Android core | GPL-3.0 | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) |
+| Xray-core | MPL-2.0 | [XTLS/Xray-core](https://github.com/XTLS/Xray-core) |
+| sing-box / libbox | GPL-3.0 | [SagerNet/sing-box](https://github.com/SagerNet/sing-box) · [libbox-android](https://github.com/singbox-libbox/libbox-android) |
+| QuickJS-NG | MIT | [quickjs-ng/quickjs](https://github.com/quickjs-ng/quickjs) |
+| SnakeYAML | Apache-2.0 | [SnakeYAML](https://bitbucket.org/snakeyaml/snakeyaml) |
 
-Mihomo、V2Ray、Xray 或其他核心接入后，必须在发行包和源码发布内容中附带其当前版本的许可证、版权声明、NOTICE 文件和源码提供方式。Mihomo 当前仓库使用 GPL-3.0，接入方式应先完成许可证审阅。
+发行包需要附带各组件适用的许可证、版权声明和 NOTICE。核心源码版本见 [core-versions.properties](gradle/core-versions.properties)，原生接口和构建脚本分别位于 [native](native) 和 [scripts](scripts)。
 
 当前 Mihomo 核心构建和 Android 运行边界记录在 [docs/MIHOMO_CORE.md](docs/MIHOMO_CORE.md)。
 
