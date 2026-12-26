@@ -68,9 +68,11 @@ import org.json.JSONObject
 import java.io.File
 
 internal class ConfigStudioViewModel(context: android.content.Context) : ViewModel() {
-    private val app = context.applicationContext
-    val repository = ConfigRepository(app)
-    val resources = ResourceRepository(app).resources
+    private val pipeline = ConfigGenerationPipeline(context)
+    private val profiles = ProfileRepository(context)
+    private val resolver = context.contentResolver
+    val repository = ConfigRepository(context)
+    val resources = ResourceRepository(context).resources
     val documents = repository.documents.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val error = MutableStateFlow<String?>(null)
 
@@ -97,7 +99,7 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
     fun write(document: ConfigDocument, text: String, onSaved: () -> Unit) = perform {
         withContext(Dispatchers.IO) {
             if (document.nativeSnapshotId != null) {
-                ConfigGenerationPipeline(app).validateNative(document, text)
+                pipeline.validateNative(document, text)
                 repository.saveNative(document, text, "editor")
             } else {
                 val edited = ConfigCodec.decode(text)
@@ -113,7 +115,7 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
     fun delete(document: ConfigDocument, done: () -> Unit) = perform {
         require(RuntimeMonitor.status.value.session?.profileId != document.id) { "请先停止正在使用的配置" }
         repository.delete(document.id)
-        if (document.source != null) ProfileRepository(app).scheduleAll()
+        if (document.source != null) profiles.scheduleAll()
         done()
     }
 
@@ -123,7 +125,7 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
             return@perform
         }
         withContext(Dispatchers.IO) {
-            val session = ConfigGenerationPipeline(app).generate(StartRequest(id, tun))
+            val session = pipeline.generate(StartRequest(id, tun))
             val file = File(session.configurationPath)
             try {
                 val json = JSONObject(file.readText())
@@ -135,7 +137,7 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
                     CoreType.SingBox -> json.optJSONObject("experimental")?.remove("clash_api")
                     CoreType.Xray -> json.remove("api")
                 }
-                val stream = requireNotNull(app.contentResolver.openOutputStream(destination, "wt"))
+                val stream = requireNotNull(resolver.openOutputStream(destination, "wt"))
                 stream.bufferedWriter().use { it.write(json.toString(2)) }
             } finally {
                 file.parentFile?.deleteRecursively()
