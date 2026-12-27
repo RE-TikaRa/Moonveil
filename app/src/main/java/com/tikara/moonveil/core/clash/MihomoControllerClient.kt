@@ -114,7 +114,12 @@ class MihomoControllerClient(
                 val path = metadata.string("processPath").orEmpty()
                 // libbox formats AndroidPlatform's package and user name together in processPath.
                 val owner = path.substringBefore(" (")
-                val packageName = if (core == CoreType.SingBox && owner.isNotBlank() && path == "$owner ($owner)") owner else ""
+                val process = metadata.string("process").orEmpty()
+                val packageName = when {
+                    core == CoreType.Mihomo && path.isEmpty() -> process
+                    core == CoreType.SingBox && owner.isNotBlank() && path == "$owner ($owner)" -> owner
+                    else -> ""
+                }
                 add(
                     ConnectionInfo(
                         id = item.optString("id"),
@@ -124,7 +129,7 @@ class MihomoControllerClient(
                         destinationIp = ip,
                         destinationPort = port,
                         packageName = packageName,
-                        processName = metadata.string("process").orEmpty(),
+                        processName = process,
                         processPath = if (core == CoreType.SingBox) path.substringBefore(" (").takeIf { it.startsWith('/') }.orEmpty() else path,
                         inboundUser = metadata.string("inboundUser").orEmpty(),
                         destinationAsn = metadata.string("destinationIPASN").orEmpty(),

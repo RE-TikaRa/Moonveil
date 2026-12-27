@@ -143,6 +143,7 @@ class MihomoConfigGenerator : TargetGenerator(CoreType.Mihomo) {
         is RouteCondition.IpCidr -> "IP-CIDR,${term.value}"
         is RouteCondition.Network -> "NETWORK,${term.value.uppercase()}"
         is RouteCondition.Port -> "DST-PORT,${term.range()}"
+        is RouteCondition.Package -> "PROCESS-NAME,${term.packageName}"
         is RouteCondition.Inbound -> "IN-NAME,${graph.inbounds.getValue(term.inboundId).name}"
         is RouteCondition.User -> "IN-USER,${graph.users.getValue(term.userId).name}"
         is RouteCondition.RuleSet -> "RULE-SET,${graph.providers.getValue(term.providerId).name}"

@@ -58,13 +58,15 @@ class VpnStackTest {
                 platformPolicy = PlatformNetworkPolicy(allowedApplications = setOf("com.android.shell")),
                 nodes = listOf(node), outbounds = listOf(outbound),
                 dns = DnsDefinition(servers = listOf(DnsServer(name = "Local", address = "127.0.0.1"))),
-                routeRules = listOf(RouteRule(name = "Test", condition = RouteCondition.Port(80), action = RouteAction.Outbound(outbound.id)),
+                routeRules = listOf(RouteRule(name = "Test", condition = RouteCondition.All(listOf(
+                    RouteCondition.Port(80), RouteCondition.Package(app.packageName),
+                )), action = RouteAction.Outbound(outbound.id)),
                     RouteRule(name = "Block", action = RouteAction.Block))))
             try {
                 val stacks = InstrumentationRegistry.getArguments().getString("stacks")?.split(',') ?: listOf("gvisor", "system", "mixed", "mips")
                 for (stack in stacks) {
                     val connectivity = app.getSystemService(ConnectivityManager::class.java)
-                    val previousNetworks = connectivity.allNetworks.toSet()
+                    val previousNetwork = connectivity.activeNetwork
                     store.setVpn(true, false, false, stack)
                     app.startForegroundService(MoonveilVpnService.startIntent(app, StartRequest(document.id, true)))
                     withTimeout(15000) { RuntimeMonitor.status.first { it.session?.policy?.tunStack == stack } }
@@ -76,7 +78,7 @@ class VpnStackTest {
                             connectivity.registerNetworkCallback(NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                                 .addTransportType(NetworkCapabilities.TRANSPORT_VPN).build(), callback)
                             awaitClose { connectivity.unregisterNetworkCallback(callback) }
-                        }.first { it !in previousNetworks }
+                        }.first { it != previousNetwork }
                     }
                     val executor = Executors.newSingleThreadExecutor()
                     val response = executor.submit {

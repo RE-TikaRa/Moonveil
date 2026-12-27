@@ -83,6 +83,16 @@ class ControllerResponseTest {
     }
 
     @Test
+    fun mihomoAndroidOwnerCanBeUsedInPackageRules() {
+        controller(CoreType.Mihomo, "/connections", """
+            {"connections":[{"metadata":{"process":"com.example.app"}}]}
+        """) { client ->
+            val document = ConfigDocument(name = "Local", targetCore = CoreType.Mihomo)
+            assertEquals(listOf(RouteCondition.Package("com.example.app")), client.connections().single().conditions(document))
+        }
+    }
+
+    @Test
     fun mihomoAccountReferencesUseTheDocumentId() {
         controller(CoreType.Mihomo, "/connections", """
             {"connections":[{"id":"x","metadata":{"process":"service","processPath":"/bin/service",

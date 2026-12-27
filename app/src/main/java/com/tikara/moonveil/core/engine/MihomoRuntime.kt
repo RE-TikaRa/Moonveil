@@ -1,5 +1,12 @@
 package com.tikara.moonveil.core.engine
 
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Handler
+import android.os.Looper
 import com.tikara.moonveil.BuildConfig
 import com.tikara.moonveil.core.clash.NativeCore
 import com.tikara.moonveil.core.model.CoreState
@@ -18,6 +25,36 @@ internal class MihomoRuntime(private val service: android.net.VpnService? = null
     private var lastTun: TunConfiguration? = null
     private var protector: SocketProtector? = null
 
+    private val connectivity = service?.getSystemService(ConnectivityManager::class.java)
+    @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private fun observeDns(manager: ConnectivityManager) {
+        val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private var currentNetwork: Network? = null
+            private var addresses = ""
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                if (networkCallback !== this) return
+                currentNetwork = network
+                val servers = linkProperties.dnsServers.joinToString(",") {
+                    if (it.address.size == 16) "[${it.hostAddress}]:53" else "${it.hostAddress}:53"
+                }
+                if (servers != addresses) NativeCore.systemDns(servers)
+                addresses = servers
+            }
+
+            override fun onLost(network: Network) {
+                if (networkCallback !== this || network != currentNetwork) return
+                addresses = ""
+                NativeCore.systemDns("")
+            }
+        }
+        networkCallback = callback
+        manager.registerBestMatchingNetworkCallback(request, callback, Handler(Looper.getMainLooper()))
+    }
+
     override suspend fun start(configurationPath: String, tun: TunConfiguration?) {
         check(!started)
         current.value = CoreState.Starting
@@ -26,6 +63,7 @@ internal class MihomoRuntime(private val service: android.net.VpnService? = null
         try {
             val home = requireNotNull(File(configurationPath).parent)
             if (tun != null) protector = SocketProtector(requireNotNull(service))
+            connectivity?.let(::observeDns)
             val result = NativeCore.start(home, configurationPath, protector?.name.orEmpty())
             check(result == 0) { "Mihomo 启动失败 · $result" }
             started = true
@@ -44,6 +82,11 @@ internal class MihomoRuntime(private val service: android.net.VpnService? = null
     }
 
     override fun stop() {
+        networkCallback?.let {
+            networkCallback = null
+            connectivity?.unregisterNetworkCallback(it)
+            NativeCore.systemDns("")
+        }
         if (started) NativeCore.stop()
         protector?.close()
         protector = null

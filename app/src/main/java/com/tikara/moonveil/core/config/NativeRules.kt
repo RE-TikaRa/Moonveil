@@ -123,6 +123,7 @@ internal class NativeRules(
             "IN-USER" -> user(value)
             "RULE-SET" -> ruleSet(value)
             "DST-PORT" -> port(value)
+            "PROCESS-NAME" -> RouteCondition.Package(value)
             "PROCESS-PATH" -> RouteCondition.ProcessPath(value)
             else -> error("无法转换规则 · $type")
         }

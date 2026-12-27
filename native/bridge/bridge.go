@@ -18,6 +18,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/metacubex/mihomo/component/dialer"
+	"github.com/metacubex/mihomo/component/process"
 	"github.com/metacubex/mihomo/config"
 	M "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/dns"
@@ -44,8 +45,10 @@ func cstring(value *C.char) string {
 func moonveilStart(home, configPath, protector *C.char) C.int {
 	if socket := cstring(protector); socket != "" {
 		dialer.DefaultSocketHook = protectSocket(socket)
+		process.DefaultPackageNameResolver = packageResolver(socket)
 	} else {
 		dialer.DefaultSocketHook = nil
+		process.DefaultPackageNameResolver = nil
 	}
 	homeDir := cstring(home)
 	path := cstring(configPath)
@@ -62,6 +65,16 @@ func moonveilStart(home, configPath, protector *C.char) C.int {
 		return 3
 	}
 	return 0
+}
+
+//export moonveilSystemDNS
+func moonveilSystemDNS(servers *C.char) {
+	var list []string
+	if addresses := cstring(servers); addresses != "" {
+		list = strings.Split(addresses, ",")
+	}
+	dns.UpdateSystemDNS(list)
+	dns.FlushCacheWithDefaultResolver()
 }
 
 //export moonveilSetMode

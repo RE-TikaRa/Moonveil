@@ -169,7 +169,7 @@ abstract class TargetGenerator(final override val coreType: CoreType) : CoreConf
             val path = "routeRules[$index]"
             for (condition in rule.condition.terms()) {
                 when (condition) {
-                    is RouteCondition.Package -> if (!singBox || !context.tunEnabled) reject(path, "应用路由需要 sing-box Android TUN")
+                    is RouteCondition.Package -> if (xray || !context.tunEnabled) reject(path, "应用路由需要 Mihomo 或 sing-box Android TUN")
                     is RouteCondition.ProcessPath -> reject(path, "Android 无法按其他应用的可执行文件路径路由")
                     is RouteCondition.Protocol -> if (mihomo) reject(path, "请使用网络类型匹配 TCP 或 UDP")
                     is RouteCondition.User -> if (xray) reject(path, "Xray 本地代理账户没有可路由的 email")

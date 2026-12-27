@@ -50,6 +50,14 @@ JNIEXPORT jint JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeStar
     return result;
 }
 
+JNIEXPORT void JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeSystemDns(
+    JNIEnv *env, jobject self, jstring servers) {
+    const char *addresses = (*env)->GetStringUTFChars(env, servers, NULL);
+    if (!addresses) return;
+    moonveilSystemDNS((char *)addresses);
+    (*env)->ReleaseStringUTFChars(env, servers, addresses);
+}
+
 JNIEXPORT jboolean JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeSetMode(
     JNIEnv *env, jobject self, jstring mode) {
     const char *name = (*env)->GetStringUTFChars(env, mode, NULL);
