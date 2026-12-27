@@ -4,7 +4,17 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.os.PersistableBundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tikara.moonveil.core.resource.ResourceKind
+import com.tikara.moonveil.core.resource.ResourceViewModel
+import com.tikara.moonveil.core.resource.ResourceViewModelFactory
+import com.tikara.moonveil.core.resource.localGeo
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +46,31 @@ import com.tikara.moonveil.core.config.Age
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+@Composable
+internal fun GeoFiles() {
+    val model: ResourceViewModel = viewModel(factory = ResourceViewModelFactory(LocalContext.current))
+    val files by model.resources.collectAsStateWithLifecycle()
+    val error by model.status.collectAsStateWithLifecycle()
+    val busy by model.importing.collectAsStateWithLifecycle()
+    var pending by rememberSaveable { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) model.importGeo(pending, uri)
+    }
+    Text(stringResource(R.string.meta_geo_files), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.geo_scope), style = MaterialTheme.typography.bodyMedium)
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    for (type in ResourceKind.Geo.formats) {
+        val file = files.firstOrNull { it.localGeo && it.type == type }
+        ListItem(supportingContent = {
+            file?.lastSuccessAt?.let { Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))) }
+        }, trailingContent = {
+            TextButton(enabled = busy == null, onClick = { pending = type; picker.launch(arrayOf("*/*")) }) {
+                if (busy == type) CircularProgressIndicator() else Text(stringResource(R.string.import_geo))
+            }
+        }) { Text(type) }
+    }
+}
 
 // Keep private keys out of saved instance state.
 internal class AgeKeys : ViewModel() {

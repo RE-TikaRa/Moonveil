@@ -41,6 +41,7 @@ import com.tikara.moonveil.core.clash.RuntimePage
 import com.tikara.moonveil.core.clash.MihomoRuntimeViewModel
 import com.tikara.moonveil.core.model.ProviderInfo
 import com.tikara.moonveil.core.resource.ManagedResource
+import com.tikara.moonveil.core.resource.localGeo
 import com.tikara.moonveil.core.resource.ResourceKind
 import com.tikara.moonveil.core.resource.ResourceViewModel
 import com.tikara.moonveil.core.resource.ResourceViewModelFactory
@@ -153,14 +154,14 @@ private fun ManagedResourceCard(
             overlineContent = { Text(resource.kind.name) },
             supportingContent = {
                 Column {
-                    Text(resource.url.toUri().host.orEmpty())
+                    if (!resource.localGeo) Text(resource.url.toUri().host.orEmpty())
                     resource.lastSuccessAt?.let { Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))) }
                     resource.lastFailure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             trailingContent = {
                 Column {
-                    TextButton(onClick = onRefresh) { Text(stringResource(R.string.provider_refresh)) }
+                    if (!resource.localGeo) TextButton(onClick = onRefresh) { Text(stringResource(R.string.provider_refresh)) }
                     TextButton(onClick = onHistory) { Text(stringResource(R.string.revision_history)) }
                     TextButton(onClick = onDelete) { Text(stringResource(R.string.provider_delete)) }
                 }

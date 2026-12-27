@@ -50,6 +50,16 @@ JNIEXPORT jint JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeStar
     return result;
 }
 
+JNIEXPORT jboolean JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeVerifyGeo(
+    JNIEnv *env, jobject self, jstring path, jstring kind) {
+    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
+    const char *name = (*env)->GetStringUTFChars(env, kind, NULL);
+    int valid = moonveilVerifyGeo((char *)file, (char *)name);
+    (*env)->ReleaseStringUTFChars(env, path, file);
+    (*env)->ReleaseStringUTFChars(env, kind, name);
+    return valid != 0;
+}
+
 JNIEXPORT void JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeSystemDns(
     JNIEnv *env, jobject self, jstring servers) {
     const char *addresses = (*env)->GetStringUTFChars(env, servers, NULL);

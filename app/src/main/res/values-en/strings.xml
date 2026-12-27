@@ -466,7 +466,7 @@
     <string name="override_entries_hint">Enter one domain=address per line. Each domain must be unique.</string>
     <string name="override_auth_hint">One username:password per line. Leave blank to disable authentication.</string>
     <string name="override_secret_hint">Use printable ASCII. Leave blank for a random secret.</string>
-    <string name="override_ranges_hint">One port or range per line, such as 80 or 8080-8090.</string>
+    <string name="override_ranges_hint">Enter one port or range per line. Separate range bounds with a hyphen.</string>
     <string name="override_lines_hint">One entry per line. Leave blank to clear the list.</string>
     <string name="override_tls_hint">The profile must supply tls.certificate and tls.private-key.</string>
     <string name="transparent_port_hint">Transparent proxying requires system forwarding rules. Android VPN does not configure them.</string>
@@ -480,4 +480,6 @@
     <string name="age_generation_failed">Key generation failed</string>
     <string name="age_derive">Derive public key</string>
     <string name="age_copied">Copied</string>
+    <string name="geo_scope">Profile files take precedence. GeoData mode uses GeoIP.dat when enabled and country.mmdb when disabled.</string>
+    <string name="import_geo">Import</string>
 </resources>

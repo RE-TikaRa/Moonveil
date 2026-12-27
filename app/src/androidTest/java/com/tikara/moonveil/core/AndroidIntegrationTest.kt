@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.tikara.moonveil.core.clash.NativeCore
 import com.tikara.moonveil.core.config.Age
 import com.tikara.moonveil.core.config.ConfigCodec
 import com.tikara.moonveil.core.config.ConfigDocument
@@ -61,6 +62,21 @@ class AndroidIntegrationTest {
                 val failure = runCatching { validator.validate(core, invalid) }.exceptionOrNull()
                 assertTrue(core.name, failure is IllegalArgumentException && failure.message.orEmpty().contains(core.name))
             }
+        }
+    }
+
+    @Test
+    fun geoFilesAreValidatedByTheEmbeddedCore() {
+        val file = files.newFile()
+        file.writeBytes(byteArrayOf(10, 14, 10, 2, 67, 78, 18, 8, 10, 4, 127, 0, 0, 0, 16, 8))
+        assertTrue(NativeCore.verifyGeo(file.path, "geoip.dat"))
+        assertTrue(!NativeCore.verifyGeo(file.path, "geosite.dat"))
+        file.writeBytes(byteArrayOf(10, 11, 10, 2, 67, 78, 18, 5, 18, 3, 97, 46, 98))
+        assertTrue(NativeCore.verifyGeo(file.path, "geosite.dat"))
+        assertTrue(!NativeCore.verifyGeo(file.path, "geoip.dat"))
+        file.writeText("invalid")
+        for (kind in com.tikara.moonveil.core.resource.ResourceKind.Geo.formats) {
+            assertTrue(!NativeCore.verifyGeo(file.path, kind))
         }
     }
 

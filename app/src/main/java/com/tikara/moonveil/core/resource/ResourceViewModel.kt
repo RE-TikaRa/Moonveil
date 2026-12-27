@@ -23,6 +23,16 @@ class ResourceViewModel(
     val status: StateFlow<String?> = _status
 
     val revisions = repository::revisions
+    val importing = MutableStateFlow<String?>(null)
+
+    fun importGeo(type: String, uri: android.net.Uri) = perform {
+        importing.value = type
+        try {
+            repository.importGeo(type, uri)
+        } finally {
+            importing.value = null
+        }
+    }
 
     fun save(kind: ResourceKind, name: String, type: String, url: String, interval: Long, headers: String) = perform {
         val options = if (headers.isBlank()) emptyMap() else org.json.JSONObject(headers).let { fields ->

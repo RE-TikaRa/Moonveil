@@ -1,6 +1,8 @@
 package com.tikara.moonveil.core.resource
 
 import android.content.Context
+import android.net.Uri
+import com.tikara.moonveil.core.clash.NativeCore
 import androidx.room.withTransaction
 import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.parseNativeConfig
@@ -52,6 +54,8 @@ data class ManagedResource(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+internal val ManagedResource.localGeo get() = kind == ResourceKind.Geo && url == "local:$type"
+
 class ResourceRepository(
     context: Context,
 ) {
@@ -91,6 +95,23 @@ class ResourceRepository(
         files.forEach { File(appContext.filesDir, it).delete() }
     }
 
+    suspend fun importGeo(type: String, uri: Uri) = withContext(Dispatchers.IO) {
+        require(type in ResourceKind.Geo.formats)
+        val previous = resources.first().singleOrNull { it.localGeo && it.type == type }
+        val resource = previous ?: ManagedResource(kind = ResourceKind.Geo, name = type, type = type, url = "local:$type")
+        val folder = File(appContext.filesDir, "resources/${resource.id}").apply { mkdirs() }
+        val temporary = File.createTempFile("import-", ".tmp", folder)
+        try {
+            requireNotNull(appContext.contentResolver.openInputStream(uri)) { "无法读取 $type" }.use { input ->
+                temporary.outputStream().use { input.copyTo(it) }
+            }
+            require(NativeCore.verifyGeo(temporary.path, type)) { "$type 格式无效或缺少核心所需的数据" }
+            record(previous, resource.storeFile(temporary))
+        } finally {
+            temporary.delete()
+        }
+    }
+
     suspend fun refresh(resource: ManagedResource): ManagedResource = withContext(Dispatchers.IO) {
         val folder = File(appContext.filesDir, "resources/${resource.id}").apply { mkdirs() }
         val existing = resource.localPath?.let { File(appContext.filesDir, it) }?.takeIf(File::isFile)
@@ -113,18 +134,10 @@ class ResourceRepository(
                     if (connection.responseCode !in 200..299) throw IOException("下载失败 · HTTP ${connection.responseCode}")
                     connection.inputStream.use { input -> temporary.outputStream().use { input.copyTo(it) } }
                     validateFile(temporary, resource)
-                    val hash = sha256(temporary)
-                    val target = File(folder, hash)
-                    if (!target.exists()) Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
-                    resource.copy(
-                        localPath = target.relativeTo(appContext.filesDir).invariantSeparatorsPath,
+                    resource.storeFile(temporary).copy(
                         etag = connection.getHeaderField("ETag"),
                         lastModified = connection.getHeaderField("Last-Modified"),
                         version = connection.getHeaderField("X-Resource-Version"),
-                        sha256 = hash,
-                        lastSuccessAt = now,
-                        lastFailure = null,
-                        updatedAt = now,
                     )
                 }
             } finally {
@@ -140,6 +153,15 @@ class ResourceRepository(
         }
         record(resource, updated)
         updated
+    }
+
+    private fun ManagedResource.storeFile(temporary: File): ManagedResource {
+        val hash = sha256(temporary)
+        val target = File(temporary.parentFile, hash)
+        if (!target.exists()) Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        val now = System.currentTimeMillis()
+        return copy(localPath = target.relativeTo(appContext.filesDir).invariantSeparatorsPath,
+            sha256 = hash, lastSuccessAt = now, updatedAt = now, lastFailure = null)
     }
 
     private fun validateFile(file: File, resource: ManagedResource) {
@@ -165,10 +187,10 @@ class ResourceRepository(
             lastModified = null, version = null, lastFailure = null, updatedAt = System.currentTimeMillis()))
     }
 
-    private suspend fun record(previous: ManagedResource, updated: ManagedResource) {
-        val changed = previous.sha256 != updated.sha256
+    private suspend fun record(previous: ManagedResource?, updated: ManagedResource) {
+        val changed = previous?.sha256 != updated.sha256
         database.withTransaction {
-            check(dao.findResource(previous.id)?.updatedAt == previous.updatedAt) { "资源已变更，请刷新后重试" }
+            check(dao.findResource(updated.id)?.updatedAt == previous?.updatedAt) { "资源已变更，请刷新后重试" }
             dao.upsertResource(toEntity(updated))
             if (changed || updated.lastFailure != null) {
                 dao.insertRevision(ManagedResourceRevisionEntity(

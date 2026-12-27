@@ -18,6 +18,9 @@ import (
 
 	"filippo.io/age"
 	"github.com/metacubex/mihomo/component/dialer"
+	"github.com/metacubex/mihomo/component/geodata"
+	_ "github.com/metacubex/mihomo/component/geodata/standard"
+	"github.com/metacubex/mihomo/component/mmdb"
 	"github.com/metacubex/mihomo/component/process"
 	"github.com/metacubex/mihomo/config"
 	M "github.com/metacubex/mihomo/constant"
@@ -54,6 +57,10 @@ func moonveilStart(home, configPath, protector *C.char) C.int {
 	path := cstring(configPath)
 	M.SetHomeDir(homeDir)
 	M.SetConfig(path)
+	geodata.ClearGeoIPCache()
+	geodata.ClearGeoSiteCache()
+	mmdb.ReloadIP()
+	mmdb.ReloadASN()
 	if err := config.Init(homeDir); err != nil {
 		return 1
 	}
@@ -63,6 +70,39 @@ func moonveilStart(home, configPath, protector *C.char) C.int {
 	}
 	if err := hub.Parse(content); err != nil {
 		return 3
+	}
+	return 0
+}
+
+//export moonveilVerifyGeo
+func moonveilVerifyGeo(path, kind *C.char) C.int {
+	file, name := cstring(path), cstring(kind)
+	if strings.HasSuffix(name, ".mmdb") {
+		if mmdb.Verify(file) {
+			return 1
+		}
+		return 0
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return 0
+	}
+	loader, err := geodata.GetGeoDataLoader("standard")
+	if err != nil {
+		return 0
+	}
+	// Mihomo checks the CN entry before accepting a new DAT file.
+	switch name {
+	case "geoip.dat":
+		records, err := loader.LoadIPByBytes(data, "CN")
+		if err == nil && len(records) > 0 && (len(records[0].Ip) == 4 || len(records[0].Ip) == 16) {
+			return 1
+		}
+	case "geosite.dat":
+		records, err := loader.LoadSiteByBytes(data, "CN")
+		if err == nil && len(records) > 0 && records[0].Value != "" {
+			return 1
+		}
 	}
 	return 0
 }

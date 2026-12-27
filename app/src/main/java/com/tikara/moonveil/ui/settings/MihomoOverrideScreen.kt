@@ -145,6 +145,11 @@ internal fun MihomoOverrideScreen(
                     }
                 }
             }
+            if (meta && (resources.getString(R.string.meta_geo_files).contains(term, true) ||
+                    com.tikara.moonveil.core.resource.ResourceKind.Geo.formats.any { it.contains(term, true) })) {
+                found = true
+                item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { GeoFiles() } }
+            }
             if (meta && resources.getString(R.string.meta_age_helper).contains(term, true)) {
                 found = true
                 item { ListItem(modifier = Modifier.clickable { editing = "age" }, supportingContent = { Text("X25519 · Hybrid") }) {

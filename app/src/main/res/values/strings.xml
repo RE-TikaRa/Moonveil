@@ -466,7 +466,7 @@
     <string name="override_entries_hint">每行一条，格式为 域名=地址。域名不能重复。</string>
     <string name="override_auth_hint">每行一个用户名:密码。留空取消认证。</string>
     <string name="override_secret_hint">使用可打印的 ASCII 字符。留空使用随机密钥。</string>
-    <string name="override_ranges_hint">每行一个端口或范围，例如 80 或 8080-8090。</string>
+    <string name="override_ranges_hint">每行一个端口或范围，范围用半角连字符分隔。</string>
     <string name="override_lines_hint">每行一条。留空清除列表。</string>
     <string name="override_tls_hint">配置需提供 tls.certificate 和 tls.private-key。</string>
     <string name="transparent_port_hint">透明代理需要系统转发规则。Android VPN 不会为该端口配置转发。</string>
@@ -480,4 +480,6 @@
     <string name="age_generation_failed">密钥生成失败</string>
     <string name="age_derive">从私钥获取公钥</string>
     <string name="age_copied">已复制</string>
+    <string name="geo_scope">配置指定的同名文件优先。GeoData 模式开启时使用 GeoIP.dat，关闭时使用 country.mmdb。</string>
+    <string name="import_geo">导入</string>
 </resources>

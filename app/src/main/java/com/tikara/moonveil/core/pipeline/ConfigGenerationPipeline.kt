@@ -34,6 +34,7 @@ import com.tikara.moonveil.core.generator.tag
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.resource.ResourceKind
+import com.tikara.moonveil.core.resource.localGeo
 import com.tikara.moonveil.core.resource.ResourceRepository
 import com.tikara.moonveil.core.runtime.CoreSession
 import com.tikara.moonveil.core.runtime.RuntimeLog
@@ -144,7 +145,7 @@ class ConfigGenerationPipeline(context: Context) {
         require(document.nativeSnapshotId == null && document.source == null) { "请先转换为编排配置" }
         val directory = Files.createTempDirectory(app.cacheDir.toPath(), "export-").toFile()
         try {
-            val artifact = build(document, null, request.tunEnabled, directory)
+            val artifact = build(document, null, request.tunEnabled, directory, exporting = true)
             val stream = requireNotNull(app.contentResolver.openOutputStream(destination, "wt")) { "无法写入导出文件" }
             stream.use {
                 exportNative(document.targetCore, File(artifact.session.configurationPath), artifact.resources, archive, it)
@@ -189,6 +190,7 @@ class ConfigGenerationPipeline(context: Context) {
         tun: Boolean,
         directory: File,
         selections: Map<String, String>? = null,
+        exporting: Boolean = false,
     ): Artifact = OperationReport.record(if (selections == null) "validation" else "generation") { report ->
         report.data.put("core", original.targetCore.name).put("revision", original.revision)
             .put("tun", tun).put("native", raw != null)
@@ -233,7 +235,7 @@ class ConfigGenerationPipeline(context: Context) {
             tunEnabled = tun,
             platformPolicy = effective,
             xrayApiAddress = File(app.cacheDir, "api-${directory.name}.sock").absolutePath,
-            resourceFiles = resourceFiles(document, directory),
+            resourceFiles = resourceFiles(document, directory, !exporting && core == CoreType.Mihomo),
             selections = initial,
             mihomo = options,
         )
@@ -302,8 +304,8 @@ class ConfigGenerationPipeline(context: Context) {
         }
     }
 
-    private suspend fun resourceFiles(document: ConfigDocument, directory: File): Map<String, File> {
-        if (document.providers.isEmpty() && document.geoResources.isEmpty()) return emptyMap()
+    private suspend fun resourceFiles(document: ConfigDocument, directory: File, useLocalGeo: Boolean): Map<String, File> {
+        if (!useLocalGeo && document.providers.isEmpty() && document.geoResources.isEmpty()) return emptyMap()
         val resources = ResourceRepository(app).resources.first().associateBy { it.id }
         val files = mutableMapOf<String, File>()
         for (provider in document.providers) {
@@ -322,6 +324,12 @@ class ConfigGenerationPipeline(context: Context) {
             val name = requireNotNull(geo.fileName)
             val file = File(app.filesDir, requireNotNull(resource.localPath) { "请先下载 ${geo.name}" })
             files[geo.id] = file.copyTo(File(directory, name))
+        }
+        if (useLocalGeo) {
+            for (resource in resources.values.filter { it.localGeo }) {
+                val target = File(directory, resource.type)
+                if (!target.exists()) files[resource.id] = File(app.filesDir, requireNotNull(resource.localPath)).copyTo(target)
+            }
         }
         return files
     }

@@ -162,9 +162,13 @@ internal data class BackupArchive(
                     val hash = item.hash()
                     val headers = JSONObject(item.getString("headers"))
                     val url = item.getString("url")
-                    require(java.net.URI(url).scheme in setOf("http", "https"))
-                    ManagedResourceEntity(id, ResourceKind.valueOf(item.getString("kind")).name, item.getString("name"),
-                        item.getString("type"), url, item.getLong("interval"), headers.toString(),
+                    val type = item.getString("type")
+                    val kind = ResourceKind.valueOf(item.getString("kind"))
+                    val interval = item.getLong("interval")
+                    require(java.net.URI(url).scheme in setOf("http", "https") ||
+                        kind == ResourceKind.Geo && type in kind.formats && url == "local:$type" && hash != null && interval == 0L)
+                    ManagedResourceEntity(id, kind.name, item.getString("name"),
+                        type, url, interval, headers.toString(),
                         hash?.let { "$folder/resources/$id/$it" }, item.value("etag"), item.value("modified"),
                         item.value("version"), hash, item.optLong("success").takeIf { it > 0 },
                         item.value("failure"), item.getLong("time"))
