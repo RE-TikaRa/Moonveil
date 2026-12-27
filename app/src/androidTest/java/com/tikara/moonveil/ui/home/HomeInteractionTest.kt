@@ -142,6 +142,21 @@ class HomeInteractionTest {
     }
 
     @Test
+    fun invalidUpdateIntervalDoesNotDisableAutomaticUpdatesSilently() {
+        val profile = Profile(name = "Test", source = Profile.Source.Url("https://example.org/sub"), updateIntervalMinutes = 60)
+        compose.setContent { MoonveilTheme { AddProfileSheet(profile, onDismissRequest = {}) {} } }
+        compose.onNodeWithText(app.getString(R.string.show_advanced)).performScrollTo().performClick()
+        val field = compose.onNodeWithText(app.getString(R.string.profile_update_interval))
+        val save = compose.onNodeWithText(app.getString(R.string.profile_save))
+        for (invalid in listOf("-15", "5m", "999999999999999999999")) {
+            field.performScrollTo().performTextReplacement(invalid)
+            save.assertIsNotEnabled()
+        }
+        field.performTextReplacement("30")
+        save.assertIsEnabled()
+    }
+
+    @Test
     fun editingSourcePreservesCollapsedAdvancedOptions() {
         val profile = Profile(name = "Subscription", source = Profile.Source.Url("https://example.org/profile"),
             updateIntervalMinutes = 60, userAgent = "Client", throughProxy = true)

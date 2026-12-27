@@ -482,4 +482,6 @@
     <string name="age_copied">Copied</string>
     <string name="geo_scope">Profile files take precedence. GeoData mode uses GeoIP.dat when enabled and country.mmdb when disabled.</string>
     <string name="import_geo">Import</string>
+    <string name="interval_invalid">Enter a valid non-negative whole number of minutes.</string>
+    <string name="interval_minimum">Android schedules updates at least %1$d minutes apart.</string>
 </resources>

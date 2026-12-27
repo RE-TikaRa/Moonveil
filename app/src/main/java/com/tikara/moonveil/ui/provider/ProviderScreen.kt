@@ -36,6 +36,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
+import com.tikara.moonveil.ui.profile.UpdateIntervalField
+import com.tikara.moonveil.ui.profile.minutesOrNull
 import com.tikara.moonveil.core.clash.MihomoRuntimeFactory
 import com.tikara.moonveil.core.clash.RuntimePage
 import com.tikara.moonveil.core.clash.MihomoRuntimeViewModel
@@ -179,6 +181,7 @@ private fun AddResourceDialog(
     var type by rememberSaveable { mutableStateOf("yaml") }
     var url by rememberSaveable { mutableStateOf("") }
     var interval by rememberSaveable { mutableStateOf("") }
+    val minutes = interval.minutesOrNull()
     var headers by remember { mutableStateOf("") }
     var kindName by rememberSaveable { mutableStateOf(ResourceKind.ProxyProvider.name) }
     val kind = ResourceKind.entries.firstOrNull { it.name == kindName } ?: ResourceKind.ProxyProvider
@@ -228,8 +231,7 @@ private fun AddResourceDialog(
                     label = { Text(stringResource(R.string.provider_url)) },
                     singleLine = true,
                 )
-                OutlinedTextField(value = interval, onValueChange = { interval = it.filter(Char::isDigit) },
-                    label = { Text(stringResource(R.string.profile_update_interval)) }, singleLine = true)
+                UpdateIntervalField(interval) { interval = it }
                 OutlinedTextField(value = headers, onValueChange = { headers = it },
                     label = { Text(stringResource(R.string.provider_headers)) })
             }
@@ -237,8 +239,8 @@ private fun AddResourceDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.profile_cancel)) } },
         confirmButton = {
             Button(
-                onClick = { onSave(kind, name.trim(), type.trim(), url.trim(), interval.toLongOrNull() ?: 0, headers) },
-                enabled = name.isNotBlank() && type.isNotBlank() && url.isNotBlank(),
+                onClick = { onSave(kind, name.trim(), type.trim(), url.trim(), requireNotNull(minutes), headers) },
+                enabled = name.isNotBlank() && type.isNotBlank() && url.isNotBlank() && minutes != null,
             ) { Text(stringResource(R.string.provider_add)) }
         },
     )

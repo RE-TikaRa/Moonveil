@@ -317,6 +317,7 @@ internal fun AddProfileSheet(
     var userAgent by rememberSaveable { mutableStateOf(existing?.userAgent.orEmpty()) }
     var throughProxy by rememberSaveable { mutableStateOf(existing?.throughProxy == true) }
     var advanced by rememberSaveable { mutableStateOf(existing?.source is Profile.Source.File) }
+    val interval = updateInterval.minutesOrNull()
     val canSave = sourceValue.isNotBlank() && (sourceType == ProfileSourceType.File ||
         sourceValue.trim().toUri().let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() })
     val filePicker = rememberLauncherForActivityResult(
@@ -392,15 +393,7 @@ internal fun AddProfileSheet(
                         FilterChip(sourceType == ProfileSourceType.File, { sourceType = ProfileSourceType.File },
                             { Text(stringResource(R.string.profile_source_file)) })
                     }
-                    OutlinedTextField(
-                        value = updateInterval,
-                        onValueChange = { updateInterval = it.filter(Char::isDigit) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.profile_update_interval)) },
-                        placeholder = { Text(stringResource(R.string.profile_update_interval_hint)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
+                    UpdateIntervalField(updateInterval) { updateInterval = it }
                     if (sourceType == ProfileSourceType.Url) {
                         OutlinedTextField(userAgent, { userAgent = it }, modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.user_agent)) }, singleLine = true)
@@ -409,6 +402,7 @@ internal fun AddProfileSheet(
                         }
                     }
                 }
+                if (!advanced && interval == null) Text(stringResource(R.string.interval_invalid), color = MaterialTheme.colorScheme.error)
                 if (sourceValue.isNotBlank() && !canSave) {
                     Text(stringResource(R.string.profile_invalid), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error)
@@ -433,14 +427,33 @@ internal fun AddProfileSheet(
                             throughProxy = throughProxy,
                             source = source,
                             coreType = coreType,
-                            updateIntervalMinutes = updateInterval.toLongOrNull() ?: 0,
+                            updateIntervalMinutes = requireNotNull(interval),
                         ),
                     )
                 },
-                enabled = canSave,
+                enabled = canSave && interval != null,
             ) {
                 Text(stringResource(if (existing == null) R.string.profile_add_download else R.string.profile_save))
             }
         }
     }
+}
+
+internal fun String.minutesOrNull(): Long? =
+    if (isEmpty()) 0 else toLongOrNull()?.takeIf { it in 0..Long.MAX_VALUE / 60_000 }
+
+@Composable
+internal fun UpdateIntervalField(value: String, change: (String) -> Unit) {
+    val minutes = value.minutesOrNull()
+    val minimum = android.app.job.JobInfo.getMinPeriodMillis() / 60_000
+    OutlinedTextField(value, change, Modifier.fillMaxWidth(), singleLine = true, isError = minutes == null,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        label = { Text(stringResource(R.string.profile_update_interval)) },
+        supportingText = {
+            Text(when {
+                minutes == null -> stringResource(R.string.interval_invalid)
+                minutes in 1 until minimum -> stringResource(R.string.interval_minimum, minimum)
+                else -> stringResource(R.string.profile_update_interval_hint)
+            })
+        })
 }

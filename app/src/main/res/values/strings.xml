@@ -482,4 +482,6 @@
     <string name="age_copied">已复制</string>
     <string name="geo_scope">配置指定的同名文件优先。GeoData 模式开启时使用 GeoIP.dat，关闭时使用 country.mmdb。</string>
     <string name="import_geo">导入</string>
+    <string name="interval_invalid">更新间隔需填写有效的非负整数。</string>
+    <string name="interval_minimum">Android 的最短更新间隔为 %1$d 分钟。</string>
 </resources>
