@@ -80,6 +80,7 @@ class MihomoControllerClient(
                 proxies = proxies,
                 delays = delays.filterKeys { it in proxies },
                 testable = members(name, mutableSetOf()),
+                hidden = item.optBoolean("hidden"),
             )
         }.filter { it.name.isNotBlank() && it.proxies.isNotEmpty() }
     }

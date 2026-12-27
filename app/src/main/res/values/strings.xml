@@ -289,7 +289,12 @@
     <string name="rule_name">规则名称（选填）</string>
     <string name="rule_target">转发到</string>
     <string name="proxy_search">搜索代理组或节点</string>
-    <string name="sort_delay">低延迟优先</string>
+    <string name="proxy_order_default">默认</string>
+    <string name="proxy_order_name">名称</string>
+    <string name="proxy_order_latency">延迟</string>
+    <string name="proxy_selectors_only">只看手动选择组</string>
+    <string name="proxy_direct_hint">直连模式下，切换节点不会改变流量去向。选择规则或全局模式即可使用代理。</string>
+    <string name="proxy_clear_search">无匹配项，清空搜索</string>
     <string name="test_delay">测速</string>
     <string name="proxy_unreachable">不可达</string>
     <string name="connections_stats_only">Xray 提供入站、出站和流量统计，当前接口不提供逐条连接。</string>

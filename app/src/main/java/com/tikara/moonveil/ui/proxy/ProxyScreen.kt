@@ -23,7 +23,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,15 +51,25 @@ import com.tikara.moonveil.core.clash.RuntimePage
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.ui.config.title
 
+private enum class ProxyOrder(val title: Int) {
+    Default(R.string.proxy_order_default), Name(R.string.proxy_order_name), Latency(R.string.proxy_order_latency)
+}
+
 @Composable
 fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
     val viewModel = runtimeViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    var fastestFirst by rememberSaveable { mutableStateOf(false) }
+    var order by rememberSaveable { mutableStateOf(ProxyOrder.Default) }
+    var selectorsOnly by rememberSaveable { mutableStateOf(false) }
+    var selected by rememberSaveable(state.mode) { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { viewModel.show(RuntimePage.Groups) }
     fun label(tag: String) = state.labels[tag] ?: tag
     val targets = state.groups.flatMap { it.testable }.distinct()
+    val direct = state.core == CoreType.Mihomo && state.mode.equals("direct", true)
+    val groups = state.visibleGroups(selectorsOnly)
+    val active = groups.firstOrNull { it.name == selected } ?: groups.firstOrNull()
+    val searching = query.isNotBlank()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(innerPadding),
@@ -64,7 +79,7 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.proxy_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                if (state.core != null && state.core != CoreType.Xray) {
+                if (state.core != null && state.core != CoreType.Xray && (!direct || state.testing.isNotEmpty())) {
                     if (state.testing.isNotEmpty()) TextButton(onClick = viewModel::cancelTests) {
                         Text(stringResource(R.string.proxy_test_cancel))
                     } else Button(onClick = { viewModel.testDelays(targets) }, enabled = targets.isNotEmpty() && !state.loading) {
@@ -111,22 +126,49 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                     }
                 }
             }
+        }
+        if (direct) {
+            item { Text(stringResource(R.string.proxy_direct_hint)) }
+            return@LazyColumn
+        }
+        item {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.proxy_search)) }, singleLine = true)
-            FilterChip(fastestFirst, { fastestFirst = !fastestFirst }, { Text(stringResource(R.string.sort_delay)) })
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                ProxyOrder.entries.forEachIndexed { index, option ->
+                    SegmentedButton(selected = order == option, onClick = { order = option },
+                        shape = SegmentedButtonDefaults.itemShape(index, ProxyOrder.entries.size)) {
+                        Text(stringResource(option.title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            if (state.core == CoreType.Mihomo && state.groups.any { !it.hidden && it.type != "Selector" }) {
+                FilterChip(selectorsOnly, { selectorsOnly = !selectorsOnly }, { Text(stringResource(R.string.proxy_selectors_only)) })
+            }
+            if (!searching && groups.size > 1) {
+                PrimaryScrollableTabRow(selectedTabIndex = groups.indexOf(active)) {
+                    for (group in groups) Tab(selected = group == active, onClick = { selected = group.name },
+                        text = { Text(label(group.name), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                }
+            }
         }
-        if (state.groups.isEmpty() && !state.loading) item { Text(stringResource(R.string.proxy_groups_empty)) }
-        state.groups.forEach { group ->
+        var matched = false
+        for (group in groups) {
+            if (!searching && group != active) continue
             val selectable = when (state.core) {
                 CoreType.SingBox -> group.type == "Selector"
                 CoreType.Mihomo -> group.type in setOf("Selector", "URLTest", "Fallback")
                 else -> true
             }
-            val all = group.proxies.filter { label(it).contains(query, true) || label(group.name).contains(query, true) }
-            if (all.isEmpty()) return@forEach
-            val members = if (fastestFirst) all.sortedBy { name ->
-                group.delays[name]?.takeIf { it >= 0 } ?: Long.MAX_VALUE
-            } else all
+            val all = if (!searching || label(group.name).contains(query, true)) group.proxies
+                else group.proxies.filter { label(it).contains(query, true) }
+            if (all.isEmpty()) continue
+            matched = true
+            val members = when (order) {
+                ProxyOrder.Default -> all
+                ProxyOrder.Name -> all.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, ::label))
+                ProxyOrder.Latency -> all.sortedBy { group.delays[it]?.takeIf { ms -> ms > 0 } ?: Long.MAX_VALUE }
+            }
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(label(group.name), style = MaterialTheme.typography.titleMedium,
@@ -137,7 +179,7 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                 }
                 val current = group.now
                 Text(if (current != null) stringResource(R.string.proxy_group_current, label(current)) else group.type,
-                    style = MaterialTheme.typography.bodySmall)
+                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             items(members, key = { "${group.name.length}:${group.name}$it" }) { tag ->
                 val delay = group.delays[tag]
@@ -165,6 +207,10 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                     },
                 ) { Text(label(tag), maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
+        }
+        if (!matched && !state.loading) item {
+            if (searching) TextButton(onClick = { query = "" }) { Text(stringResource(R.string.proxy_clear_search)) }
+            else Text(stringResource(R.string.proxy_groups_empty))
         }
     }
 }

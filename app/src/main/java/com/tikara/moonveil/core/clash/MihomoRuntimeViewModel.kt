@@ -45,7 +45,18 @@ data class MihomoRuntimeState(
     val testing: Set<String> = emptySet(),
     val testTotal: Int = 0,
     val testCompleted: Int = 0,
-)
+) {
+    internal fun visibleGroups(selectorsOnly: Boolean): List<ProxyGroup> {
+        if (core != CoreType.Mihomo) return groups
+        if (mode.equals("direct", true)) return emptyList()
+        val global = groups.find { it.name == "GLOBAL" }
+        // The controller's object keys are alphabetical. GLOBAL lists members in configuration order.
+        val order = global?.proxies.orEmpty().withIndex().associate { it.value to it.index }
+        return groups.filter {
+            !it.hidden && (it !== global || mode.equals("global", true)) && (!selectorsOnly || it.type == "Selector")
+        }.sortedBy { if (it === global) -1 else order[it.name] ?: Int.MAX_VALUE }
+    }
+}
 
 class MihomoRuntimeViewModel(private val libraries: File, private val sessions: CoreSessionStore) : ViewModel() {
     private val current = MutableStateFlow(MihomoRuntimeState())

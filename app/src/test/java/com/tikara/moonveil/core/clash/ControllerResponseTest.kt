@@ -32,6 +32,26 @@ class ControllerResponseTest {
         }
     }
 
+    @Test
+    fun mihomoGroupsFollowModeVisibilityAndConfigurationOrder() {
+        controller(CoreType.Mihomo, "/proxies", """
+            {"proxies":{
+              "Auto":{"type":"URLTest","all":["Node"]},
+              "GLOBAL":{"type":"Selector","all":["Route","Auto","Hidden","Node"]},
+              "Hidden":{"type":"Selector","hidden":true,"all":["Node"]},
+              "Node":{"type":"Shadowsocks"},
+              "Route":{"type":"Selector","all":["Auto","Node"]}
+            }}
+        """) { client ->
+            val state = MihomoRuntimeState(core = CoreType.Mihomo, mode = "rule", groups = client.proxyGroups())
+            assertEquals(listOf("Route", "Auto"), state.visibleGroups(false).map { it.name })
+            assertEquals("Route", state.visibleGroups(true).single().name)
+            assertEquals(listOf("GLOBAL", "Route"), state.copy(mode = "Global").visibleGroups(true).map { it.name })
+            assertTrue(state.copy(mode = "direct").visibleGroups(false).isEmpty())
+            assertEquals(state.groups, state.copy(core = CoreType.SingBox).visibleGroups(true))
+        }
+    }
+
     private fun controller(core: CoreType, path: String, body: String, test: suspend (MihomoControllerClient) -> Unit) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext(path) { request ->

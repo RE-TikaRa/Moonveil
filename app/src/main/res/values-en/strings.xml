@@ -289,7 +289,12 @@
     <string name="rule_name">Rule name (optional)</string>
     <string name="rule_target">Route to</string>
     <string name="proxy_search">Search groups or nodes</string>
-    <string name="sort_delay">Lowest latency first</string>
+    <string name="proxy_order_default">Default</string>
+    <string name="proxy_order_name">Name</string>
+    <string name="proxy_order_latency">Latency</string>
+    <string name="proxy_selectors_only">Manual groups only</string>
+    <string name="proxy_direct_hint">Direct mode bypasses proxies. Choose Rule or Global to use a proxy.</string>
+    <string name="proxy_clear_search">No matches. Clear search</string>
     <string name="test_delay">Test latency</string>
     <string name="proxy_unreachable">Unreachable</string>
     <string name="connections_stats_only">Xray provides inbound, outbound and traffic totals. Individual connections are unavailable.</string>

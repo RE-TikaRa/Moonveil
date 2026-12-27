@@ -7,6 +7,7 @@ data class ProxyGroup(
     val proxies: List<String>,
     val delays: Map<String, Long> = emptyMap(),
     val testable: List<String> = emptyList(),
+    val hidden: Boolean = false,
 )
 
 data class RuleInfo(
