@@ -407,10 +407,11 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
                             selectedDestination = MoonveilDestination.Home
                         },
                     ) { start(StartRequest(it, defaultTun)) }
-                    R.string.nav_subscriptions -> ProfilesScreen(padding, defaultTun, onImported = {
-                        selectedProfileId = it
-                        selectedDestination = MoonveilDestination.Home
-                    }, onStart = ::start)
+                    R.string.nav_subscriptions -> ProfilesScreen(padding, defaultTun, profiles, library.profiles,
+                        onImported = {
+                            selectedProfileId = it
+                            selectedDestination = MoonveilDestination.Home
+                        }, onStart = ::start)
                     R.string.settings_access_title -> AppAccessScreen(padding)
                     R.string.nav_connections -> ConnectionsScreen(padding)
                     R.string.nav_providers -> ProviderScreen(padding)

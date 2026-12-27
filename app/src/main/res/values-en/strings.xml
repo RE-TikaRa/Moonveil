@@ -23,8 +23,9 @@
     <string name="pac_no_listener">Add a local HTTP, mixed or SOCKS listener to export a PAC file.</string>
     <string name="pac_export_error">Could not save the PAC file.</string>
     <string name="home_runtime_stop">Stop</string>
-    <string name="profiles_title">Subscriptions and sources</string>
     <string name="profiles_add">Add subscription</string>
+    <string name="profiles_update_all">Update all</string>
+    <string name="profiles_failed">Updates failed · %1$d</string>
     <string name="profiles_empty_title">No profiles yet</string>
     <string name="profiles_empty_description">Add a local configuration file or subscription URL to manage it here.</string>
     <string name="profile_dialog_title">Add subscription</string>

@@ -23,8 +23,9 @@
     <string name="pac_no_listener">添加本机 HTTP、混合或 SOCKS 入站后即可导出 PAC。</string>
     <string name="pac_export_error">无法保存 PAC 文件。</string>
     <string name="home_runtime_stop">停止</string>
-    <string name="profiles_title">订阅与来源</string>
     <string name="profiles_add">添加订阅</string>
+    <string name="profiles_update_all">全部更新</string>
+    <string name="profiles_failed">%1$d 个订阅更新失败</string>
     <string name="profiles_empty_title">还没有配置</string>
     <string name="profiles_empty_description">添加本地配置文件或订阅地址后，Moonveil 会在这里管理它们。</string>
     <string name="profile_dialog_title">添加订阅</string>

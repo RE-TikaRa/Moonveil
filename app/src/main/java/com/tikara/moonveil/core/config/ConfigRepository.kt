@@ -23,6 +23,8 @@ internal data class ConfigLibrary(
     val documents: List<ConfigDocument> = emptyList(),
     val unreadable: List<UnreadableDocument> = emptyList(),
 ) {
+    val profiles = documents.filter { it.source != null }.sortedWith(compareBy(ConfigDocument::name, ConfigDocument::id))
+
     companion object {
         fun read(entries: List<ConfigDocumentEntity>): ConfigLibrary {
             val unreadable = mutableListOf<UnreadableDocument>()

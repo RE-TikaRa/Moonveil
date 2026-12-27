@@ -28,7 +28,7 @@ class ProfileRepository(context: Context) {
     private val app = context.applicationContext
     private val scheduler = ProfileScheduler(app)
     private val configs = ConfigRepository(app)
-    val profiles = configs.library.map { library -> library.documents.filter { it.source != null } }
+    val profiles = configs.library.map { it.profiles }
 
     suspend fun migrate() = withContext(Dispatchers.IO) {
         migration.withLock {

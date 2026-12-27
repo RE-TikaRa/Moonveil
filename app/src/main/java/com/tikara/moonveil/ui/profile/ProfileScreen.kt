@@ -27,15 +27,16 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -55,16 +56,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigSource
-import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.profile.ProfileOperation
 import com.tikara.moonveil.core.profile.ProfileViewModel
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
@@ -78,12 +79,15 @@ private enum class ProfileSourceType {
 }
 
 @Composable
-fun ProfilesScreen(innerPadding: PaddingValues, tun: Boolean, onImported: (String) -> Unit, onStart: (StartRequest) -> Unit) {
-    val context = LocalContext.current
-    val profileViewModel: ProfileViewModel = viewModel {
-        ProfileViewModel(ProfileRepository(context))
-    }
-    val profiles by profileViewModel.profiles.collectAsStateWithLifecycle()
+fun ProfilesScreen(
+    innerPadding: PaddingValues,
+    tun: Boolean,
+    profileViewModel: ProfileViewModel,
+    profiles: List<ConfigDocument>,
+    onImported: (String) -> Unit,
+    onStart: (StartRequest) -> Unit,
+) {
+    val remote = profiles.filter { it.source?.remote == true }
     val operation by profileViewModel.operation.collectAsStateWithLifecycle()
     val status by RuntimeMonitor.status.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -94,20 +98,18 @@ fun ProfilesScreen(innerPadding: PaddingValues, tun: Boolean, onImported: (Strin
 
     val updatedMessage = stringResource(R.string.profile_updated)
     val updateFailedMessage = stringResource(R.string.profile_update_failed)
-    val updatingProfileId = (operation as? ProfileOperation.Updating)?.id
+    val updating = operation as? ProfileOperation.Updating
+    val failures by profileViewModel.failures.collectAsStateWithLifecycle()
+    val failedMessage = stringResource(R.string.profiles_failed, (operation as? ProfileOperation.Finished)?.failed ?: 0)
     val editingContent by profileViewModel.editingContent.collectAsStateWithLifecycle()
     LaunchedEffect(operation) {
-        when (val event = operation) {
-            ProfileOperation.Succeeded -> {
-                snackbarHostState.showSnackbar(updatedMessage)
-                profileViewModel.clearOperation()
-            }
-            is ProfileOperation.Failed -> {
-                snackbarHostState.showSnackbar(event.detail.ifBlank { updateFailedMessage })
-                profileViewModel.clearOperation()
-            }
-            else -> Unit
+        val message = when (val event = operation) {
+            is ProfileOperation.Finished -> if (event.failed == 0) updatedMessage else failedMessage
+            is ProfileOperation.Failed -> event.detail.ifBlank { updateFailedMessage }
+            else -> return@LaunchedEffect
         }
+        snackbarHostState.showSnackbar(message)
+        profileViewModel.clearOperation()
     }
 
     sharing?.let { profile -> SubscriptionCode(profile) { sharing = null } }
@@ -150,17 +152,21 @@ fun ProfilesScreen(innerPadding: PaddingValues, tun: Boolean, onImported: (Strin
                 .padding(screenPadding)
                 .padding(horizontal = 16.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+            FlowRow(
+                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.profiles_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                Button(onClick = { showAddDialog = true }) {
+                if (remote.size > 1) OutlinedButton(
+                    onClick = { profileViewModel.update(remote) },
+                    enabled = updating == null,
+                ) {
+                    if (updating != null && updating.total > 1) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text("${updating.index} / ${updating.total}", Modifier.padding(start = 8.dp))
+                    } else Text(stringResource(R.string.profiles_update_all))
+                }
+                Button(onClick = { showAddDialog = true }, enabled = updating == null) {
                     Text(stringResource(R.string.profiles_add))
                 }
             }
@@ -188,9 +194,10 @@ fun ProfilesScreen(innerPadding: PaddingValues, tun: Boolean, onImported: (Strin
                     items(profiles, key = ConfigDocument::id) { profile ->
                         ProfileCard(
                             profile = profile,
-                            updating = updatingProfileId == profile.id,
+                            updatingId = updating?.id,
+                            error = failures[profile.id]?.ifBlank { updateFailedMessage },
                             active = status.session?.profileId == profile.id,
-                            onUpdate = { profileViewModel.update(profile) },
+                            onUpdate = { profileViewModel.update(listOf(profile)) },
                             onDelete = { deleting = profile },
                             onSource = { sourceProfile = profile },
                             onShare = { sharing = profile },
@@ -207,7 +214,8 @@ fun ProfilesScreen(innerPadding: PaddingValues, tun: Boolean, onImported: (Strin
 @Composable
 private fun ProfileCard(
     profile: ConfigDocument,
-    updating: Boolean,
+    updatingId: String?,
+    error: String?,
     active: Boolean,
     onUpdate: () -> Unit,
     onDelete: () -> Unit,
@@ -217,6 +225,7 @@ private fun ProfileCard(
     onStart: () -> Unit,
 ) {
     var more by rememberSaveable { mutableStateOf(false) }
+    val updating = updatingId == profile.id
     val source = requireNotNull(profile.source)
     val sourceLabel = stringResource(if (source.remote) R.string.profile_source_url_summary else R.string.profile_source_file_summary)
     val sourceValue = if (source.remote) source.location.toUri().host.orEmpty() else source.location
@@ -225,27 +234,28 @@ private fun ProfileCard(
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(profile.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (error != null) Text(error, color = MaterialTheme.colorScheme.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (active) Text(stringResource(R.string.profile_active), color = MaterialTheme.colorScheme.primary)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Button(onClick = if (profile.nativeSnapshotId == null) onUpdate else onStart, enabled = !updating) {
-                    Text(stringResource(when {
-                        updating -> R.string.profile_updating
-                        profile.nativeSnapshotId == null -> R.string.profile_download
-                        else -> R.string.home_connect
-                    }))
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (profile.nativeSnapshotId != null) Button(onClick = onStart, enabled = !updating) {
+                    Text(stringResource(R.string.home_connect))
+                }
+                OutlinedButton(onClick = onUpdate, enabled = updatingId == null) {
+                    if (updating) {
+                        val label = stringResource(R.string.profile_updating)
+                        CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = label }, strokeWidth = 2.dp)
+                    } else Text(stringResource(if (profile.nativeSnapshotId == null) R.string.profile_download else R.string.profile_update))
                 }
                 Box {
-                    IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
+                    IconButton(onClick = { more = true }, enabled = updatingId == null) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
                     DropdownMenu(more, { more = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.edit_source)) },
                             onClick = { more = false; onSource() })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.profile_update)) }, enabled = !updating,
-                            onClick = { more = false; onUpdate() })
                         if (profile.nativeSnapshotId != null) DropdownMenuItem(text = { Text(stringResource(R.string.profile_edit)) },
                             onClick = { more = false; onEdit() })
                         if (source.remote) DropdownMenuItem(text = { Text(stringResource(R.string.share_qr)) },
                             onClick = { more = false; onShare() })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.profile_delete)) }, enabled = !active && !updating,
+                        DropdownMenuItem(text = { Text(stringResource(R.string.profile_delete)) }, enabled = !active,
                             onClick = { more = false; onDelete() })
                     }
                 }

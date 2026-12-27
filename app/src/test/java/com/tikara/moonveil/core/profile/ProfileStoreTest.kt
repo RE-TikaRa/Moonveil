@@ -4,6 +4,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.ConfigLibrary
+import com.tikara.moonveil.core.config.ConfigSource
 import com.tikara.moonveil.core.config.PlatformNetworkPolicy
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.model.ProxyGroup
@@ -24,6 +27,22 @@ class ProfileStoreTest {
         override val data = MutableStateFlow<Preferences>(mutablePreferencesOf())
         override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
             transform(data.value).also { data.value = it }
+    }
+
+    @Test
+    fun batchReportsTheFailedSourceAndContinuesWithoutLeakingItsAddress() = runBlocking {
+        val documents = List(3) { ConfigDocument(name = "Profile $it", targetCore = CoreType.Mihomo,
+            source = ConfigSource("https://example.org/$it")) }
+        val local = ConfigDocument(name = "Local", targetCore = CoreType.Mihomo)
+        val profiles = ConfigLibrary(documents.reversed() + local).profiles
+        assertEquals(documents, profiles)
+        val visited = mutableListOf<String>()
+        val failures = updateProfiles(profiles) { index, profile ->
+            visited += profile.id
+            if (index == 1) error("HTTP 403 https://example.org/private")
+        }
+        assertEquals(profiles.map { it.id }, visited)
+        assertEquals(mapOf(profiles[1].id to "HTTP 403 [URL]"), failures)
     }
 
     @Test
