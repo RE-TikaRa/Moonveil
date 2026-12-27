@@ -10,19 +10,14 @@ import android.os.Looper
 import com.tikara.moonveil.BuildConfig
 import com.tikara.moonveil.core.clash.NativeCore
 import com.tikara.moonveil.core.model.CoreState
-import com.tikara.moonveil.core.model.CoreType
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal class MihomoRuntime(private val service: android.net.VpnService? = null) : CoreRuntime {
-    override val type = CoreType.Mihomo
-    override val supportsTun = true
     private val current = MutableStateFlow<CoreState>(CoreState.Stopped)
     override val state = current.asStateFlow()
     private var started = false
-    private var lastConfigurationPath: String? = null
-    private var lastTun: TunConfiguration? = null
     private var protector: SocketProtector? = null
 
     private val connectivity = service?.getSystemService(ConnectivityManager::class.java)
@@ -58,8 +53,6 @@ internal class MihomoRuntime(private val service: android.net.VpnService? = null
     override suspend fun start(configurationPath: String, tun: TunConfiguration?) {
         check(!started)
         current.value = CoreState.Starting
-        lastConfigurationPath = configurationPath
-        lastTun = tun
         try {
             val home = requireNotNull(File(configurationPath).parent)
             if (tun != null) protector = SocketProtector(requireNotNull(service))
@@ -92,11 +85,5 @@ internal class MihomoRuntime(private val service: android.net.VpnService? = null
         protector = null
         started = false
         current.value = CoreState.Stopped
-    }
-
-    override suspend fun reload() {
-        val path = lastConfigurationPath ?: return
-        stop()
-        start(path, lastTun)
     }
 }

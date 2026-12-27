@@ -1,6 +1,6 @@
 # Runtime control
 
-[MoonveilVpnService](../../app/src/main/java/com/tikara/moonveil/core/vpn/MoonveilVpnService.kt) owns a serialized queue of start, stop, reload, restore and failure operations. [CoreRuntime](../../app/src/main/java/com/tikara/moonveil/core/engine/CoreRuntime.kt) supplies type, TUN support, a state flow and start, stop and reload operations. Validation belongs to the configuration pipeline. Version and telemetry queries belong to the controller adapters.
+[MoonveilVpnService](../../app/src/main/java/com/tikara/moonveil/core/vpn/MoonveilVpnService.kt) owns a serialized queue of start, stop, reload, restore and failure operations. [CoreRuntime](../../app/src/main/java/com/tikara/moonveil/core/engine/CoreRuntime.kt) starts and stops one session. Reloading goes through the service so that validation, VPN setup and recovery use the same path as switching profiles.
 
 ## Session transitions
 

@@ -26,22 +26,15 @@ class CoreRuntimeFactory(private val service: VpnService) {
 }
 
 internal class XrayRuntime(private val libraries: File) : CoreRuntime {
-    override val type = CoreType.Xray
-    override val supportsTun = true
-
     private val current = MutableStateFlow<CoreState>(CoreState.Stopped)
     override val state = current.asStateFlow()
     @Volatile private var child: Process? = null
-    private var lastConfigurationPath: String? = null
-    private var lastTun: TunConfiguration? = null
 
     override suspend fun start(configurationPath: String, tun: TunConfiguration?) {
         check(child == null)
         current.value = CoreState.Starting
-        lastConfigurationPath = configurationPath
-        lastTun = tun
         val configuration = File(configurationPath)
-        val builder = command(libraries, type, requireNotNull(configuration.parentFile), "run", "-config", configurationPath)
+        val builder = command(libraries, CoreType.Xray, requireNotNull(configuration.parentFile), "run", "-config", configurationPath)
         builder.environment()["MOONVEIL_PARENT"] = "1"
         try {
             val address = "moonveil-${UUID.randomUUID()}"
@@ -109,11 +102,5 @@ internal class XrayRuntime(private val libraries: File) : CoreRuntime {
             if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly().waitFor()
         }
         current.value = CoreState.Stopped
-    }
-
-    override suspend fun reload() {
-        val configurationPath = lastConfigurationPath ?: return
-        stop()
-        start(configurationPath, lastTun)
     }
 }

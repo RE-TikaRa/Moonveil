@@ -13,7 +13,6 @@ import android.os.Process
 import android.system.OsConstants
 import com.tikara.moonveil.BuildConfig
 import com.tikara.moonveil.core.model.CoreState
-import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.vpn.MoonveilVpnService
 import io.nekohasekai.libbox.BridgeOptions
@@ -73,21 +72,15 @@ internal object LibboxEnvironment {
 }
 
 internal class SingBoxLibboxRuntime(private val service: VpnService) : CoreRuntime, CommandServerHandler {
-    override val type = CoreType.SingBox
-    override val supportsTun = true
     private val current = MutableStateFlow<CoreState>(CoreState.Stopped)
     override val state = current.asStateFlow()
     private var server: CommandServer? = null
     private var client: CommandClient? = null
     private var platform: AndroidPlatform? = null
-    private lateinit var path: String
-    private var tunnel: TunConfiguration? = null
 
     override suspend fun start(configurationPath: String, tun: TunConfiguration?) {
         check(server == null)
         current.value = CoreState.Starting
-        path = configurationPath
-        tunnel = tun
         try {
             LibboxEnvironment.setup(service)
             val bridge = AndroidPlatform(service, tun)
@@ -95,7 +88,12 @@ internal class SingBoxLibboxRuntime(private val service: VpnService) : CoreRunti
             val instance = Libbox.newCommandServer(this, bridge)
             server = instance
             instance.start()
-            reload()
+            val config = File(configurationPath).readText()
+            check(Libbox.hasTunInbound(config) == (tun != null)) { "sing-box 入站与 VPN 授权模式不一致" }
+            instance.startOrReloadService(config, OverrideOptions().apply {
+                includePackage = BoxStrings(tun?.allowedApplications.orEmpty())
+                excludePackage = BoxStrings(tun?.disallowedApplications.orEmpty())
+            })
             val reader = Libbox.newCommandClient(BoxLogs(), CommandClientOptions().apply {
                 addCommand(Libbox.CommandLog)
             })
@@ -107,16 +105,6 @@ internal class SingBoxLibboxRuntime(private val service: VpnService) : CoreRunti
             current.value = CoreState.Failed(error.message.orEmpty())
             throw error
         }
-    }
-
-    override suspend fun reload() {
-        val config = File(path).readText()
-        check(Libbox.hasTunInbound(config) == (tunnel != null)) { "sing-box 入站与 VPN 授权模式不一致" }
-        val options = OverrideOptions().apply {
-            includePackage = BoxStrings(tunnel?.allowedApplications.orEmpty())
-            excludePackage = BoxStrings(tunnel?.disallowedApplications.orEmpty())
-        }
-        requireNotNull(server).startOrReloadService(config, options)
     }
 
     override fun stop() {
@@ -136,7 +124,6 @@ internal class SingBoxLibboxRuntime(private val service: VpnService) : CoreRunti
             server = null
             platform?.closeMonitor()
             platform = null
-            tunnel = null
             current.value = CoreState.Stopped
         }
     }

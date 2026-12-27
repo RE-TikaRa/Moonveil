@@ -1,7 +1,6 @@
 package com.tikara.moonveil.core.engine
 
 import com.tikara.moonveil.core.model.CoreState
-import com.tikara.moonveil.core.model.CoreType
 import kotlinx.coroutines.flow.StateFlow
 
 data class TunConfiguration(
@@ -14,13 +13,9 @@ data class TunConfiguration(
 )
 
 interface CoreRuntime {
-    val type: CoreType
-    val supportsTun: Boolean
     val state: StateFlow<CoreState>
 
     suspend fun start(configurationPath: String, tun: TunConfiguration? = null)
 
     fun stop()
-
-    suspend fun reload()
 }
