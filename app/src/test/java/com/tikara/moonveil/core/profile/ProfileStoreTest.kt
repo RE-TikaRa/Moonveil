@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.tikara.moonveil.core.config.PlatformNetworkPolicy
 import com.tikara.moonveil.core.model.CoreType
-import com.tikara.moonveil.core.model.Profile
 import com.tikara.moonveil.core.model.ProxyGroup
 import com.tikara.moonveil.core.runtime.CoreSession
 import com.tikara.moonveil.core.runtime.CoreSessionStore
@@ -44,9 +43,9 @@ class ProfileStoreTest {
         val store = ProfileStore(preferences)
         val profiles = store.previousProfiles.first()
         assertEquals(ids, profiles.map { it.id })
-        assertTrue(profiles.first().source is Profile.Source.Url)
-        assertTrue(profiles.last().source is Profile.Source.File)
-        assertTrue(profiles.all { it.snapshotId == "profiles/${it.id}.yaml" && it.updateIntervalMinutes == 15L })
+        assertTrue(profiles.first().source?.remote == true)
+        assertTrue(profiles.last().source?.remote == false)
+        assertTrue(profiles.all { it.nativeSnapshotId == "profiles/${it.id}.yaml" && it.source?.intervalMinutes == 15L })
         store.migrated(ids.first())
         assertEquals(profiles.drop(1), ProfileStore(preferences).previousProfiles.first())
         store.migrated(ids.last())

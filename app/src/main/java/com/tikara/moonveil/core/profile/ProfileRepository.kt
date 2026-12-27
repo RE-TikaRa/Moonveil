@@ -6,7 +6,6 @@ import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.ConfigSource
 import com.tikara.moonveil.core.diagnostics.OperationReport
-import com.tikara.moonveil.core.model.Profile
 import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
@@ -29,36 +28,7 @@ class ProfileRepository(context: Context) {
     private val app = context.applicationContext
     private val scheduler = ProfileScheduler(app)
     private val configs = ConfigRepository(app)
-    val profiles = configs.library.map { library -> library.documents.mapNotNull { it.profile() } }
-
-    private fun ConfigDocument.profile(): Profile? {
-        val info = source ?: return null
-        val location = info.location
-        return Profile(
-            id = id,
-            name = name,
-            source = if (location.startsWith("https://") || location.startsWith("http://")) {
-                Profile.Source.Url(location)
-            } else Profile.Source.File(location),
-            coreType = info.core,
-            updateIntervalMinutes = info.intervalMinutes,
-            snapshotId = nativeSnapshotId,
-            lastUpdatedAt = info.lastUpdatedAt,
-            userAgent = info.userAgent,
-            throughProxy = info.throughProxy,
-        )
-    }
-
-    private fun Profile.document(existing: ConfigDocument?): ConfigDocument {
-        val location = when (val value = source) {
-            is Profile.Source.Url -> value.value
-            is Profile.Source.File -> value.path
-        }
-        return (existing ?: ConfigDocument(id = id, name = name, targetCore = coreType)).copy(
-            name = name, targetCore = coreType,
-            source = ConfigSource(location, coreType, updateIntervalMinutes, userAgent, throughProxy, lastUpdatedAt),
-        )
-    }
+    val profiles = configs.library.map { library -> library.documents.filter { it.source != null } }
 
     suspend fun migrate() = withContext(Dispatchers.IO) {
         migration.withLock {
@@ -71,10 +41,10 @@ class ProfileRepository(context: Context) {
                 report.data.put("profiles", profiles.size)
                 for (profile in profiles) {
                     try {
-                        val document = profile.document(null)
+                        val document = profile.copy(nativeSnapshotId = null)
                         val previous = configs.find(profile.id)
                         if (previous == null) {
-                            val file = profile.snapshotId?.let { File(app.filesDir, it) }
+                            val file = profile.nativeSnapshotId?.let { File(app.filesDir, it) }
                             if (file != null && file.isFile) configs.saveSnapshot(document, file.readBytes(), "profile")
                             else configs.save(document, "profile")
                         } else {
@@ -95,51 +65,43 @@ class ProfileRepository(context: Context) {
         }
     }
 
-    suspend fun save(profile: Profile) {
-        val current = configs.find(profile.id)
-        require(current?.nativeSnapshotId == profile.snapshotId) { "订阅有新版本，请重新编辑" }
-        if (profile.source is Profile.Source.Url) {
-            val url = profile.source.value.toUri()
-            require(url.scheme in setOf("http", "https") && !url.host.isNullOrBlank()) { "请填写有效的订阅地址" }
-        }
-        configs.save(profile.document(current), "profile")
-        scheduler.schedule(profile)
+    suspend fun save(document: ConfigDocument): ConfigDocument {
+        val source = requireNotNull(document.source)
+        require(if (source.remote) !source.location.toUri().host.isNullOrBlank()
+            else source.location.startsWith("content://") || File(source.location).isAbsolute
+        ) { "请填写有效的订阅地址或选择配置文件" }
+        val saved = configs.save(document, "profile")
+        scheduler.schedule(saved)
+        return saved
     }
 
-    suspend fun delete(profile: Profile) {
-        require(RuntimeMonitor.status.value.session?.profileId != profile.id) { "请先停止正在使用的配置" }
-        configs.delete(profile.id)
-        scheduler.schedule(profile.copy(updateIntervalMinutes = 0))
+    suspend fun delete(document: ConfigDocument) {
+        require(RuntimeMonitor.status.value.session?.profileId != document.id) { "请先停止正在使用的配置" }
+        configs.delete(document.id)
+        scheduler.schedule(document.copy(source = null))
     }
 
-    suspend fun update(profile: Profile) = withContext(Dispatchers.IO) {
-        val document = requireNotNull(configs.find(profile.id))
-        require(profile == document.profile()) { "订阅来源已变化，请刷新后重试" }
-        val raw = when (val source = profile.source) {
-            is Profile.Source.File -> {
-                val input = if (source.path.startsWith("content://")) {
-                    app.contentResolver.openInputStream(source.path.toUri()) ?: error("无法读取配置文件")
-                } else File(source.path).inputStream()
-                input.bufferedReader().use { it.readText() }
-            }
-            is Profile.Source.Url -> download(source.value, profile)
-        }
-        val updated = document.copy(source = requireNotNull(document.source).copy(lastUpdatedAt = System.currentTimeMillis()))
+    suspend fun update(document: ConfigDocument) = withContext(Dispatchers.IO) {
+        val source = requireNotNull(document.source)
+        val raw = readSource(source)
+        val updated = document.copy(source = source.copy(lastUpdatedAt = System.currentTimeMillis()))
         saveContent(updated, raw, "update")
     }
+
+    private fun readSource(source: ConfigSource): String =
+        if (source.remote) download(source) else {
+            val input = if (source.location.startsWith("content://")) {
+                app.contentResolver.openInputStream(source.location.toUri()) ?: error("无法读取配置文件")
+            } else File(source.location).inputStream()
+            input.bufferedReader().use { it.readText() }
+        }
 
     suspend fun scheduleAll() {
         migrate()
         scheduler.reconcile(profiles.first(), com.tikara.moonveil.core.resource.ResourceRepository(app).resources.first())
     }
 
-    suspend fun readContent(profile: Profile): String = configs.raw(requireNotNull(configs.find(profile.id)))
-
-    suspend fun writeContent(profile: Profile, content: String) {
-        val document = requireNotNull(configs.find(profile.id))
-        require(document.nativeSnapshotId == profile.snapshotId) { "订阅内容已更新，请重新打开编辑器" }
-        saveContent(document, content, "editor")
-    }
+    suspend fun readContent(document: ConfigDocument): String = configs.raw(document)
 
     internal suspend fun saveContent(document: ConfigDocument, raw: String, source: String) = withContext(Dispatchers.IO) {
         val bytes = raw.encodeToByteArray()
@@ -151,10 +113,10 @@ class ProfileRepository(context: Context) {
         RuntimeMonitor.updates.emit(RuntimeUpdate.Profile(saved.id, saved.revision))
     }
 
-    private fun download(address: String, profile: Profile): String {
-        val url = URL(address)
+    private fun download(source: ConfigSource): String {
+        val url = URL(source.location)
         require(url.protocol == "https" || url.protocol == "http")
-        val connection = if (profile.throughProxy) {
+        val connection = if (source.throughProxy) {
             val session = requireNotNull(RuntimeMonitor.status.value.session) { "请先启动代理" }
             val inbound = session.localProxies.firstOrNull { !it.socks }
                 ?: error("运行中的配置没有本机 HTTP 或混合入站")
@@ -165,7 +127,7 @@ class ProfileRepository(context: Context) {
             connection.connectTimeout = 15_000
             connection.readTimeout = 15_000
             connection.setRequestProperty("Accept", "application/json, text/yaml, text/plain, application/octet-stream")
-            if (profile.userAgent.isNotBlank()) connection.setRequestProperty("User-Agent", profile.userAgent)
+            if (source.userAgent.isNotBlank()) connection.setRequestProperty("User-Agent", source.userAgent)
             if (connection.responseCode !in 200..299) throw IOException("订阅下载失败 · HTTP ${connection.responseCode}")
             connection.inputStream.bufferedReader().use { it.readText() }
         } finally {

@@ -16,7 +16,7 @@ import androidx.compose.ui.res.stringResource
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.tikara.moonveil.R
-import com.tikara.moonveil.core.model.Profile
+import com.tikara.moonveil.core.config.ConfigDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -27,12 +27,12 @@ internal fun subscriptionCode(name: String, url: String, core: String): com.goog
 }
 
 @Composable
-internal fun SubscriptionCode(profile: Profile, onDismiss: () -> Unit) {
-    val source = profile.source as Profile.Source.Url
+internal fun SubscriptionCode(profile: ConfigDocument, onDismiss: () -> Unit) {
+    val source = requireNotNull(profile.source)
     val image by produceState<Result<Bitmap>?>(null, profile) {
         value = withContext(Dispatchers.Default) {
             runCatching {
-                val matrix = subscriptionCode(profile.name, source.value, profile.coreType.directoryName)
+                val matrix = subscriptionCode(profile.name, source.location, profile.targetCore.directoryName)
                 val pixels = IntArray(matrix.width * matrix.height) {
                     if (matrix[it % matrix.width, it / matrix.width]) Color.BLACK else Color.WHITE
                 }

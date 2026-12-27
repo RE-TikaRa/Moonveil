@@ -5,7 +5,7 @@ import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
 import android.os.PersistableBundle
-import com.tikara.moonveil.core.model.Profile
+import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.resource.ManagedResource
 import java.util.concurrent.TimeUnit
 
@@ -13,14 +13,14 @@ class ProfileScheduler(context: Context) {
     private val scheduler = context.getSystemService(JobScheduler::class.java)
     private val service = ComponentName(context, ProfileUpdateJob::class.java)
 
-    fun schedule(profile: Profile) =
-        schedule("profile", profile.id, profile.updateIntervalMinutes, profile.source is Profile.Source.Url)
+    fun schedule(profile: ConfigDocument) =
+        schedule("profile", profile.id, profile.source?.intervalMinutes ?: 0, profile.source?.remote == true)
 
     fun schedule(resource: ManagedResource) = schedule("resource", resource.id, resource.updateIntervalMinutes, true)
 
     fun backup(enabled: Boolean) = schedule("backup", "local", if (enabled) 1440 else 0, false)
 
-    fun reconcile(profiles: List<Profile>, resources: List<ManagedResource>) {
+    fun reconcile(profiles: List<ConfigDocument>, resources: List<ManagedResource>) {
         val keys = profiles.map { "profile:${it.id}" } + resources.map { "resource:${it.id}" }
         scheduler.allPendingJobs.filter { it.service == service && it.extras.getString("kind") != "backup" }
             .filter { it.extras.getString("key") !in keys }.forEach { scheduler.cancel(it.id) }

@@ -12,6 +12,17 @@ import org.junit.Test
 
 class ConfigModelTest {
     @Test
+    fun subscriptionKeepsOneCoreAndPreservesItsSourceAcrossEdits() {
+        val doc = ConfigDocument(name = "Test", targetCore = CoreType.Xray,
+            source = ConfigSource("https://example.org/sub", 60, "App", true, 42))
+        val raw = ConfigCodec.encode(doc)
+        assertEquals(doc, ConfigCodec.decode(raw))
+        val conflict = org.json.JSONObject(raw)
+        conflict.getJSONObject("source").put("core", "Mihomo")
+        assertTrue(runCatching { ConfigCodec.decode(conflict.toString()) }.isFailure)
+    }
+
+    @Test
     fun validatorFindsUnknownOutboundAndCycle() {
         val firstId = java.util.UUID.randomUUID().toString()
         val secondId = java.util.UUID.randomUUID().toString()

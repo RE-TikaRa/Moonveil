@@ -21,7 +21,6 @@ import com.tikara.moonveil.core.config.ConfigSource
 import com.tikara.moonveil.core.config.PlatformNetworkPolicy
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.model.CoreType
-import com.tikara.moonveil.core.model.Profile
 import com.tikara.moonveil.core.runtime.CoreSession
 import com.tikara.moonveil.core.runtime.RuntimeStatus
 import com.tikara.moonveil.core.runtime.StartRequest
@@ -90,7 +89,7 @@ class HomeInteractionTest {
     @Test
     fun configurationSelectionSkipsUndownloadedSourcesAndDoesNotConnect() {
         val pending = ConfigDocument(name = "Pending", targetCore = CoreType.Mihomo,
-            source = ConfigSource("https://example.org/profile", CoreType.Mihomo))
+            source = ConfigSource("https://example.org/profile"))
         var selected by mutableStateOf(alpha)
         compose.setContent {
             Screen(listOf(alpha, beta, pending), selected = selected,
@@ -128,7 +127,7 @@ class HomeInteractionTest {
 
     @Test
     fun subscriptionNameIsOptionalAndAdvancedOptionsStartCollapsed() {
-        var saved: Profile? = null
+        var saved: ConfigDocument? = null
         compose.setContent { MoonveilTheme { AddProfileSheet(null, onDismissRequest = {}) { saved = it } } }
         compose.onNodeWithText(app.getString(R.string.profile_update_interval)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.profile_source_label_url))
@@ -136,14 +135,14 @@ class HomeInteractionTest {
         compose.onNodeWithText(app.getString(R.string.profile_add_download)).assertIsEnabled().performClick()
         compose.runOnIdle {
             assertEquals("example.org", saved?.name)
-            assertEquals(Profile.Source.Url("https://example.org/subscription"), saved?.source)
-            assertFalse(saved?.throughProxy == true)
+            assertEquals(ConfigSource("https://example.org/subscription"), saved?.source)
+            assertFalse(saved?.source?.throughProxy == true)
         }
     }
 
     @Test
     fun invalidUpdateIntervalDoesNotDisableAutomaticUpdatesSilently() {
-        val profile = Profile(name = "Test", source = Profile.Source.Url("https://example.org/sub"), updateIntervalMinutes = 60)
+        val profile = ConfigDocument(name = "Test", targetCore = CoreType.Mihomo, source = ConfigSource("https://example.org/sub", 60))
         compose.setContent { MoonveilTheme { AddProfileSheet(profile, onDismissRequest = {}) {} } }
         compose.onNodeWithText(app.getString(R.string.show_advanced)).performScrollTo().performClick()
         val field = compose.onNodeWithText(app.getString(R.string.profile_update_interval))
@@ -158,9 +157,9 @@ class HomeInteractionTest {
 
     @Test
     fun editingSourcePreservesCollapsedAdvancedOptions() {
-        val profile = Profile(name = "Subscription", source = Profile.Source.Url("https://example.org/profile"),
-            updateIntervalMinutes = 60, userAgent = "Client", throughProxy = true)
-        var saved: Profile? = null
+        val profile = ConfigDocument(name = "Subscription", targetCore = CoreType.Mihomo,
+            source = ConfigSource("https://example.org/profile", 60, userAgent = "Client", throughProxy = true))
+        var saved: ConfigDocument? = null
         compose.setContent { MoonveilTheme { AddProfileSheet(profile, onDismissRequest = {}) { saved = it } } }
         compose.onNodeWithText(app.getString(R.string.profile_update_interval)).assertDoesNotExist()
         compose.runOnIdle { assertNull(saved) }

@@ -8,7 +8,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.tikara.moonveil.core.model.CoreType
-import com.tikara.moonveil.core.model.Profile
+import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.ConfigSource
+import com.tikara.moonveil.core.runtime.RuntimeLog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -28,7 +30,7 @@ class ProfileStore(
 ) {
     private fun migratedKey(id: String) = booleanPreferencesKey("profile_migrated_$id")
 
-    val previousProfiles: Flow<List<Profile>> = dataStore.data.map { preferences ->
+    val previousProfiles: Flow<List<ConfigDocument>> = dataStore.data.map { preferences ->
         val ids = preferences[stringPreferencesKey(PROFILE_IDS)]
             ?.split('|')
             ?.filter(String::isNotBlank)
@@ -39,23 +41,20 @@ class ProfileStore(
             val name = preferences[stringPreferencesKey(PROFILE_NAME + id)] ?: return@mapNotNull null
             val sourceType = preferences[stringPreferencesKey(PROFILE_SOURCE_TYPE + id)] ?: return@mapNotNull null
             val sourceValue = preferences[stringPreferencesKey(PROFILE_SOURCE_VALUE + id)] ?: return@mapNotNull null
-            val source = when (sourceType) {
-                "file" -> Profile.Source.File(sourceValue)
-                "url" -> Profile.Source.Url(sourceValue)
-                else -> return@mapNotNull null
+            val coreName = preferences[stringPreferencesKey(PROFILE_CORE_TYPE + id)] ?: CoreType.Mihomo.name
+            val core = CoreType.entries.find { it.name == coreName }
+            val interval = (preferences[stringPreferencesKey(PROFILE_INTERVAL + id)] ?: "0").toLongOrNull()
+            if (core == null || interval == null || sourceType !in setOf("url", "file")) {
+                RuntimeLog.append("error", "旧订阅的来源类型、核心或更新间隔无效 · $name")
+                return@mapNotNull null
             }
-            Profile(
-                id = id,
-                name = name,
-                source = source,
-                coreType = preferences[stringPreferencesKey(PROFILE_CORE_TYPE + id)]
-                    ?.let { value -> CoreType.entries.firstOrNull { it.name == value } }
-                    ?: CoreType.Mihomo,
-                updateIntervalMinutes = preferences[stringPreferencesKey(PROFILE_INTERVAL + id)]
-                    ?.toLongOrNull()
-                    ?: 0,
-                snapshotId = preferences[stringPreferencesKey(PROFILE_CONTENT_FILE + id)],
-                lastUpdatedAt = preferences[stringPreferencesKey(PROFILE_LAST_UPDATED + id)]?.toLongOrNull(),
+            ConfigDocument(
+                id = id, name = name,
+                targetCore = core,
+                source = ConfigSource(sourceValue,
+                    intervalMinutes = interval,
+                    lastUpdatedAt = preferences[stringPreferencesKey(PROFILE_LAST_UPDATED + id)]?.toLong()),
+                nativeSnapshotId = preferences[stringPreferencesKey(PROFILE_CONTENT_FILE + id)],
             )
         }
     }

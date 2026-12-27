@@ -30,12 +30,13 @@ data class ConfigDocument(
 
 data class ConfigSource(
     val location: String,
-    val core: CoreType,
     val intervalMinutes: Long = 0,
     val userAgent: String = "",
     val throughProxy: Boolean = false,
     val lastUpdatedAt: Long? = null,
-)
+) {
+    val remote get() = location.startsWith("https://") || location.startsWith("http://")
+}
 
 data class PlatformNetworkPolicy(
     val allowedApplications: Set<String> = emptySet(),

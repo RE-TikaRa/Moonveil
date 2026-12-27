@@ -62,7 +62,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.model.CoreType
-import com.tikara.moonveil.core.model.Profile
+import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.ConfigSource
 import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.profile.ProfileOperation
 import com.tikara.moonveil.core.profile.ProfileViewModel
@@ -87,9 +88,9 @@ fun ProfilesScreen(innerPadding: PaddingValues, tun: Boolean, onImported: (Strin
     val status by RuntimeMonitor.status.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
-    var sourceProfile by remember { mutableStateOf<Profile?>(null) }
-    var deleting by remember { mutableStateOf<Profile?>(null) }
-    var sharing by remember { mutableStateOf<Profile?>(null) }
+    var sourceProfile by remember { mutableStateOf<ConfigDocument?>(null) }
+    var deleting by remember { mutableStateOf<ConfigDocument?>(null) }
+    var sharing by remember { mutableStateOf<ConfigDocument?>(null) }
 
     val updatedMessage = stringResource(R.string.profile_updated)
     val updateFailedMessage = stringResource(R.string.profile_update_failed)
@@ -184,7 +185,7 @@ fun ProfilesScreen(innerPadding: PaddingValues, tun: Boolean, onImported: (Strin
                     contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(profiles, key = Profile::id) { profile ->
+                    items(profiles, key = ConfigDocument::id) { profile ->
                         ProfileCard(
                             profile = profile,
                             updating = updatingProfileId == profile.id,
@@ -205,7 +206,7 @@ fun ProfilesScreen(innerPadding: PaddingValues, tun: Boolean, onImported: (Strin
 
 @Composable
 private fun ProfileCard(
-    profile: Profile,
+    profile: ConfigDocument,
     updating: Boolean,
     active: Boolean,
     onUpdate: () -> Unit,
@@ -216,29 +217,20 @@ private fun ProfileCard(
     onStart: () -> Unit,
 ) {
     var more by rememberSaveable { mutableStateOf(false) }
-    val sourceLabel = when (profile.source) {
-        is Profile.Source.File -> stringResource(R.string.profile_source_file_summary)
-        is Profile.Source.Url -> stringResource(R.string.profile_source_url_summary)
-    }
-    val sourceValue = when (val source = profile.source) {
-        is Profile.Source.File -> source.path
-        is Profile.Source.Url -> source.value.toUri().host.orEmpty()
-    }
-    val coreLabel = when (profile.coreType) {
-        CoreType.Mihomo -> stringResource(R.string.profile_core_mihomo)
-        CoreType.Xray -> stringResource(R.string.profile_core_xray)
-        CoreType.SingBox -> stringResource(R.string.profile_core_sing_box)
-    }
+    val source = requireNotNull(profile.source)
+    val sourceLabel = stringResource(if (source.remote) R.string.profile_source_url_summary else R.string.profile_source_file_summary)
+    val sourceValue = if (source.remote) source.location.toUri().host.orEmpty() else source.location
+    val coreLabel = profile.targetCore.title()
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(profile.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (active) Text(stringResource(R.string.profile_active), color = MaterialTheme.colorScheme.primary)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Button(onClick = if (profile.snapshotId == null) onUpdate else onStart, enabled = !updating) {
+                Button(onClick = if (profile.nativeSnapshotId == null) onUpdate else onStart, enabled = !updating) {
                     Text(stringResource(when {
                         updating -> R.string.profile_updating
-                        profile.snapshotId == null -> R.string.profile_download
+                        profile.nativeSnapshotId == null -> R.string.profile_download
                         else -> R.string.home_connect
                     }))
                 }
@@ -249,16 +241,16 @@ private fun ProfileCard(
                             onClick = { more = false; onSource() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.profile_update)) }, enabled = !updating,
                             onClick = { more = false; onUpdate() })
-                        if (profile.snapshotId != null) DropdownMenuItem(text = { Text(stringResource(R.string.profile_edit)) },
+                        if (profile.nativeSnapshotId != null) DropdownMenuItem(text = { Text(stringResource(R.string.profile_edit)) },
                             onClick = { more = false; onEdit() })
-                        if (profile.source is Profile.Source.Url) DropdownMenuItem(text = { Text(stringResource(R.string.share_qr)) },
+                        if (source.remote) DropdownMenuItem(text = { Text(stringResource(R.string.share_qr)) },
                             onClick = { more = false; onShare() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.profile_delete)) }, enabled = !active && !updating,
                             onClick = { more = false; onDelete() })
                     }
                 }
             }
-            profile.lastUpdatedAt?.let { time ->
+            source.lastUpdatedAt?.let { time ->
                 Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time)),
                     style = MaterialTheme.typography.bodySmall)
             }
@@ -279,11 +271,11 @@ private fun ProfileCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (profile.updateIntervalMinutes > 0) {
+            if (source.intervalMinutes > 0) {
                 Text(
                     text = stringResource(
                         R.string.profile_update_interval_summary,
-                        profile.updateIntervalMinutes,
+                        source.intervalMinutes,
                     ),
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodySmall,
@@ -297,29 +289,27 @@ private fun ProfileCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddProfileSheet(
-    existing: Profile?,
+    existing: ConfigDocument?,
     onDismissRequest: () -> Unit,
-    onSave: (Profile) -> Unit,
+    onSave: (ConfigDocument) -> Unit,
 ) {
     val context = LocalContext.current
     val fileName = stringResource(R.string.profile_source_file_summary)
     var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
-    var sourceValue by rememberSaveable { mutableStateOf(when (val previous = existing?.source) {
-        is Profile.Source.Url -> previous.value
-        is Profile.Source.File -> previous.path
-        null -> ""
-    }) }
+    val previous = existing?.source
+    var sourceValue by rememberSaveable { mutableStateOf(previous?.location.orEmpty()) }
     var sourceType by rememberSaveable {
-        mutableStateOf(if (existing?.source is Profile.Source.File) ProfileSourceType.File else ProfileSourceType.Url)
+        mutableStateOf(if (previous?.remote == false) ProfileSourceType.File else ProfileSourceType.Url)
     }
-    var coreType by rememberSaveable { mutableStateOf(existing?.coreType ?: CoreType.Mihomo) }
-    var updateInterval by rememberSaveable { mutableStateOf(existing?.updateIntervalMinutes?.toString().orEmpty()) }
-    var userAgent by rememberSaveable { mutableStateOf(existing?.userAgent.orEmpty()) }
-    var throughProxy by rememberSaveable { mutableStateOf(existing?.throughProxy == true) }
-    var advanced by rememberSaveable { mutableStateOf(existing?.source is Profile.Source.File) }
+    var coreType by rememberSaveable { mutableStateOf(existing?.targetCore ?: CoreType.Mihomo) }
+    var updateInterval by rememberSaveable { mutableStateOf(previous?.intervalMinutes?.toString().orEmpty()) }
+    var userAgent by rememberSaveable { mutableStateOf(previous?.userAgent.orEmpty()) }
+    var throughProxy by rememberSaveable { mutableStateOf(previous?.throughProxy == true) }
+    var advanced by rememberSaveable { mutableStateOf(previous?.remote == false) }
     val interval = updateInterval.minutesOrNull()
-    val canSave = sourceValue.isNotBlank() && (sourceType == ProfileSourceType.File ||
-        sourceValue.trim().toUri().let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() })
+    val canSave = sourceValue.isNotBlank() && (if (sourceType == ProfileSourceType.File) {
+        sourceValue.startsWith("content://") || sourceValue.startsWith('/')
+    } else sourceValue.trim().toUri().let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() })
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -375,7 +365,7 @@ internal fun AddProfileSheet(
                         SegmentedButton(
                             selected = coreType == item,
                             onClick = { coreType = item },
-                            enabled = existing?.snapshotId == null,
+                            enabled = existing?.nativeSnapshotId == null,
                             shape = SegmentedButtonDefaults.itemShape(index, CoreType.entries.size),
                         ) { Text(item.title(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
@@ -411,25 +401,11 @@ internal fun AddProfileSheet(
             Button(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
                 onClick = {
-                    val source = if (sourceType == ProfileSourceType.Url) {
-                        Profile.Source.Url(sourceValue.trim())
-                    } else {
-                        Profile.Source.File(sourceValue.trim())
-                    }
-                    val title = name.trim().ifBlank {
-                        if (source is Profile.Source.Url) source.value.toUri().host.orEmpty()
-                        else fileName
-                    }
-                    onSave(
-                        (existing ?: Profile(name = title, source = source)).copy(
-                            name = title,
-                            userAgent = userAgent.trim(),
-                            throughProxy = throughProxy,
-                            source = source,
-                            coreType = coreType,
-                            updateIntervalMinutes = requireNotNull(interval),
-                        ),
-                    )
+                    val source = ConfigSource(sourceValue.trim(), requireNotNull(interval), userAgent.trim(),
+                        throughProxy, previous?.lastUpdatedAt)
+                    val title = name.trim().ifBlank { if (source.remote) source.location.toUri().host.orEmpty() else fileName }
+                    onSave(existing?.copy(name = title, targetCore = coreType, source = source)
+                        ?: ConfigDocument(name = title, targetCore = coreType, source = source))
                 },
                 enabled = canSave && interval != null,
             ) {

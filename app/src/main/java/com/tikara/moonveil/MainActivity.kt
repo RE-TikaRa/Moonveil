@@ -63,7 +63,8 @@ import androidx.window.core.layout.WindowSizeClass
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.profile.ProfileRepository
-import com.tikara.moonveil.core.model.Profile
+import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.ConfigSource
 import com.tikara.moonveil.core.runtime.CoreSessionViewModel
 import com.tikara.moonveil.core.vpn.MoonveilVpnService
 import com.tikara.moonveil.ui.theme.MoonveilTheme
@@ -86,7 +87,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    private var subscription by mutableStateOf<Profile?>(null)
+    private var subscription by mutableStateOf<ConfigDocument?>(null)
     private var action by mutableStateOf<String?>(null)
     private var startupError by mutableStateOf<String?>(null)
 
@@ -173,7 +174,7 @@ class MainActivity : ComponentActivity() {
             CoreType.entries.find { it.directoryName == value } ?: return
         } ?: CoreType.Mihomo
         action = null
-        subscription = Profile(name = title, source = Profile.Source.Url(url), coreType = core)
+        subscription = ConfigDocument(name = title, targetCore = core, source = ConfigSource(url))
     }
 }
 private const val ACTION_PROXY = "com.tikara.moonveil.action.PROXY"
@@ -195,7 +196,7 @@ private enum class MoonveilDestination(
 }
 
 @Composable
-private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: String?, preferences: AppSettingsViewModel, dismiss: () -> Unit) {
+private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, action: String?, preferences: AppSettingsViewModel, dismiss: () -> Unit) {
     val context = LocalContext.current
     var selectedDestination by rememberSaveable { mutableStateOf(MoonveilDestination.Home) }
     val screens = rememberSaveableStateHolder()
@@ -226,11 +227,11 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
         dismiss()
     }
     subscription?.let { profile ->
-        val host = (profile.source as Profile.Source.Url).value.toUri().host.orEmpty()
+        val host = requireNotNull(profile.source).location.toUri().host.orEmpty()
         AlertDialog(
             onDismissRequest = dismiss,
             title = { Text(stringResource(R.string.import_subscription)) },
-            text = { Text(stringResource(R.string.subscription_confirm, profile.name, profile.coreType.title(), host)) },
+            text = { Text(stringResource(R.string.subscription_confirm, profile.name, profile.targetCore.title(), host)) },
             confirmButton = {
                 Button(onClick = {
                     profiles.save(profile) {

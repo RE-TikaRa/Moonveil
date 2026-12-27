@@ -12,7 +12,7 @@ object ConfigCodec {
         .put("targetCore", document.targetCore.name)
         .put("revision", document.revision)
         .put("source", document.source?.let {
-            JSONObject().put("location", it.location).put("core", it.core.name)
+            JSONObject().put("location", it.location).put("core", document.targetCore.name)
                 .put("intervalMinutes", it.intervalMinutes).put("userAgent", it.userAgent)
                 .put("throughProxy", it.throughProxy).put("lastUpdatedAt", it.lastUpdatedAt)
         })
@@ -48,8 +48,9 @@ object ConfigCodec {
             name = root.optString("name", "Moonveil"),
             targetCore = CoreType.valueOf(root.getString("targetCore")),
             source = root.optJSONObject("source")?.let {
+                require(it.getString("core") == root.getString("targetCore")) { "订阅与配置的核心不一致" }
                 ConfigSource(
-                    it.getString("location"), CoreType.valueOf(it.getString("core")),
+                    it.getString("location"),
                     it.optLong("intervalMinutes"), it.optString("userAgent"), it.optBoolean("throughProxy"),
                     it.optLong("lastUpdatedAt").takeIf { time -> time > 0 },
                 )

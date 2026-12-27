@@ -2,7 +2,7 @@ package com.tikara.moonveil.core.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.tikara.moonveil.core.model.Profile
+import com.tikara.moonveil.core.config.ConfigDocument
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -22,12 +22,12 @@ sealed interface ProfileOperation {
 class ProfileViewModel(
     private val repository: ProfileRepository,
 ) : ViewModel() {
-    private val _editingContent = MutableStateFlow<Pair<Profile, String>?>(null)
-    val editingContent: StateFlow<Pair<Profile, String>?> = _editingContent
+    private val _editingContent = MutableStateFlow<Pair<ConfigDocument, String>?>(null)
+    val editingContent: StateFlow<Pair<ConfigDocument, String>?> = _editingContent
     private val _operation = MutableStateFlow<ProfileOperation>(ProfileOperation.Idle)
     val operation: StateFlow<ProfileOperation> = _operation
 
-    val profiles: StateFlow<List<Profile>> = repository.profiles.stateIn(
+    val profiles: StateFlow<List<ConfigDocument>> = repository.profiles.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
@@ -37,17 +37,17 @@ class ProfileViewModel(
         perform { repository.scheduleAll() }
     }
 
-    fun save(profile: Profile, ready: (String) -> Unit = {}) = perform {
-        repository.save(profile)
-        if (profile.snapshotId == null) refresh(profile)
+    fun save(profile: ConfigDocument, ready: (String) -> Unit = {}) = perform {
+        val saved = repository.save(profile)
+        if (saved.nativeSnapshotId == null) refresh(saved)
         ready(profile.id)
     }
 
-    fun delete(profile: Profile) = perform { repository.delete(profile) }
+    fun delete(profile: ConfigDocument) = perform { repository.delete(profile) }
 
-    fun update(profile: Profile) = perform { refresh(profile) }
+    fun update(profile: ConfigDocument) = perform { refresh(profile) }
 
-    private suspend fun refresh(profile: Profile) {
+    private suspend fun refresh(profile: ConfigDocument) {
         _operation.value = ProfileOperation.Updating(profile.id)
         repository.update(profile)
         _operation.value = ProfileOperation.Succeeded
@@ -69,12 +69,12 @@ class ProfileViewModel(
         _operation.value = ProfileOperation.Idle
     }
 
-    fun readContent(profile: Profile) = perform {
+    fun readContent(profile: ConfigDocument) = perform {
         _editingContent.value = profile to repository.readContent(profile)
     }
 
     suspend fun writeContent(content: String) {
-        repository.writeContent(requireNotNull(_editingContent.value).first, content)
+        repository.saveContent(requireNotNull(_editingContent.value).first, content, "editor")
     }
 
     fun closeEditor() {
