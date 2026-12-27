@@ -366,4 +366,13 @@
     <string name="proxy_test_group">本组测速</string>
     <string name="proxy_test_cancel">取消测速</string>
     <string name="proxy_test_progress">已测 %1$d / %2$d 个节点</string>
+    <string name="application_settings">应用设置</string>
+    <string name="application_settings_description">自动重启、主题、应用图标、最近任务和流量通知</string>
+    <string name="auto_restart">自动重启服务</string>
+    <string name="auto_restart_description">系统回收服务或应用更新后恢复上次连接。手动断开不会自动重连。</string>
+    <string name="hide_app_icon">隐藏桌面图标</string>
+    <string name="hide_app_icon_description">隐藏桌面启动入口。请保留运行通知或其他快捷入口，也可在此重新显示图标。</string>
+    <string name="hide_from_recents">不显示在最近任务中</string>
+    <string name="traffic_notification">通知显示实时速率</string>
+    <string name="traffic_notification_description">运行时每秒更新上传和下载速率。</string>
 </resources>

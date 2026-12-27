@@ -16,7 +16,8 @@ import kotlinx.coroutines.launch
 
 class MoonveilBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
+        val updated = intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        if (!updated && intent?.action != Intent.ACTION_BOOT_COMPLETED) return
 
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -26,7 +27,7 @@ class MoonveilBootReceiver : BroadcastReceiver() {
                 val settings = AppSettingsStore(applicationContext.moonveilDataStore).settings.first()
                 val session = CoreSessionStore(applicationContext.moonveilDataStore).resumeRequest.first()
                 ProfileRepository(applicationContext).scheduleAll()
-                if (!settings.autoStartEnabled || session == null) return@launch
+                if (!(if (updated) settings.autoRestart else settings.autoStartEnabled) || session == null) return@launch
                 if (session.tunEnabled && VpnService.prepare(applicationContext) != null) return@launch
 
                 ContextCompat.startForegroundService(

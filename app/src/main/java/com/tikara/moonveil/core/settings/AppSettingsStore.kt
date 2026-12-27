@@ -27,6 +27,10 @@ data class AppSettings(
     val globalScript: String = "",
     val theme: String = "system",
     val dynamicColor: Boolean = true,
+    val autoRestart: Boolean = true,
+    val hideAppIcon: Boolean = false,
+    val hideFromRecents: Boolean = false,
+    val dynamicNotification: Boolean = false,
     val webDavUrl: String = "",
     val webDavUsername: String = "",
     val webDavPassword: String = "",
@@ -60,6 +64,10 @@ class AppSettingsStore(
     private val globalScriptKey = stringPreferencesKey("settings_global_script")
     private val themeKey = stringPreferencesKey("settings_theme")
     private val colorKey = booleanPreferencesKey("settings_dynamic_color")
+    private val restartKey = booleanPreferencesKey("settings_auto_restart")
+    private val hideIconKey = booleanPreferencesKey("settings_hide_app_icon")
+    private val hideRecentsKey = booleanPreferencesKey("settings_hide_from_recents")
+    private val trafficKey = booleanPreferencesKey("settings_dynamic_notification")
     private val webDavUrlKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_webdav_url")
     private val webDavUsernameKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_webdav_username")
     private val webDavPasswordKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_webdav_password")
@@ -82,6 +90,10 @@ class AppSettingsStore(
             globalScript = preferences[globalScriptKey].orEmpty(),
             theme = preferences[themeKey] ?: "system",
             dynamicColor = preferences[colorKey] ?: true,
+            autoRestart = preferences[restartKey] ?: true,
+            hideAppIcon = preferences[hideIconKey] ?: false,
+            hideFromRecents = preferences[hideRecentsKey] ?: false,
+            dynamicNotification = preferences[trafficKey] ?: false,
             webDavUrl = preferences[webDavUrlKey] ?: "",
             webDavUsername = preferences[webDavUsernameKey] ?: "",
             webDavPassword = preferences[webDavPasswordKey] ?: "",
@@ -89,7 +101,7 @@ class AppSettingsStore(
     }
 
     private val flags = listOf(tunKey, notificationsKey, autoStartKey, autoBackupKey, dnsEnabledKey,
-        ipv4Key, ipv6Key, bypassLanKey, colorKey)
+        ipv4Key, ipv6Key, bypassLanKey, colorKey, restartKey, hideIconKey, hideRecentsKey, trafficKey)
     private val strings = listOf(controllerAddressKey, dnsModeKey, dnsNameserverKey, globalMergeKey, globalScriptKey,
         themeKey, stringPreferencesKey("access_mode"), stringPreferencesKey("access_packages"))
 
@@ -169,6 +181,15 @@ class AppSettingsStore(
         dataStore.edit {
             it[themeKey] = theme
             it[colorKey] = dynamicColor
+        }
+    }
+
+    suspend fun setApplication(autoRestart: Boolean, hideAppIcon: Boolean, hideFromRecents: Boolean, dynamicNotification: Boolean) {
+        dataStore.edit {
+            it[restartKey] = autoRestart
+            it[hideIconKey] = hideAppIcon
+            it[hideRecentsKey] = hideFromRecents
+            it[trafficKey] = dynamicNotification
         }
     }
 

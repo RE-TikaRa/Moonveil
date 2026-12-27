@@ -43,6 +43,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -103,18 +104,58 @@ class MoonveilVpnService : VpnService() {
     private var watcher: Job? = null
     private var logs: HttpURLConnection? = null
     private var currentStartId = 0
+    private var autoRestart = true
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         serviceScope.launch {
             combine(RuntimeMonitor.status, AppSettingsStore(moonveilDataStore).settings) { status, settings ->
+                autoRestart = settings.autoRestart
                 val session = status.session ?: return@combine null
                 val state = status.state as? CoreState.Running ?: return@combine null
-                if (settings.notificationsEnabled) "${session.name} · ${state.version}"
+                val text = if (settings.notificationsEnabled) "${session.name} · ${state.version}"
                 else getString(if (session.tunEnabled) R.string.home_runtime_tun else R.string.home_runtime_proxy)
-            }.distinctUntilChanged().collect { text ->
-                if (text != null) updateNotification(text)
+                Triple(session, text, settings.dynamicNotification)
+            }.distinctUntilChanged().collectLatest { value ->
+                if (value == null) return@collectLatest
+                val (session, text, traffic) = value
+                updateNotification(text)
+                if (traffic) {
+                    var previousUpload = 0L
+                    var previousDownload = 0L
+                    var previousTime = android.os.SystemClock.elapsedRealtime()
+                    while (true) {
+                        if (!getSystemService(android.os.PowerManager::class.java).isInteractive) {
+                            delay(1000)
+                            continue
+                        }
+                        val statistics = try {
+                            if (session.coreType == CoreType.Xray) XrayCommandController(File(applicationInfo.nativeLibraryDir),
+                                File(session.configurationPath)).dashboard(session.selectors).stats
+                            else session.clash().connectionSnapshot().first
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: java.io.IOException) {
+                            null
+                        }
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (statistics != null) {
+                            val elapsed = (now - previousTime).coerceAtLeast(1)
+                            val upload = ((statistics.upload - previousUpload).coerceAtLeast(0) * 1000 / elapsed)
+                            val download = ((statistics.download - previousDownload).coerceAtLeast(0) * 1000 / elapsed)
+                            if (previousUpload != 0L || previousDownload != 0L) updateNotification(
+                                "$text · ↑ ${android.text.format.Formatter.formatFileSize(this@MoonveilVpnService, upload)}/s" +
+                                    " ↓ ${android.text.format.Formatter.formatFileSize(this@MoonveilVpnService, download)}/s",
+                                "↑ ${android.text.format.Formatter.formatFileSize(this@MoonveilVpnService, statistics.upload)}" +
+                                    " ↓ ${android.text.format.Formatter.formatFileSize(this@MoonveilVpnService, statistics.download)}")
+                            previousUpload = statistics.upload
+                            previousDownload = statistics.download
+                            previousTime = now
+                        }
+                        delay(1000)
+                    }
+                }
             }
         }
         serviceScope.launch {
@@ -165,12 +206,12 @@ class MoonveilVpnService : VpnService() {
                     ACTION_START -> StartRequest(requireNotNull(intent.getStringExtra(PROFILE_ID_EXTRA)),
                         intent.getBooleanExtra(TUN_ENABLED_EXTRA, false))
                     ACTION_RELOAD -> active?.request
-                    else -> sessionStore.resumeRequest.first()
+                    else -> if (AppSettingsStore(moonveilDataStore).settings.first().autoRestart) sessionStore.resumeRequest.first() else null
                 }
                 if (request == null) stop(startId) else switchTo(request)
             }
         }
-        return if (action == ACTION_STOP) START_NOT_STICKY else START_STICKY
+        return if (action == ACTION_STOP || !autoRestart) START_NOT_STICKY else START_STICKY
     }
 
     override fun onRevoke() {
@@ -369,18 +410,20 @@ class MoonveilVpnService : VpnService() {
         )
     }
 
-    private fun updateNotification(message: String) {
+    private fun updateNotification(message: String, totals: String? = null) {
         getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_ID, createNotification(message))
+            .notify(NOTIFICATION_ID, createNotification(message, totals))
     }
 
     private fun createNotification(
         text: String = getString(R.string.vpn_service_notification_text),
+        totals: String? = null,
     ): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.moonveil_icon)
             .setContentTitle(getString(R.string.vpn_service_notification_title))
             .setContentText(text)
+            .setSubText(totals)
             .addAction(
                 NotificationCompat.Action(
                     R.drawable.moonveil_icon,

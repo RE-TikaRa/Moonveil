@@ -59,6 +59,10 @@ class AppSettingsViewModel(
         viewModelScope.launch { store.setTheme(theme, dynamicColor) }
     }
 
+    fun setApplication(autoRestart: Boolean, hideAppIcon: Boolean, hideFromRecents: Boolean, dynamicNotification: Boolean) {
+        viewModelScope.launch { store.setApplication(autoRestart, hideAppIcon, hideFromRecents, dynamicNotification) }
+    }
+
     fun setWebDav(url: String, username: String, password: String) {
         viewModelScope.launch { store.setWebDav(url, username, password) }
     }

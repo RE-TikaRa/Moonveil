@@ -1,6 +1,9 @@
 package com.tikara.moonveil
 
 import android.content.Intent
+import android.app.ActivityManager
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -110,6 +113,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val preferences: AppSettingsViewModel = viewModel(factory = AppSettingsFactory(applicationContext))
             val settings by preferences.settings.collectAsStateWithLifecycle()
+            LaunchedEffect(settings.hideAppIcon, settings.hideFromRecents) {
+                packageManager.setComponentEnabledSetting(ComponentName(this@MainActivity, "$packageName.Launcher"),
+                    if (settings.hideAppIcon) PackageManager.COMPONENT_ENABLED_STATE_DISABLED else PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP)
+                getSystemService(ActivityManager::class.java).appTasks.forEach { it.setExcludeFromRecents(settings.hideFromRecents) }
+            }
             val dark = when (settings.theme) {
                 "dark" -> true
                 "light" -> false

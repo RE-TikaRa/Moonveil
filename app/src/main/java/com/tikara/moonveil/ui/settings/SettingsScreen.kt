@@ -56,7 +56,7 @@ import com.tikara.moonveil.core.vpn.MoonveilVpnService
 import java.io.File
 
 @Composable
-private fun NotificationSettings(enabled: Boolean, onChange: (Boolean) -> Unit) {
+internal fun NotificationSettings(enabled: Boolean, onChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     val manager = context.getSystemService(NotificationManager::class.java)
     fun available() = manager.areNotificationsEnabled() &&
@@ -128,6 +128,11 @@ fun SettingsScreen(innerPadding: PaddingValues) {
     val viewModel: AppSettingsViewModel = viewModel(factory = AppSettingsFactory(context))
     val backup: BackupViewModel = viewModel(factory = BackupFactory(context))
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    if (page == "application") {
+        ApplicationSettingsScreen(innerPadding, viewModel) { page = null }
+        return
+    }
     val error by viewModel.error.collectAsStateWithLifecycle()
     val backupState by backup.state.collectAsStateWithLifecycle()
     val history by backup.history.collectAsStateWithLifecycle()
@@ -186,6 +191,13 @@ fun SettingsScreen(innerPadding: PaddingValues) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall) }
+        item {
+            androidx.compose.material3.Card(onClick = { page = "application" }, modifier = Modifier.fillMaxWidth()) {
+                ListItem(supportingContent = { Text(stringResource(R.string.application_settings_description)) }) {
+                    Text(stringResource(R.string.application_settings))
+                }
+            }
+        }
         item {
             OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.settings_search)) }, singleLine = true)
