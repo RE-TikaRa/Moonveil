@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
@@ -28,8 +29,7 @@ import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.StartRequest
 import com.tikara.moonveil.core.settings.AppSettingsStore
 import com.tikara.moonveil.core.settings.AppSettingsViewModel
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-                MoonveilApp(settings.tunEnabled, subscription, action, preferences::setTunEnabled) {
+                MoonveilApp(settings.tunEnabled, subscription, action, preferences) {
                     subscription = null
                     action = null
                 }
@@ -183,20 +183,22 @@ private const val ACTION_CONNECTIONS = "com.tikara.moonveil.action.CONNECTIONS"
 private enum class MoonveilDestination(
     @StringRes val labelRes: Int,
     val icon: ImageVector,
+    vararg val tabs: Int,
 ) {
     Home(R.string.nav_home, Icons.Filled.Home),
     Proxies(R.string.nav_proxy, Icons.Filled.Share),
-    Config(R.string.nav_profiles, Icons.AutoMirrored.Filled.List),
-    Tools(R.string.nav_tools, Icons.Filled.Settings),
+    Config(R.string.nav_profiles, Icons.AutoMirrored.Filled.List,
+        R.string.nav_config_studio, R.string.nav_subscriptions, R.string.settings_access_title),
+    Tools(R.string.nav_tools, Icons.Filled.Build,
+        R.string.nav_connections, R.string.nav_rules, R.string.nav_providers, R.string.nav_logs, R.string.nav_diagnostics),
+    Settings(R.string.nav_settings, Icons.Filled.Settings),
 }
 
 @Composable
-private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: String?, onTunChange: (Boolean) -> Unit, dismiss: () -> Unit) {
+private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: String?, preferences: AppSettingsViewModel, dismiss: () -> Unit) {
     val context = LocalContext.current
-    var selectedDestinationName by rememberSaveable {
-        mutableStateOf(MoonveilDestination.Home.name)
-    }
-    val selectedDestination = MoonveilDestination.valueOf(selectedDestinationName)
+    var selectedDestination by rememberSaveable { mutableStateOf(MoonveilDestination.Home) }
+    val screens = rememberSaveableStateHolder()
     val profiles: ProfileViewModel = viewModel { ProfileViewModel(ProfileRepository(context.applicationContext)) }
     val configurations: ConfigStudioViewModel = viewModel { ConfigStudioViewModel(context.applicationContext) }
     val library by configurations.library.collectAsStateWithLifecycle()
@@ -209,14 +211,14 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
     LaunchedEffect(action) {
         when (action) {
             ACTION_PROXY -> {
-                selectedDestinationName = MoonveilDestination.Proxies.name
+                selectedDestination = MoonveilDestination.Proxies
             }
             ACTION_SUBSCRIPTIONS -> {
-                selectedDestinationName = MoonveilDestination.Config.name
+                selectedDestination = MoonveilDestination.Config
                 config = R.string.nav_subscriptions
             }
             ACTION_CONNECTIONS -> {
-                selectedDestinationName = MoonveilDestination.Tools.name
+                selectedDestination = MoonveilDestination.Tools
                 tools = R.string.nav_connections
             }
             else -> return@LaunchedEffect
@@ -233,9 +235,9 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
                 Button(onClick = {
                     profiles.save(profile) {
                         selectedProfileId = it
-                        selectedDestinationName = MoonveilDestination.Home.name
+                        selectedDestination = MoonveilDestination.Home
                     }
-                    selectedDestinationName = MoonveilDestination.Config.name
+                    selectedDestination = MoonveilDestination.Config
                     config = R.string.nav_subscriptions
                     dismiss()
                 }) { Text(stringResource(R.string.import_subscription)) }
@@ -254,7 +256,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
     var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
     fun launch(request: StartRequest) {
         context.startForegroundService(MoonveilVpnService.startIntent(context, request))
-        selectedDestinationName = MoonveilDestination.Home.name
+        selectedDestination = MoonveilDestination.Home
         selectedProfileId = request.profileId
     }
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
@@ -265,7 +267,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
     }
 
     fun start(request: StartRequest) {
-        onTunChange(request.tunEnabled)
+        preferences.setTunEnabled(request.tunEnabled)
         val permission = if (request.tunEnabled) VpnService.prepare(context) else null
         if (permission == null) {
             launch(request)
@@ -280,9 +282,9 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
             addingSubscription = false
             profiles.save(profile) {
                 selectedProfileId = it
-                selectedDestinationName = MoonveilDestination.Home.name
+                selectedDestination = MoonveilDestination.Home
             }
-            selectedDestinationName = MoonveilDestination.Config.name
+            selectedDestination = MoonveilDestination.Config
             config = R.string.nav_subscriptions
         }
     }
@@ -336,7 +338,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
             MoonveilDestination.entries.forEach { destination ->
                 item(
                     selected = selectedDestination == destination,
-                    onClick = { selectedDestinationName = destination.name },
+                    onClick = { selectedDestination = destination },
                     icon = {
                         Icon(
                             imageVector = destination.icon,
@@ -349,62 +351,51 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
         },
     ) {
         val padding = PaddingValues(0.dp)
-        val sections = when (selectedDestination) {
-            MoonveilDestination.Home -> listOf(R.string.nav_status)
-            MoonveilDestination.Proxies -> listOf(R.string.nav_proxy)
-            MoonveilDestination.Config -> listOf(R.string.nav_config_studio, R.string.nav_subscriptions, R.string.settings_access_title)
-            MoonveilDestination.Tools -> listOf(R.string.nav_connections, R.string.nav_rules, R.string.nav_providers, R.string.nav_logs,
-                R.string.nav_diagnostics, R.string.nav_settings)
-        }
+        val sections = selectedDestination.tabs
         val current = when (selectedDestination) {
-            MoonveilDestination.Home -> R.string.nav_status
-            MoonveilDestination.Proxies -> R.string.nav_proxy
             MoonveilDestination.Config -> config
             MoonveilDestination.Tools -> tools
+            else -> selectedDestination.labelRes
         }
         Column(Modifier.fillMaxSize().safeContentPadding()) {
-            if (sections.size > 1) PrimaryScrollableTabRow(selectedTabIndex = sections.indexOf(current)) {
+            if (sections.isNotEmpty()) PrimaryScrollableTabRow(selectedTabIndex = sections.indexOf(current)) {
                 for (label in sections) {
                     Tab(selected = label == current, onClick = {
-                        when (selectedDestination) {
-                            MoonveilDestination.Home, MoonveilDestination.Proxies -> Unit
-                            MoonveilDestination.Config -> config = label
-                            MoonveilDestination.Tools -> tools = label
-                        }
+                        if (selectedDestination == MoonveilDestination.Config) config = label else tools = label
                     }, text = { Text(stringResource(label)) })
                 }
             }
-            Box(Modifier.weight(1f)) {
+            screens.SaveableStateProvider(current) {
                 when (current) {
-                    R.string.nav_status -> HomeScreen(
+                    R.string.nav_home -> HomeScreen(
                         innerPadding = padding,
                         status = status,
                         documents = library.documents,
                         selected = selected,
                         tunEnabled = defaultTun,
-                        onTunChange = onTunChange,
+                        onTunChange = preferences::setTunEnabled,
                         onSelect = { selectedProfileId = it },
                         onConnect = { selected?.let { start(StartRequest(it.id, status.session?.tunEnabled ?: defaultTun)) } },
                         onConfigure = {
-                            selectedDestinationName = MoonveilDestination.Config.name
+                            selectedDestination = MoonveilDestination.Config
                             config = R.string.nav_config_studio
                         },
                         onSubscribe = { addingSubscription = true },
                         onImport = {
                             importingFile = true
-                            selectedDestinationName = MoonveilDestination.Config.name
+                            selectedDestination = MoonveilDestination.Config
                             config = R.string.nav_config_studio
                         },
-                        onProxies = { selectedDestinationName = MoonveilDestination.Proxies.name },
+                        onProxies = { selectedDestination = MoonveilDestination.Proxies },
                         onConnections = {
-                            selectedDestinationName = MoonveilDestination.Tools.name
+                            selectedDestination = MoonveilDestination.Tools
                             tools = R.string.nav_connections
                         },
                         onStop = { context.startService(MoonveilVpnService.stopIntent(context)) },
                         onReload = { context.startService(MoonveilVpnService.reloadIntent(context)) },
                         loading = loading,
                     )
-                    R.string.nav_proxy -> ProxyScreen(padding) { selectedDestinationName = MoonveilDestination.Home.name }
+                    R.string.nav_proxy -> ProxyScreen(padding) { selectedDestination = MoonveilDestination.Home }
                     R.string.nav_rules -> RulesScreen(padding)
                     R.string.nav_config_studio -> ConfigStudioScreen(padding, defaultTun,
                         importRequested = importingFile,
@@ -412,19 +403,19 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
                         onSubscribe = { addingSubscription = true },
                         onImported = {
                             selectedProfileId = it
-                            selectedDestinationName = MoonveilDestination.Home.name
+                            selectedDestination = MoonveilDestination.Home
                         },
                     ) { start(StartRequest(it, defaultTun)) }
                     R.string.nav_subscriptions -> ProfilesScreen(padding, defaultTun, onImported = {
                         selectedProfileId = it
-                        selectedDestinationName = MoonveilDestination.Home.name
+                        selectedDestination = MoonveilDestination.Home
                     }, onStart = ::start)
                     R.string.settings_access_title -> AppAccessScreen(padding)
                     R.string.nav_connections -> ConnectionsScreen(padding)
                     R.string.nav_providers -> ProviderScreen(padding)
                     R.string.nav_logs -> LogsScreen(padding)
                     R.string.nav_diagnostics -> DiagnosticsScreen(padding)
-                    R.string.nav_settings -> SettingsScreen(padding)
+                    R.string.nav_settings -> SettingsScreen(padding, preferences)
                 }
             }
         }

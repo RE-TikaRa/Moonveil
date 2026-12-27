@@ -89,6 +89,6 @@ Room 持有文档、不可变修订、快照描述、资源版本及恢复中的
 
 ## 界面与验证
 
-[首页、配置和工具](design/ui-information-architecture.md)采用 Material 3 自适应导航与分组标签。编排页使用列表详情布局。入口、反馈、主题和动效遵循[界面规范](UI_GUIDELINES.md)。服务是运行状态的来源，界面重建时读取已保存的选择和实时状态。
+[主界面](design/ui-information-architecture.md)采用 Material 3 自适应导航与分组标签。编排页使用列表详情布局。入口、反馈、主题和动效遵循[界面规范](UI_GUIDELINES.md)。服务是运行状态的来源，界面重建时读取已保存的选择和实时状态。
 
 [设计目录](design/README.md)提供接口、数据流、异常处理及[测试矩阵](design/testing-strategy.md)。核心映射以[能力表](design/core-generators.md)为准。跨模块取舍与技术依据见[架构决策](decisions/README.md)。

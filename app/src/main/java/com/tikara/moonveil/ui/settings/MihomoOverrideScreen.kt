@@ -180,8 +180,8 @@ private fun choiceLabel(path: String, value: String?) = when (value) {
 
 @Composable
 private fun FieldEditor(field: MihomoField, initial: String?, cancel: () -> Unit, save: (String?) -> Unit) {
-    val secret = remember { TextFieldState(initial.orEmpty()) }
-    var draft by rememberSaveable(field.path) { mutableStateOf(initial.orEmpty()) }
+    val secret = remember { TextFieldState(if (field.path == "secret") initial.orEmpty() else "") }
+    var draft by rememberSaveable(field.path) { mutableStateOf(if (field.path == "secret") "" else initial.orEmpty()) }
     val value = if (field.path == "secret") secret.text.toString() else draft
     val valid = remember(value) { runCatching { field.parse(value) }.isSuccess }
     val hint = when {

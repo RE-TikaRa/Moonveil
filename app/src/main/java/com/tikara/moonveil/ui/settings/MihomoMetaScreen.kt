@@ -1,7 +1,6 @@
 package com.tikara.moonveil.ui.settings
 
 import android.content.ClipData
-import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -82,13 +81,13 @@ internal fun AgeKeyHelper(back: () -> Unit) {
     val context = LocalContext.current
     val keys = viewModel<AgeKeys>()
     val scope = rememberCoroutineScope()
-    var derived by remember { mutableStateOf<String?>(null) }
-    var valid by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     val identity = keys.identity.text.toString()
     val recipient = keys.recipient
+    var derived by remember(identity) { mutableStateOf<String?>(null) }
+    var valid by remember(recipient) { mutableStateOf(false) }
     LaunchedEffect(identity) {
         derived = if (identity.isBlank()) null else withContext(Dispatchers.Default) { Age.publicKeys(identity) }
     }
@@ -114,7 +113,7 @@ internal fun AgeKeyHelper(back: () -> Unit) {
     fun copy(text: String, sensitive: Boolean) {
         val clip = ClipData.newPlainText("age", text)
         if (sensitive) clip.description.extras = PersistableBundle().apply {
-            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
         }
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
         copied = true
@@ -135,7 +134,7 @@ internal fun AgeKeyHelper(back: () -> Unit) {
                 Text(stringResource(R.string.age_derive))
             }
         }
-        OutlinedTextField(recipient, { keys.recipient = it; valid = false; copied = false }, Modifier.fillMaxWidth(),
+        OutlinedTextField(recipient, { keys.recipient = it; copied = false }, Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.meta_age_public)) }, maxLines = 4, isError = recipient.isNotBlank() && !valid)
         TextButton(onClick = { copy(recipient, false) }, enabled = valid) { Text(stringResource(R.string.meta_age_copy)) }
         if (copied) Text(stringResource(R.string.age_copied))

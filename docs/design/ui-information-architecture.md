@@ -9,7 +9,8 @@
 | Home | Connection status, profile selection, VPN or local proxy mode, connect, disconnect, reload, PAC export |
 | Proxies | Proxy groups, member selection, routing mode, search and latency |
 | Configuration | All profiles, subscription sources, application allow or deny policy |
-| Tools | Connections, live rules, resource management, logs, diagnostics, settings and backups |
+| Tools | Connections, live rules, resource management, logs and diagnostics |
+| Settings | Application, network, Mihomo overrides, Meta features and backups |
 
 Home offers subscription and file import actions when no readable profiles exist. Successful imports select the profile and return to Home without starting network traffic. A saved runtime request supplies the initial selection when available. VPN permission is requested when connecting in VPN mode. The connection mode cannot change during a running session. Selecting another profile during a session exposes an explicit switch-and-connect action.
 

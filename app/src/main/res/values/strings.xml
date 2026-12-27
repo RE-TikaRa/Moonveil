@@ -78,10 +78,9 @@
     <string name="allow_notifications">允许通知</string>
     <string name="notification_settings">通知设置</string>
     <string name="settings_auto_start_title">开机启动</string>
-    <string name="settings_auto_start_description">设备启动后恢复 Moonveil 服务。</string>
     <string name="settings_network_title">网络设置</string>
     <string name="settings_dns_title">DNS 设置</string>
-    <string name="settings_dns_description">应用于未设置 DNS 的编排配置，并覆盖原生配置的 DNS。</string>
+    <string name="settings_dns_description">会替换原生配置的 DNS。仅修改某项 Mihomo 策略时，请使用复写设置。</string>
     <string name="settings_access_title">应用分流</string>
     <string name="access_search">搜索应用</string>
     <string name="access_mode_all">全部应用</string>
@@ -112,7 +111,7 @@
     <string name="settings_controller_address">Controller 地址</string>
     <string name="settings_controller_secret">访问密钥</string>
     <string name="settings_controller_save">保存 Controller 设置</string>
-    <string name="settings_dns_enabled">启用 DNS</string>
+    <string name="settings_dns_enabled">跨核心 DNS 设置</string>
     <string name="settings_ipv6_title">IPv6</string>
     <string name="settings_dns_mode">增强模式</string>
     <string name="settings_dns_nameserver">DNS 服务器，每行一个</string>
@@ -317,7 +316,6 @@
     <string name="edit_source">编辑来源</string>
     <string name="nav_tools">工具</string>
     <string name="nav_subscriptions">订阅</string>
-    <string name="nav_status">状态</string>
     <string name="import_subscription">添加订阅</string>
     <string name="subscription_confirm">将 %1$s 添加为 %2$s 订阅，并从 %3$s 下载配置。</string>
     <string name="copy_name">%s · 副本</string>

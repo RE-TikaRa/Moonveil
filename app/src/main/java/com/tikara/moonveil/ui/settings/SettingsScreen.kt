@@ -52,8 +52,6 @@ import com.tikara.moonveil.core.backup.BackupState
 import com.tikara.moonveil.core.backup.BackupViewModel
 import com.tikara.moonveil.core.config.metaSections
 import com.tikara.moonveil.core.config.overrideSections
-import com.tikara.moonveil.core.settings.AppSettingsStore
-import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.settings.AppSettingsViewModel
 import com.tikara.moonveil.core.vpn.MoonveilVpnService
 import java.io.File
@@ -126,9 +124,8 @@ internal fun LocalNetworkPermission() {
 }
 
 @Composable
-fun SettingsScreen(innerPadding: PaddingValues) {
+fun SettingsScreen(innerPadding: PaddingValues, viewModel: AppSettingsViewModel) {
     val context = LocalContext.current
-    val viewModel = viewModel { AppSettingsViewModel(AppSettingsStore(context.moonveilDataStore)) }
     val backup = viewModel { BackupViewModel(BackupRepository(context)) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
@@ -153,15 +150,15 @@ fun SettingsScreen(innerPadding: PaddingValues) {
     val busy = backupState in listOf(BackupState.Creating, BackupState.Exporting, BackupState.Restoring,
         BackupState.Downloading, BackupState.Uploading)
 
-    var controllerAddress by remember(settings.controllerAddress) { mutableStateOf(settings.controllerAddress) }
+    var controllerAddress by rememberSaveable(settings.controllerAddress) { mutableStateOf(settings.controllerAddress) }
     val controllerSecret = remember(settings.controllerSecret) { TextFieldState(settings.controllerSecret) }
-    var dnsEnabled by remember(settings.dnsEnabled) { mutableStateOf(settings.dnsEnabled) }
-    var dnsMode by remember(settings.dnsMode) { mutableStateOf(settings.dnsMode) }
-    var nameservers by remember(settings.dnsNameserver) { mutableStateOf(settings.dnsNameserver) }
-    var merge by remember(settings.globalMerge) { mutableStateOf(settings.globalMerge) }
-    var script by remember(settings.globalScript) { mutableStateOf(settings.globalScript) }
-    var url by remember(settings.webDavUrl) { mutableStateOf(settings.webDavUrl) }
-    var username by remember(settings.webDavUsername) { mutableStateOf(settings.webDavUsername) }
+    var dnsEnabled by rememberSaveable(settings.dnsEnabled) { mutableStateOf(settings.dnsEnabled) }
+    var dnsMode by rememberSaveable(settings.dnsMode) { mutableStateOf(settings.dnsMode) }
+    var nameservers by rememberSaveable(settings.dnsNameserver) { mutableStateOf(settings.dnsNameserver) }
+    var merge by rememberSaveable(settings.globalMerge) { mutableStateOf(settings.globalMerge) }
+    var script by rememberSaveable(settings.globalScript) { mutableStateOf(settings.globalScript) }
+    var url by rememberSaveable(settings.webDavUrl) { mutableStateOf(settings.webDavUrl) }
+    var username by rememberSaveable(settings.webDavUsername) { mutableStateOf(settings.webDavUsername) }
     val password = remember(settings.webDavPassword) { TextFieldState(settings.webDavPassword) }
     var export by rememberSaveable { mutableStateOf<File?>(null) }
     var restore by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
@@ -219,7 +216,9 @@ fun SettingsScreen(innerPadding: PaddingValues) {
                 "meta" -> metaSections
                 else -> emptyMap()
             }
-            if (matches(title, description) || fields.values.flatten().any { matches(it.label) || it.path.contains(query.trim(), true) }) {
+            val extra = key == "meta" && (matches(R.string.meta_age_helper, R.string.meta_geo_files) ||
+                com.tikara.moonveil.core.resource.ResourceKind.Geo.formats.any { it.contains(query.trim(), true) })
+            if (extra || matches(title, description) || fields.values.flatten().any { matches(it.label) || it.path.contains(query.trim(), true) }) {
                 item {
                     androidx.compose.material3.Card(onClick = { page = key }, modifier = Modifier.fillMaxWidth()) {
                         ListItem(supportingContent = { Text(stringResource(description)) }) { Text(stringResource(title)) }

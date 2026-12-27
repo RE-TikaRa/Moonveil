@@ -78,10 +78,9 @@
     <string name="allow_notifications">Allow notifications</string>
     <string name="notification_settings">Notification settings</string>
     <string name="settings_auto_start_title">Start on boot</string>
-    <string name="settings_auto_start_description">Resume the Moonveil service after the device starts.</string>
     <string name="settings_network_title">Network</string>
     <string name="settings_dns_title">DNS</string>
-    <string name="settings_dns_description">Use these servers for profiles without DNS settings and override the DNS section of native configurations.</string>
+    <string name="settings_dns_description">Replaces DNS in native profiles. Use Mihomo overrides to change individual fields.</string>
     <string name="settings_access_title">App routing</string>
     <string name="access_search">Search apps</string>
     <string name="access_mode_all">All apps</string>
@@ -112,7 +111,7 @@
     <string name="settings_controller_address">Controller address</string>
     <string name="settings_controller_secret">Controller secret</string>
     <string name="settings_controller_save">Save controller settings</string>
-    <string name="settings_dns_enabled">Enable DNS</string>
+    <string name="settings_dns_enabled">Shared DNS settings</string>
     <string name="settings_ipv6_title">IPv6</string>
     <string name="settings_dns_mode">Enhanced mode</string>
     <string name="settings_dns_nameserver">DNS servers, one per line</string>
@@ -317,7 +316,6 @@
     <string name="edit_source">Edit source</string>
     <string name="nav_tools">Tools</string>
     <string name="nav_subscriptions">Subscriptions</string>
-    <string name="nav_status">Status</string>
     <string name="import_subscription">Add subscription</string>
     <string name="subscription_confirm">Add %1$s as a %2$s subscription and download the configuration from %3$s.</string>
     <string name="copy_name">%s · Copy</string>
@@ -365,7 +363,7 @@
     <string name="proxy_test_all">Test all</string>
     <string name="proxy_test_group">Test group</string>
     <string name="proxy_test_cancel">Cancel tests</string>
-    <string name="proxy_test_progress">Tested %1$d of %2$d proxies</string>
+    <string name="proxy_test_progress">Proxies tested · %1$d / %2$d</string>
     <string name="application_settings">Application settings</string>
     <string name="application_settings_description">Service restart, theme, launcher icon, recent tasks and traffic notification</string>
     <string name="auto_restart">Restart service automatically</string>
@@ -483,5 +481,5 @@
     <string name="geo_scope">Profile files take precedence. GeoData mode uses GeoIP.dat when enabled and country.mmdb when disabled.</string>
     <string name="import_geo">Import</string>
     <string name="interval_invalid">Enter a valid non-negative whole number of minutes.</string>
-    <string name="interval_minimum">Android schedules updates at least %1$d minutes apart.</string>
+    <string name="interval_minimum">Minimum Android interval · %1$d min</string>
 </resources>

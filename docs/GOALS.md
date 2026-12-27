@@ -37,6 +37,6 @@ Moonveil 面向 Android 12 及以上设备。应用参考 [Overcast](https://git
 
 ## 交互与验收
 
-[界面](design/ui-information-architecture.md)按首页、配置、工具组织，遵循 [Material 3、Expressive 与 Adaptive 规范](UI_GUIDELINES.md)。手机、平板和折叠屏使用官方导航和列表详情布局。主题支持跟随系统、明暗模式和动态颜色。设置支持搜索，界面文案通过 Android 资源本地化。
+[界面](design/ui-information-architecture.md)遵循 [Material 3、Expressive 与 Adaptive 规范](UI_GUIDELINES.md)。手机、平板和折叠屏使用官方导航和列表详情布局。主题支持跟随系统、明暗模式和动态颜色。设置支持搜索，界面文案通过 Android 资源本地化。
 
 [验收范围](design/implementation-order.md)与[测试策略](design/testing-strategy.md)覆盖模型、生成器、脚本、数据迁移、订阅、资源、备份、控制器、实际流量、系统 VPN、权限、进程重建和无障碍。设备、网络及远程服务依赖需记录实测环境与结果。
