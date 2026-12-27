@@ -54,15 +54,35 @@ class MihomoControllerClient(
     }
 
     override suspend fun proxyGroups(): List<ProxyGroup> =
-        parseObjectList(request(method = "GET", path = "/proxies")) { item ->
+        decodeProxyGroups(JSONObject(request(method = "GET", path = "/proxies")))
+
+    internal fun decodeProxyGroups(root: JSONObject): List<ProxyGroup> {
+        val proxies = root.optJSONObject("proxies") ?: return emptyList()
+        val entries = proxies.keys().asSequence().associateWith { proxies.getJSONObject(it) }
+        val nodes = entries.filterValues {
+            !it.has("all") && it.optString("type") !in setOf("Direct", "Reject", "RejectDrop", "Compatible", "Pass")
+        }.keys
+        fun members(name: String, visited: MutableSet<String>): List<String> {
+            if (!visited.add(name)) return emptyList()
+            if (name in nodes) return listOf(name)
+            return entries[name]?.optJSONArray("all")?.toStringList().orEmpty().flatMap { members(it, visited) }
+        }
+        val delays = entries.mapNotNull { (name, proxy) ->
+            val history = proxy.optJSONArray("history")
+            history?.optJSONObject(history.length() - 1)?.optLong("delay")?.let { name to if (it > 0) it else -1L }
+        }.toMap()
+        return entries.map { (name, item) ->
             val proxies = item.optJSONArray("all")?.toStringList().orEmpty()
             ProxyGroup(
-                name = item.optString("name"),
+                name = name,
                 type = item.optString("type"),
                 now = item.optString("now").ifBlank { null },
                 proxies = proxies,
+                delays = delays.filterKeys { it in proxies },
+                testable = members(name, mutableSetOf()),
             )
         }.filter { it.name.isNotBlank() && it.proxies.isNotEmpty() }
+    }
 
     override suspend fun rules(): List<RuleInfo> =
         parseArrayList(request(method = "GET", path = "/rules")) { item ->
@@ -227,18 +247,6 @@ class MihomoControllerClient(
             response
         } finally {
             connection.disconnect()
-        }
-    }
-
-    private fun <T> parseObjectList(raw: String, mapper: (JSONObject) -> T): List<T> {
-        val root = JSONObject(raw)
-        val result = root.optJSONObject("proxies") ?: return emptyList()
-        return buildList(result.length()) {
-            val keys = result.keys()
-            while (keys.hasNext()) {
-                val value = result.optJSONObject(keys.next()) ?: continue
-                add(mapper(value))
-            }
         }
     }
 

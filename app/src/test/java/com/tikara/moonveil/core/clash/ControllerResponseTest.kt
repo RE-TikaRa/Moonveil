@@ -13,6 +13,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ControllerResponseTest {
+    @Test
+    fun latencyTargetsExpandGroupsWithoutTestingBuiltinsOrDuplicates() {
+        controller(CoreType.Mihomo, "/proxies", """
+            {"proxies":{
+              "DIRECT":{"type":"Direct"},"REJECT":{"type":"Reject"},
+              "Alpha":{"type":"Shadowsocks","history":[{"delay":12}]},
+              "Beta":{"type":"VLESS","history":[{"delay":0}]},
+              "Route":{"type":"Selector","all":["Alpha","Beta","DIRECT"]},
+              "GLOBAL":{"type":"Selector","all":["Route","Alpha","REJECT","Loop"]},
+              "Loop":{"type":"Selector","all":["GLOBAL"]}
+            }}
+        """) { client ->
+            val groups = client.proxyGroups().associateBy { it.name }
+            assertEquals(setOf("Alpha", "Beta"), groups.getValue("GLOBAL").testable.toSet())
+            assertEquals(listOf("Alpha", "Beta"), groups.getValue("Route").testable)
+            assertEquals(mapOf("Alpha" to 12L, "Beta" to -1L), groups.getValue("Route").delays)
+        }
+    }
+
     private fun controller(core: CoreType, path: String, body: String, test: suspend (MihomoControllerClient) -> Unit) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext(path) { request ->

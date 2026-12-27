@@ -14,6 +14,8 @@ import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.xray.XrayCommandController
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +24,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
 
 enum class RuntimePage { Groups, Connections, Rules, Providers }
@@ -38,6 +42,9 @@ data class MihomoRuntimeState(
     val statistics: CoreStatistics = CoreStatistics(),
     val providers: List<ProviderInfo> = emptyList(),
     val error: String? = null,
+    val testing: Set<String> = emptySet(),
+    val testTotal: Int = 0,
+    val testCompleted: Int = 0,
 )
 
 class MihomoRuntimeViewModel(private val libraries: File, private val sessions: CoreSessionStore) : ViewModel() {
@@ -47,11 +54,13 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
     val status = RuntimeMonitor.status
     private var page: RuntimePage? = null
     private var refreshJob: Job? = null
+    private var delayJob: Job? = null
 
     init {
         viewModelScope.launch {
             RuntimeMonitor.status.map { it.session }.distinctUntilChanged().collect { session ->
                 refreshJob?.cancel()
+                delayJob?.cancel()
                 current.value = MihomoRuntimeState(core = session?.coreType, labels = session?.labels.orEmpty())
                 if (session != null) refresh()
             }
@@ -101,7 +110,13 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
                 }
             }
             if (RuntimeMonitor.status.value.session == session && section == page) {
-                current.value = result.copy(core = session.coreType, loading = false)
+                current.update { state ->
+                    result.copy(core = session.coreType, loading = false, testing = state.testing,
+                        testTotal = state.testTotal, testCompleted = state.testCompleted,
+                        groups = result.groups.map { group ->
+                            group.copy(delays = group.delays + state.groups.find { it.name == group.name }?.delays.orEmpty())
+                        })
+                }
             }
         }
     }
@@ -112,18 +127,29 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
         if (RuntimeMonitor.status.value.session === session) sessions.select(session, group, proxy)
     }
 
-    fun testDelay(group: String, proxy: String) {
-        perform { session ->
-            val delay = session.clash().delay(proxy)
-            if (RuntimeMonitor.status.value.session == session) {
-                current.update { state ->
-                    state.copy(groups = state.groups.map {
-                        if (it.name == group) it.copy(delays = it.delays + (proxy to delay)) else it
-                    }, error = null)
+    fun testDelays(proxies: List<String>) {
+        if (delayJob?.isActive == true) return
+        val session = RuntimeMonitor.status.value.session ?: return
+        val targets = proxies.distinct()
+        if (targets.isEmpty() || session.coreType == CoreType.Xray) return
+        current.update { it.copy(testing = targets.toSet(), testTotal = targets.size, testCompleted = 0, error = null) }
+        delayJob = viewModelScope.launch {
+            try {
+                measureDelays(targets, session.clash()::delay) { proxy, delay ->
+                    if (RuntimeMonitor.status.value.session === session) current.update { state ->
+                        state.copy(testing = state.testing - proxy, testCompleted = state.testCompleted + 1,
+                            groups = state.groups.map { group ->
+                                if (proxy in group.proxies) group.copy(delays = group.delays + (proxy to delay)) else group
+                            })
+                    }
                 }
+            } finally {
+                if (RuntimeMonitor.status.value.session === session) current.update { it.copy(testing = emptySet()) }
             }
         }
     }
+
+    fun cancelTests() { delayJob?.cancel() }
 
     fun setMode(mode: String) = change { it.clash().setMode(mode) }
     fun closeConnection(id: String) = change { it.clash().closeConnection(id) }
@@ -152,6 +178,26 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
     }
 
     private fun xray(session: CoreSession) = XrayCommandController(libraries, File(session.configurationPath))
+}
+
+internal suspend fun measureDelays(
+    proxies: List<String>,
+    measure: suspend (String) -> Long,
+    result: (String, Long) -> Unit,
+) = coroutineScope {
+    val permits = Semaphore(4)
+    proxies.distinct().forEach { proxy ->
+        launch {
+            permits.withPermit {
+                val delay = try {
+                    measure(proxy)
+                } catch (error: IOException) {
+                    -1L
+                }
+                result(proxy, delay.takeIf { it > 0 } ?: -1L)
+            }
+        }
+    }
 }
 
 internal fun CoreSession.clash(): MihomoControllerClient {
