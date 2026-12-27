@@ -2,18 +2,49 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 
 	"filippo.io/age"
 	"filippo.io/age/armor"
 )
 
-func newIdentity() ([]byte, error) {
-	identity, err := age.GenerateHybridIdentity()
+func newIdentity(hybrid bool) ([]byte, error) {
+	var secret, public string
+	if hybrid {
+		identity, err := age.GenerateHybridIdentity()
+		if err != nil {
+			return nil, err
+		}
+		secret, public = identity.String(), identity.Recipient().String()
+	} else {
+		identity, err := age.GenerateX25519Identity()
+		if err != nil {
+			return nil, err
+		}
+		secret, public = identity.String(), identity.Recipient().String()
+	}
+	return []byte("# public key: " + public + "\n" + secret + "\n"), nil
+}
+
+func publicKeys(key []byte) ([]byte, error) {
+	identities, err := age.ParseIdentities(bytes.NewReader(key))
 	if err != nil {
 		return nil, err
 	}
-	return []byte("# public key: " + identity.Recipient().String() + "\n" + identity.String() + "\n"), nil
+	var keys bytes.Buffer
+	for _, identity := range identities {
+		switch id := identity.(type) {
+		case *age.HybridIdentity:
+			keys.WriteString(id.Recipient().String())
+		case *age.X25519Identity:
+			keys.WriteString(id.Recipient().String())
+		default:
+			return nil, errors.New("unsupported age identity")
+		}
+		keys.WriteByte('\n')
+	}
+	return bytes.TrimSpace(keys.Bytes()), nil
 }
 
 func encryptConfig(data, key []byte) ([]byte, error) {

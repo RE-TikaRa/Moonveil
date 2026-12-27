@@ -7,6 +7,7 @@ package main
 import "C"
 
 import (
+	"bytes"
 	"io"
 	"net"
 	"net/netip"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"filippo.io/age"
 	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/config"
 	M "github.com/metacubex/mihomo/constant"
@@ -156,21 +158,36 @@ func moonveilStartTun(fd C.int, stack, gateway, dns *C.char) C.int {
 }
 
 //export moonveilAge
-func moonveilAge(data unsafe.Pointer, size C.int, key unsafe.Pointer, keySize C.int, decrypt C.int, length *C.int) unsafe.Pointer {
+func moonveilAge(data unsafe.Pointer, size C.int, key unsafe.Pointer, keySize C.int, operation C.int, length *C.int) unsafe.Pointer {
 	var output []byte
 	var err error
-	if key == nil {
-		output, err = newIdentity()
-	} else {
-		input := unsafe.Slice((*byte)(data), int(size))
-		material := unsafe.Slice((*byte)(key), int(keySize))
-		defer clear(material)
-		if decrypt != 0 {
-			output, err = decryptConfig(input, material)
-		} else {
-			output, err = encryptConfig(input, material)
-		}
+	input := unsafe.Slice((*byte)(data), int(size))
+	material := unsafe.Slice((*byte)(key), int(keySize))
+	defer clear(material)
+	switch operation {
+	case 0:
+		output, err = encryptConfig(input, material)
+	case 1:
+		output, err = decryptConfig(input, material)
+	case 2:
+		output, err = publicKeys(material)
+	case 3:
+		_, err = age.ParseRecipients(bytes.NewReader(material))
+		output = []byte{1}
+	default:
+		return nil
 	}
+	if err != nil {
+		return nil
+	}
+	defer clear(output)
+	*length = C.int(len(output))
+	return C.CBytes(output)
+}
+
+//export moonveilAgeKeyPair
+func moonveilAgeKeyPair(hybrid C.int, length *C.int) unsafe.Pointer {
+	output, err := newIdentity(hybrid != 0)
 	if err != nil {
 		return nil
 	}

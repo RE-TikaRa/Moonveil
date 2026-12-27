@@ -87,6 +87,20 @@ class AndroidIntegrationTest {
     }
 
     @Test
+    fun ageKeyHelperHandlesBothFormatsAndRejectsInvalidInput() {
+        val pairs = listOf(false, true).map { Age.generateKeyPair(it) }
+        for ((identity, recipient) in pairs) {
+            assertEquals(recipient, Age.publicKeys(identity))
+            assertTrue(Age.validRecipients(recipient))
+            val cipher = Age.encrypt("test".encodeToByteArray(), recipient.encodeToByteArray())
+            assertEquals("test", Age.decrypt(cipher, identity.encodeToByteArray()))
+        }
+        assertEquals(pairs.joinToString("\n") { it.second }, Age.publicKeys(pairs.joinToString("\n") { it.first }))
+        assertTrue(Age.publicKeys("invalid") == null)
+        assertTrue(!Age.validRecipients("invalid"))
+    }
+
+    @Test
     fun ageUsesTheSelectedIdentityAndPreservesUnicode() {
         val identity = ByteArrayOutputStream()
         val recipient = Age.generate(identity)

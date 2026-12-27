@@ -2,22 +2,7 @@
 #include <stdlib.h>
 #include "libmoonveil_core.h"
 
-JNIEXPORT jbyteArray JNICALL Java_com_tikara_moonveil_core_config_Age_transform(
-    JNIEnv *env, jobject self, jbyteArray data, jbyteArray key, jboolean decrypt) {
-    jsize size = (*env)->GetArrayLength(env, data);
-    jsize key_size = key ? (*env)->GetArrayLength(env, key) : 0;
-    if (key && !key_size) return NULL;
-    jbyte *input = size ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
-    if (size && !input) return NULL;
-    jbyte *material = key ? (*env)->GetByteArrayElements(env, key, NULL) : NULL;
-    if (key && !material) {
-        if (input) (*env)->ReleaseByteArrayElements(env, data, input, JNI_ABORT);
-        return NULL;
-    }
-    int length = 0;
-    void *output = moonveilAge(input, size, material, key_size, decrypt, &length);
-    if (input) (*env)->ReleaseByteArrayElements(env, data, input, JNI_ABORT);
-    if (material) (*env)->ReleaseByteArrayElements(env, key, material, JNI_ABORT);
+static jbyteArray takeBytes(JNIEnv *env, void *output, int length) {
     if (!output) return NULL;
     jbyteArray result = (*env)->NewByteArray(env, length);
     if (result) (*env)->SetByteArrayRegion(env, result, 0, length, output);
@@ -25,6 +10,32 @@ JNIEXPORT jbyteArray JNICALL Java_com_tikara_moonveil_core_config_Age_transform(
     for (int i = 0; i < length; i++) bytes[i] = 0;
     free(output);
     return result;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_tikara_moonveil_core_config_Age_transform(
+    JNIEnv *env, jobject self, jbyteArray data, jbyteArray key, jint operation) {
+    jsize size = (*env)->GetArrayLength(env, data);
+    jsize key_size = (*env)->GetArrayLength(env, key);
+    if (!key_size) return NULL;
+    jbyte *input = size ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
+    if (size && !input) return NULL;
+    jbyte *material = (*env)->GetByteArrayElements(env, key, NULL);
+    if (!material) {
+        if (input) (*env)->ReleaseByteArrayElements(env, data, input, JNI_ABORT);
+        return NULL;
+    }
+    int length = 0;
+    void *output = moonveilAge(input, size, material, key_size, operation, &length);
+    if (input) (*env)->ReleaseByteArrayElements(env, data, input, JNI_ABORT);
+    (*env)->ReleaseByteArrayElements(env, key, material, JNI_ABORT);
+    return takeBytes(env, output, length);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_tikara_moonveil_core_config_Age_generateKeyPairNative(
+    JNIEnv *env, jobject self, jboolean hybrid) {
+    int length = 0;
+    void *output = moonveilAgeKeyPair(hybrid ? 1 : 0, &length);
+    return takeBytes(env, output, length);
 }
 
 JNIEXPORT jint JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeStart(
