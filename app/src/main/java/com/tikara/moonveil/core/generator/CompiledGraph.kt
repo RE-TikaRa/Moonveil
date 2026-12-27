@@ -42,7 +42,7 @@ internal class CompiledGraph(val document: ConfigDocument, val context: Generati
     val groups = document.outbounds.filterIsInstance<OutboundDefinition.Group>().filter { it.type != GroupType.Relay }
     val tunName = document.inbounds.firstOrNull { it.type == InboundType.Tun }?.name ?: "tun"
     val listeners = document.inbounds.filter { it.type != InboundType.Tun }.ifEmpty {
-        if (context.tunEnabled) emptyList() else listOf(
+        if (context.tunEnabled || document.targetCore == CoreType.Mihomo) emptyList() else listOf(
             InboundDefinition(id = "local", name = "local", type = InboundType.Mixed, port = 7890),
         )
     }

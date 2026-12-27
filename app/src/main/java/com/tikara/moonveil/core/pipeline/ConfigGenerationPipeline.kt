@@ -29,6 +29,7 @@ import com.tikara.moonveil.core.generator.objectAt
 import com.tikara.moonveil.core.generator.prepareMihomo
 import com.tikara.moonveil.core.generator.prepareSingBox
 import com.tikara.moonveil.core.generator.prepareXray
+import com.tikara.moonveil.core.generator.controllerClientAddress
 import com.tikara.moonveil.core.generator.tag
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
@@ -223,6 +224,8 @@ class ConfigGenerationPipeline(context: Context) {
             selections[id]?.takeIf { it in members } ?: members.first()
         }
         report.stage = "resources"
+        val core = document.targetCore
+        val options = if (core == CoreType.Mihomo) settings.mihomo else emptyMap()
         val context = GenerationContext(
             artifactDirectory = directory,
             controllerAddress = settings.localController(),
@@ -232,10 +235,10 @@ class ConfigGenerationPipeline(context: Context) {
             xrayApiAddress = File(app.cacheDir, "api-${directory.name}.sock").absolutePath,
             resourceFiles = resourceFiles(document, directory),
             selections = initial,
+            mihomo = options,
         )
         report.data.put("resources", context.resourceFiles.size)
         report.stage = "compile"
-        val core = document.targetCore
         val file = if (raw == null) {
             CoreGeneratorFactory().create(core).generate(document, context).mainFile
         } else {
@@ -251,9 +254,11 @@ class ConfigGenerationPipeline(context: Context) {
                 com.tikara.moonveil.core.generator.compileRoutes(document.routeRules).forEach { put(it.id, it.name) }
             }
         }
+        val config = JSONObject(file.readText())
+        val address = if (core == CoreType.Mihomo) config.getString("external-controller").controllerClientAddress() else context.controllerAddress
+        val secret = if (core == CoreType.Mihomo) config.getString("secret") else context.controllerSecret
         val session = CoreSession(StartRequest(original.id, tun), file.absolutePath, core, document.revision,
-            document.name, effective, context.controllerAddress, context.controllerSecret, labels,
-            localProxies(JSONObject(file.readText()), core),
+            document.name, effective, address, secret, labels, localProxies(config, core),
             outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors,
             resourceIds = context.resourceFiles.keys)
         Artifact(session, context.resourceFiles)
@@ -279,7 +284,7 @@ class ConfigGenerationPipeline(context: Context) {
             val defaults = ConfigDocument(name = document.name, targetCore = core, dns = document.dns, platformPolicy = context.platformPolicy)
             val generator = CoreGeneratorFactory().create(core)
             generator.validate(defaults, context).requireValid()
-            val generated = generator.encode(CompiledGraph(defaults, context))
+            val generated = generator.encode(CompiledGraph(defaults, context.copy(mihomo = emptyMap())))
             root.put("dns", generated.optJSONObject("dns"))
             if (core == CoreType.SingBox) {
                 root.objectAt("route").put("default_domain_resolver", generated.getJSONObject("route").getString("default_domain_resolver"))
@@ -288,9 +293,6 @@ class ConfigGenerationPipeline(context: Context) {
         return when (core) {
             CoreType.Mihomo -> {
                 require(!root.has("outbounds") && !root.has("routing")) { "所选文件不是 Mihomo 配置" }
-                if (!context.tunEnabled && root.optInt("mixed-port") == 0 && root.optInt("port") == 0 &&
-                    root.optInt("socks-port") == 0 && (root.optJSONArray("listeners")?.length() ?: 0) == 0
-                ) root.put("mixed-port", 7890)
                 val geoIp = document.geoResources.firstOrNull { it.fileName in setOf("geoip.dat", "country.mmdb") }
                 root.put("geodata-mode", if (geoIp == null) root.optBoolean("geodata-mode") else geoIp.fileName == "geoip.dat")
                 prepareMihomo(root, context)

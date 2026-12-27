@@ -150,10 +150,3 @@ class MihomoConfigGenerator : TargetGenerator(CoreType.Mihomo) {
         else -> error("不支持的 Mihomo 规则 · $term")
     }
 }
-
-internal fun prepareMihomo(config: JSONObject, context: GenerationContext): JSONObject {
-    config.remove("external-controller-tls")
-    config.remove("external-controller-unix")
-    config.remove("tun")
-    return config.put("external-controller", context.controllerAddress).put("secret", context.controllerSecret)
-}

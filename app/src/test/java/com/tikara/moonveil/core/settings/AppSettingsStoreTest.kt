@@ -18,6 +18,23 @@ class AppSettingsStoreTest {
     }
 
     @Test
+    fun overridingOneFieldPreservesOtherValuesAndProtectsSecrets() = runBlocking {
+        val store = AppSettingsStore(preferences)
+        store.setMihomo(mapOf("mode" to "rule", "secret" to "private", "authentication" to "user:private"))
+        store.setMihomo(mapOf("dns.fallback" to "", "tcp-concurrent" to "false"))
+        val saved = store.snapshot()
+        assertFalse("private" in saved.toString())
+        store.setMihomo(mapOf("mode" to null))
+        assertFalse(store.settings.first().mihomo.containsKey("mode"))
+        store.restore(saved)
+        val options = store.settings.first().mihomo
+        assertTrue(options["mode"] == "rule" && options["dns.fallback"] == "" && options["tcp-concurrent"] == "false")
+        assertFalse(options.containsKey("hosts"))
+        assertTrue(runCatching { store.setMihomo(mapOf("port" to "99999")) }.isFailure)
+        assertFalse("port" in store.settings.first().mihomo)
+    }
+
+    @Test
     fun networkOptionsPersistAcrossSettingsRestore() = runBlocking {
         val store = AppSettingsStore(preferences)
         store.setVpn(false, true, true, "mips")

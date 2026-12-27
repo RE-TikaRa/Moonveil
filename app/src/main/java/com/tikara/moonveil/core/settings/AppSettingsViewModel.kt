@@ -59,6 +59,18 @@ class AppSettingsViewModel(
         }
     }
 
+    fun setMihomo(changes: Map<String, String?>, saved: () -> Unit = {}) {
+        viewModelScope.launch {
+            error.value = null
+            try {
+                store.setMihomo(changes)
+                saved()
+            } catch (e: java.io.IOException) {
+                error.value = e.message
+            }
+        }
+    }
+
     fun setTheme(theme: String, dynamicColor: Boolean) {
         viewModelScope.launch { store.setTheme(theme, dynamicColor) }
     }

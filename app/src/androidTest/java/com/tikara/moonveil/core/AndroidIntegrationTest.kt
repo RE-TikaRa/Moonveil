@@ -65,6 +65,25 @@ class AndroidIntegrationTest {
     }
 
     @Test
+    fun mihomoAcceptsDnsPoliciesAndProtocolSpecificSniffing() = runBlocking {
+        val generator = CoreGeneratorFactory().create(CoreType.Mihomo)
+        for (strategy in listOf("true", "false")) {
+            val directory = files.newFolder()
+            val options = mapOf(
+                "dns.enable" to strategy, "dns.nameserver" to "127.0.0.1",
+                "dns.nameserver-policy" to "+.example.org=127.0.0.1", "dns.fallback-filter.geoip" to "false",
+                "clash-for-android.append-system-dns" to "true", "sniffer.enable" to "true",
+                "sniffer.sniff.HTTP.ports" to "80\n8080-8090", "sniffer.sniff.TLS.ports" to "443",
+                "sniffer.sniff.QUIC.ports" to "443", "sniffer.sniff.QUIC.override-destination" to "false",
+                "find-process-mode" to "always", "mode" to "rule", "unified-delay" to "true",
+            )
+            val file = generator.generate(ConfigDocument(name = "Local", targetCore = CoreType.Mihomo),
+                GenerationContext(directory, mihomo = options)).mainFile
+            NativeConfigValidator(app).validate(CoreType.Mihomo, file)
+        }
+    }
+
+    @Test
     fun stoppingMihomoReleasesNamedAndMixedListeners() = runBlocking {
         val host = InetAddress.getByName("127.0.0.1")
         val (mixed, named) = ServerSocket(0, 1, host).use { a ->

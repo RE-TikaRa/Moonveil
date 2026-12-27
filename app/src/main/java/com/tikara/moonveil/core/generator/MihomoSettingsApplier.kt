@@ -1,0 +1,69 @@
+package com.tikara.moonveil.core.generator
+
+import com.tikara.moonveil.core.config.mihomoFields
+import com.tikara.moonveil.core.config.values
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal fun prepareMihomo(config: JSONObject, context: GenerationContext): JSONObject = with(config) {
+    // Only explicit app settings may publish the controller.
+    remove("tun")
+    remove("external-controller-unix")
+    remove("external-controller-tls")
+    remove("external-controller-pipe")
+    val options = context.mihomo
+    val builtIn = options["dns.enable"] == "false"
+    put("external-controller", context.controllerAddress)
+    put("secret", context.controllerSecret)
+    for ((path, text) in options) {
+        if (builtIn && (path.startsWith("dns.") || path == "clash-for-android.append-system-dns")) continue
+        val keys = path.split('.')
+        var parent = config
+        for (key in keys.dropLast(1)) {
+            val name = if (key in listOf("HTTP", "TLS", "QUIC")) {
+                parent.keys().asSequence().firstOrNull { it.equals(key, ignoreCase = true) } ?: key
+            } else key
+            parent = parent.objectAt(name)
+        }
+        parent.put(keys.last(), mihomoFields.getValue(path).parse(text))
+    }
+    if (optString("external-controller").isEmpty()) put("external-controller", context.controllerAddress)
+    if (options["secret"] == "") put("secret", java.util.UUID.randomUUID().toString())
+    val ports = listOf("port", "socks-port", "mixed-port")
+    if (!context.tunEnabled && ports.none { it in options || optInt(it) > 0 } && (optJSONArray("listeners")?.length() ?: 0) == 0) {
+        put("mixed-port", 7890)
+    }
+    val tls = optString("external-controller-tls")
+    if (tls.isNotEmpty()) {
+        val credentials = optJSONObject("tls")
+        require(!credentials?.optString("certificate").isNullOrBlank() && credentials.optString("private-key").isNotBlank()) {
+            "TLS 控制器需要配置中的 tls.certificate 和 tls.private-key"
+        }
+        require(tls.substringAfterLast(':') != getString("external-controller").substringAfterLast(':')) { "HTTP 与 TLS 控制器端口重复" }
+    }
+    if (builtIn) {
+        put("dns", JSONObject().put("enable", true).put("enhanced-mode", "fake-ip").put("fake-ip-range", "28.0.0.0/8")
+            .put("nameserver", JSONArray(listOf("223.5.5.5", "119.29.29.29", "8.8.4.4", "1.0.0.1")))
+            .put("fake-ip-filter", JSONArray(listOf(
+                "+.stun.*.*", "+.stun.*.*.*", "+.stun.*.*.*.*", "+.stun.*.*.*.*.*",
+                "lens.l.google.com", "*.n.n.srv.nintendo.net", "+.stun.playstation.net",
+                "xbox.*.*.microsoft.com", "*.*.xboxlive.com", "*.msftncsi.com", "*.msftconnecttest.com",
+                "*.mcdn.bilivideo.cn", "WORKGROUP",
+            ))))
+    }
+    if (builtIn || optJSONObject("clash-for-android")?.optBoolean("append-system-dns") == true) {
+        val dns = objectAt("dns")
+        val servers = if (dns.has("nameserver")) dns.values("nameserver") else listOf("https://doh.pub/dns-query", "tls://223.5.5.5:853")
+        if ("system://" !in servers) dns.put("nameserver", JSONArray(servers + "system://"))
+    }
+    config
+}
+
+internal fun String.controllerClientAddress(): String {
+    val host = substringBeforeLast(':')
+    return when (host) {
+        "", "0.0.0.0" -> "127.0.0.1:${substringAfterLast(':')}"
+        "[::]" -> "[::1]:${substringAfterLast(':')}"
+        else -> this
+    }
+}

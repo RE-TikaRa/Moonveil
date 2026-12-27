@@ -50,6 +50,8 @@ import com.tikara.moonveil.R
 import com.tikara.moonveil.core.backup.BackupFactory
 import com.tikara.moonveil.core.backup.BackupState
 import com.tikara.moonveil.core.backup.BackupViewModel
+import com.tikara.moonveil.core.config.metaSections
+import com.tikara.moonveil.core.config.overrideSections
 import com.tikara.moonveil.core.settings.AppSettingsFactory
 import com.tikara.moonveil.core.settings.AppSettingsViewModel
 import com.tikara.moonveil.core.vpn.MoonveilVpnService
@@ -128,13 +130,19 @@ fun SettingsScreen(innerPadding: PaddingValues) {
     val viewModel: AppSettingsViewModel = viewModel(factory = AppSettingsFactory(context))
     val backup: BackupViewModel = viewModel(factory = BackupFactory(context))
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     if (page == "application") {
         ApplicationSettingsScreen(innerPadding, viewModel) { page = null }
         return
     }
     if (page == "network") {
         NetworkSettingsScreen(innerPadding, viewModel) { page = null }
+        return
+    }
+    if (page == "override" || page == "meta") {
+        MihomoOverrideScreen(innerPadding, viewModel, page == "meta", query) { page = null }
         return
     }
     val error by viewModel.error.collectAsStateWithLifecycle()
@@ -156,7 +164,6 @@ fun SettingsScreen(innerPadding: PaddingValues) {
     val password = remember(settings.webDavPassword) { TextFieldState(settings.webDavPassword) }
     var export by rememberSaveable { mutableStateOf<File?>(null) }
     var restore by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
-    var query by rememberSaveable { mutableStateOf("") }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) {
         if (it != null) backup.export(it, export)
         export = null
@@ -190,26 +197,34 @@ fun SettingsScreen(innerPadding: PaddingValues) {
     val resources = LocalResources.current
     fun matches(vararg labels: Int) = labels.any { resources.getString(it).contains(query.trim(), ignoreCase = true) }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().padding(innerPadding),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall) }
         item {
-            androidx.compose.material3.Card(onClick = { page = "application" }, modifier = Modifier.fillMaxWidth()) {
-                ListItem(supportingContent = { Text(stringResource(R.string.application_settings_description)) }) {
-                    Text(stringResource(R.string.application_settings))
-                }
-            }
-            androidx.compose.material3.Card(onClick = { page = "network" }, modifier = Modifier.fillMaxWidth()) {
-                ListItem(supportingContent = { Text(stringResource(R.string.network_settings_description)) }) {
-                    Text(stringResource(R.string.settings_network_title))
-                }
-            }
-        }
-        item {
             OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.settings_search)) }, singleLine = true)
+        }
+        for ((key, title, description) in listOf(
+            Triple("application", R.string.application_settings, R.string.application_settings_description),
+            Triple("network", R.string.settings_network_title, R.string.network_settings_description),
+            Triple("override", R.string.mihomo_override_settings, R.string.mihomo_override_description),
+            Triple("meta", R.string.mihomo_meta_settings, R.string.mihomo_meta_description),
+        )) {
+            val fields = when (key) {
+                "override" -> overrideSections
+                "meta" -> metaSections
+                else -> emptyMap()
+            }
+            if (matches(title, description) || fields.values.flatten().any { matches(it.label) || it.path.contains(query.trim(), true) }) {
+                item {
+                    androidx.compose.material3.Card(onClick = { page = key }, modifier = Modifier.fillMaxWidth()) {
+                        ListItem(supportingContent = { Text(stringResource(description)) }) { Text(stringResource(title)) }
+                    }
+                }
+            }
         }
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
         if (matches(R.string.settings_dns_title, R.string.settings_dns_mode, R.string.settings_dns_nameserver)) {

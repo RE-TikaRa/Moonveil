@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.tikara.moonveil.core.config.mihomoFields
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
@@ -35,6 +36,7 @@ data class AppSettings(
     val hideAppIcon: Boolean = false,
     val hideFromRecents: Boolean = false,
     val dynamicNotification: Boolean = false,
+    val mihomo: Map<String, String> = emptyMap(),
     val webDavUrl: String = "",
     val webDavUsername: String = "",
     val webDavPassword: String = "",
@@ -76,6 +78,7 @@ class AppSettingsStore(
     private val hideIconKey = booleanPreferencesKey("settings_hide_app_icon")
     private val hideRecentsKey = booleanPreferencesKey("settings_hide_from_recents")
     private val trafficKey = booleanPreferencesKey("settings_dynamic_notification")
+    private val overrides = mihomoFields.keys.associateWith { stringPreferencesKey("mihomo.$it") }
     private val webDavUrlKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_webdav_url")
     private val webDavUsernameKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_webdav_username")
     private val webDavPasswordKey = androidx.datastore.preferences.core.stringPreferencesKey("settings_webdav_password")
@@ -106,6 +109,9 @@ class AppSettingsStore(
             hideAppIcon = preferences[hideIconKey] ?: false,
             hideFromRecents = preferences[hideRecentsKey] ?: false,
             dynamicNotification = preferences[trafficKey] ?: false,
+            mihomo = buildMap {
+                overrides.forEach { (path, key) -> preferences[key]?.let { put(path, it) } }
+            },
             webDavUrl = preferences[webDavUrlKey] ?: "",
             webDavUsername = preferences[webDavUsernameKey] ?: "",
             webDavPassword = preferences[webDavPasswordKey] ?: "",
@@ -116,7 +122,8 @@ class AppSettingsStore(
         ipv4Key, ipv6Key, bypassLanKey, colorKey, restartKey, hideIconKey, hideRecentsKey, trafficKey,
         hijackKey, bypassKey, systemProxyKey)
     private val strings = listOf(controllerAddressKey, dnsModeKey, dnsNameserverKey, globalMergeKey, globalScriptKey,
-        themeKey, stackKey, stringPreferencesKey("access_mode"), stringPreferencesKey("access_packages"))
+        themeKey, stackKey, stringPreferencesKey("access_mode"), stringPreferencesKey("access_packages")) +
+        overrides.filterKeys { !mihomoFields.getValue(it).sensitive && !it.startsWith("external-controller") }.values
 
     suspend fun snapshot(): JSONObject {
         val values = dataStore.data.first()
@@ -133,6 +140,9 @@ class AppSettingsStore(
         require(json.optBoolean(ipv4Key.name, true) || json.optBoolean(ipv6Key.name, true))
         require(json.optString(stackKey.name, "gvisor") in setOf("system", "gvisor", "mixed", "mips"))
         json.optString(globalMergeKey.name).takeIf(String::isNotBlank)?.let { JSONObject(it) }
+        overrides.forEach { (path, key) ->
+            if (json.has(key.name)) mihomoFields.getValue(path).parse(json.getString(key.name))
+        }
     }
 
     suspend fun restore(json: JSONObject) {
@@ -198,6 +208,18 @@ class AppSettingsStore(
         dataStore.edit {
             it[globalMergeKey] = merge
             it[globalScriptKey] = script
+        }
+    }
+
+    suspend fun setMihomo(changes: Map<String, String?>) {
+        dataStore.edit { preferences ->
+            changes.forEach { (path, value) ->
+                val key = overrides.getValue(path)
+                if (value == null) preferences.remove(key) else {
+                    mihomoFields.getValue(path).parse(value)
+                    preferences[key] = value
+                }
+            }
         }
     }
 

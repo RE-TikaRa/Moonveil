@@ -22,6 +22,7 @@ internal fun exportNative(
         CoreType.Mihomo -> {
             root.remove("secret")
             root.remove("external-controller")
+            root.remove("external-controller-tls")
         }
         CoreType.Xray -> root.remove("api")
         CoreType.SingBox -> {

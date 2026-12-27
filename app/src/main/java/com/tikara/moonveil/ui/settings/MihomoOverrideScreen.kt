@@ -1,0 +1,216 @@
+package com.tikara.moonveil.ui.settings
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tikara.moonveil.R
+import com.tikara.moonveil.core.config.InputKind
+import com.tikara.moonveil.core.config.MihomoField
+import com.tikara.moonveil.core.config.metaSections
+import com.tikara.moonveil.core.config.mihomoFields
+import com.tikara.moonveil.core.config.overrideSections
+import com.tikara.moonveil.core.settings.AppSettingsViewModel
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun MihomoOverrideScreen(
+    padding: PaddingValues, model: AppSettingsViewModel, meta: Boolean, search: String, back: () -> Unit,
+) {
+    val settings by model.settings.collectAsStateWithLifecycle()
+    val error by model.error.collectAsStateWithLifecycle()
+    val values = settings.mihomo
+    val sections = if (meta) metaSections else overrideSections
+    val resources = LocalResources.current
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf(search) }
+    val title = stringResource(if (meta) R.string.mihomo_meta_settings else R.string.mihomo_override_settings)
+    val field = editing?.let { mihomoFields[it] }
+    BackHandler { if (editing != null) editing = null else back() }
+
+    Column(Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal = 16.dp)) {
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (field != null) {
+            FieldEditor(field, values[field.path], { editing = null }) {
+                model.setMihomo(mapOf(field.path to it)) { editing = null }
+            }
+            return@Column
+        }
+        if (editing == "age") {
+            AgeKeyHelper { editing = null }
+            return@Column
+        }
+        val changed = values.filterKeys { path -> sections.values.any { group -> group.any { it.path == path } } }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = back) { Text(stringResource(R.string.settings_title)) }
+            TextButton(enabled = changed.isNotEmpty(), onClick = {
+                model.setMihomo(changed.mapValues { null }) {
+                    scope.launch {
+                        val result = snackbar.showSnackbar(resources.getString(R.string.overrides_reset, title),
+                            resources.getString(R.string.undo), duration = SnackbarDuration.Short)
+                        if (result == SnackbarResult.ActionPerformed) model.setMihomo(changed)
+                    }
+                }
+            }) { Text(stringResource(R.string.clear_override)) }
+        }
+        LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 16.dp)) {
+            item { Text(title, style = MaterialTheme.typography.headlineSmall) }
+            item { Text(stringResource(R.string.override_scope), style = MaterialTheme.typography.bodyMedium) }
+            item {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text(stringResource(R.string.settings_search)) })
+            }
+            val term = query.trim().takeUnless { it.equals(title, true) }.orEmpty()
+            var found = false
+            for ((section, fields) in sections) {
+                val filtered = fields.filter {
+                    resources.getString(section).contains(term, true) || resources.getString(it.label).contains(term, true) ||
+                        it.path.contains(term, true)
+                }
+                if (filtered.isEmpty()) continue
+                found = true
+                item { Text(stringResource(section), style = MaterialTheme.typography.titleMedium) }
+                items(filtered, key = { it.path }) { option ->
+                    val enabled = when (section) {
+                        R.string.override_dns -> option.path == "dns.enable" || values["dns.enable"] != "false"
+                        R.string.meta_sniffer -> option.path == "sniffer.enable" || values["sniffer.enable"] != "false"
+                        else -> true
+                    }
+                    val value = values[option.path]
+                    val label = stringResource(option.label)
+                    if (option.kind == InputKind.Toggle || option.kind == InputKind.Choice) {
+                        Text(label, style = MaterialTheme.typography.titleSmall)
+                        val choices = option.choices.ifEmpty { listOf("true", "false") }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (choice in listOf(null) + choices) {
+                                FilterChip(value == choice, { model.setMihomo(mapOf(option.path to choice)) },
+                                    label = { Text(choiceLabel(option.path, choice)) }, enabled = enabled)
+                            }
+                        }
+                    } else {
+                        ListItem(modifier = Modifier.clickable(enabled) { editing = option.path }, supportingContent = {
+                            val summary = when {
+                                !enabled -> stringResource(R.string.disabled)
+                                value == null -> stringResource(R.string.inherit)
+                                value.isEmpty() -> stringResource(R.string.override_empty)
+                                option.sensitive -> "••••••"
+                                else -> value.replace("\n", " · ")
+                            }
+                            Text(summary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }) { Text(label) }
+                    }
+                }
+            }
+            if (meta && resources.getString(R.string.meta_age_helper).contains(term, true)) {
+                found = true
+                item { ListItem(modifier = Modifier.clickable { editing = "age" }, supportingContent = { Text("X25519 · Hybrid") }) {
+                    Text(stringResource(R.string.meta_age_helper))
+                } }
+            }
+            if (!found) item { TextButton(onClick = { query = "" }) { Text(stringResource(R.string.show_all_settings)) } }
+        }
+        SnackbarHost(snackbar)
+    }
+}
+
+@Composable
+private fun choiceLabel(path: String, value: String?) = when (value) {
+    null -> stringResource(R.string.inherit)
+    "true" -> stringResource(if (path == "dns.enable") R.string.dns_force else R.string.enabled)
+    "false" -> stringResource(if (path == "dns.enable") R.string.dns_builtin else R.string.disabled)
+    "direct" -> stringResource(R.string.proxy_mode_direct)
+    "global" -> stringResource(R.string.proxy_mode_global)
+    "rule" -> stringResource(R.string.proxy_mode_rule)
+    "strict" -> stringResource(R.string.process_on_demand)
+    "always" -> stringResource(R.string.process_always)
+    "off", "normal" -> stringResource(R.string.disabled)
+    "blacklist" -> stringResource(R.string.fake_exclude)
+    "whitelist" -> stringResource(R.string.fake_include)
+    else -> value
+}
+
+@Composable
+private fun FieldEditor(field: MihomoField, initial: String?, cancel: () -> Unit, save: (String?) -> Unit) {
+    val secret = remember { TextFieldState(initial.orEmpty()) }
+    var draft by rememberSaveable(field.path) { mutableStateOf(initial.orEmpty()) }
+    val value = if (field.path == "secret") secret.text.toString() else draft
+    val valid = remember(value) { runCatching { field.parse(value) }.isSuccess }
+    val hint = when {
+        field.kind == InputKind.Port -> R.string.override_port_hint
+        field.kind == InputKind.Endpoint -> R.string.override_endpoint_hint
+        field.kind == InputKind.Entries -> R.string.override_entries_hint
+        field.path == "authentication" -> R.string.override_auth_hint
+        field.path == "secret" -> R.string.override_secret_hint
+        field.path.endsWith(".ports") -> R.string.override_ranges_hint
+        field.multiline -> R.string.override_lines_hint
+        else -> R.string.override_empty_hint
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(field.label), style = MaterialTheme.typography.titleLarge)
+            Text(field.path, style = MaterialTheme.typography.bodySmall)
+            if (field.path == "external-controller-tls") Text(stringResource(R.string.override_tls_hint))
+            if (field.path in setOf("redir-port", "tproxy-port")) Text(stringResource(R.string.transparent_port_hint))
+            if (field.path == "secret") {
+                OutlinedSecureTextField(secret, Modifier.fillMaxWidth(), isError = !valid,
+                    supportingText = { Text(stringResource(hint)) })
+            } else OutlinedTextField(value, { draft = it }, Modifier.fillMaxWidth(), isError = !valid,
+                supportingText = { Text(stringResource(hint)) }, singleLine = !field.multiline,
+                minLines = if (field.multiline) 3 else 1, maxLines = if (field.multiline) 8 else 1,
+                keyboardOptions = KeyboardOptions(keyboardType = when {
+                    field.sensitive -> KeyboardType.Password
+                    field.kind == InputKind.Port -> KeyboardType.Number
+                    else -> KeyboardType.Uri
+                }))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = cancel) { Text(stringResource(R.string.profile_cancel)) }
+            TextButton(onClick = { save(null) }, enabled = initial != null) { Text(stringResource(R.string.inherit)) }
+            Button(onClick = { save(value) }, enabled = valid && value != initial) { Text(stringResource(R.string.profile_save)) }
+        }
+    }
+}
