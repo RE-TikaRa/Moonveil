@@ -221,7 +221,9 @@ internal fun prepareXray(config: JSONObject, context: GenerationContext, tunName
         }
         val routing = config.objectAt("routing")
         val rules = JSONArray().put(JSONObject().put("inboundTag", JSONArray().put(tunName))
-            .put("port", 53).put("outboundTag", resolver))
+            .put("port", 53).put("outboundTag", resolver).apply {
+                if (!context.platformPolicy.dnsHijacking) put("ip", JSONArray(context.platformPolicy.tunDns))
+            })
         for (rule in routing.objects("rules")) {
             if (rule.length() == 3 && rule.optString("outboundTag") == resolver &&
                 rule.optString("port") == "53" && rule.values("inboundTag") == listOf(tunName)

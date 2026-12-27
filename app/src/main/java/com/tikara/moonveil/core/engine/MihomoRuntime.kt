@@ -8,7 +8,7 @@ import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal class MihomoRuntime : CoreRuntime {
+internal class MihomoRuntime(private val service: android.net.VpnService? = null) : CoreRuntime {
     override val type = CoreType.Mihomo
     override val supportsTun = true
     private val current = MutableStateFlow<CoreState>(CoreState.Stopped)
@@ -16,6 +16,7 @@ internal class MihomoRuntime : CoreRuntime {
     private var started = false
     private var lastConfigurationPath: String? = null
     private var lastTun: TunConfiguration? = null
+    private var protector: SocketProtector? = null
 
     override suspend fun start(configurationPath: String, tun: TunConfiguration?) {
         check(!started)
@@ -24,7 +25,8 @@ internal class MihomoRuntime : CoreRuntime {
         lastTun = tun
         try {
             val home = requireNotNull(File(configurationPath).parent)
-            val result = NativeCore.start(home, configurationPath)
+            if (tun != null) protector = SocketProtector(requireNotNull(service))
+            val result = NativeCore.start(home, configurationPath, protector?.name.orEmpty())
             check(result == 0) { "Mihomo 启动失败 · $result" }
             started = true
             if (tun != null) {
@@ -43,6 +45,8 @@ internal class MihomoRuntime : CoreRuntime {
 
     override fun stop() {
         if (started) NativeCore.stop()
+        protector?.close()
+        protector = null
         started = false
         current.value = CoreState.Stopped
     }

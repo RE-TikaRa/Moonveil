@@ -71,6 +71,9 @@ private class GraphValidation(private val document: ConfigDocument) {
     }
 
     fun inspect(): List<ConfigIssue> {
+        if (document.platformPolicy.tunStack !in setOf("system", "gvisor", "mixed", "mips")) {
+            issue("platformPolicy.tunStack", "未知 TUN 协议栈")
+        }
         id("id", document.id)
         if (document.name.isBlank()) issue("name", "请填写配置名称")
         val policy = document.platformPolicy

@@ -54,6 +54,7 @@ internal fun PlatformNetworkPolicy.forSession(
     access: AppAccessSettings,
     settings: AppSettings,
     packageName: String,
+    protectedSockets: Boolean = false,
 ): PlatformNetworkPolicy {
     if (!tun) return this
     val allowed = when (access.mode) {
@@ -70,11 +71,15 @@ internal fun PlatformNetworkPolicy.forSession(
     val clients = allowed - packageName
     require(!useAllowList || clients.isNotEmpty()) { "允许列表中没有可代理的应用" }
     return copy(
-        allowedApplications = clients,
-        disallowedApplications = if (useAllowList) denied else denied + packageName,
+        allowedApplications = if (useAllowList && protectedSockets) clients + packageName else clients,
+        disallowedApplications = if (useAllowList) denied else if (protectedSockets) denied - packageName else denied + packageName,
         ipv4Enabled = ipv4Enabled && settings.ipv4Enabled,
         ipv6Enabled = ipv6Enabled && settings.ipv6Enabled,
         localNetworkBypass = localNetworkBypass || settings.bypassLan,
+        tunStack = if (protectedSockets) settings.tunStack else "gvisor",
+        dnsHijacking = settings.dnsHijacking,
+        allowBypass = settings.allowBypass,
+        systemProxy = settings.systemProxy,
     )
 }
 
@@ -195,7 +200,8 @@ class ConfigGenerationPipeline(context: Context) {
         val payload = transform(original, input, settings, raw != null)
         val processed = if (raw != null) original else ConfigCodec.decode(payload.toString()).also(original::requireSameIdentity)
         report.stage = "policy"
-        val effective = processed.platformPolicy.forSession(tun, access, settings, app.packageName)
+        val effective = processed.platformPolicy.forSession(tun, access, settings, app.packageName,
+            protectedSockets = processed.targetCore == CoreType.Mihomo)
         val dns = processed.dns
         val nameservers = settings.dnsNameserver.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         val useDefaults = dns.servers.isEmpty() && (settings.dnsEnabled || tun)

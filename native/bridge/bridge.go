@@ -15,6 +15,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/config"
 	M "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/dns"
@@ -38,7 +39,12 @@ func cstring(value *C.char) string {
 }
 
 //export moonveilStart
-func moonveilStart(home, configPath *C.char) C.int {
+func moonveilStart(home, configPath, protector *C.char) C.int {
+	if socket := cstring(protector); socket != "" {
+		dialer.DefaultSocketHook = protectSocket(socket)
+	} else {
+		dialer.DefaultSocketHook = nil
+	}
 	homeDir := cstring(home)
 	path := cstring(configPath)
 	M.SetHomeDir(homeDir)

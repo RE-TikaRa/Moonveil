@@ -375,4 +375,15 @@
     <string name="hide_from_recents">Hide from recent tasks</string>
     <string name="traffic_notification">Show live traffic speed</string>
     <string name="traffic_notification_description">Update upload and download speed every second while running.</string>
+    <string name="network_settings_description">System traffic, DNS hijacking, VPN bypass, network stack and app routing</string>
+    <string name="network_disconnect_hint">Disconnect to change network settings.</string>
+    <string name="vpn_options">VPN service options</string>
+    <string name="dns_hijacking">Hijack all DNS requests</string>
+    <string name="dns_hijacking_description">Intercept requests to port 53. When disabled, intercept only requests to virtual DNS addresses.</string>
+    <string name="allow_bypass">Allow apps to bypass VPN</string>
+    <string name="allow_bypass_description">Allow apps to explicitly bind to another network and bypass this VPN.</string>
+    <string name="system_proxy">Set system HTTP proxy</string>
+    <string name="system_proxy_description">Advertise a local HTTP or mixed proxy on the VPN network for apps that follow system proxy settings.</string>
+    <string name="tun_stack">TUN network stack</string>
+    <string name="tun_stack_description">Mihomo uses the selected stack. Other cores use their supported Android network stacks.</string>
 </resources>

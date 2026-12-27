@@ -48,6 +48,10 @@ class AppSettingsViewModel(
         viewModelScope.launch { store.setNetwork(ipv4, ipv6, bypassLan) }
     }
 
+    fun setVpn(dnsHijacking: Boolean, allowBypass: Boolean, systemProxy: Boolean, tunStack: String) {
+        viewModelScope.launch { store.setVpn(dnsHijacking, allowBypass, systemProxy, tunStack) }
+    }
+
     fun setTransforms(merge: String, script: String) {
         viewModelScope.launch {
             runCatching { store.setTransforms(merge, script) }

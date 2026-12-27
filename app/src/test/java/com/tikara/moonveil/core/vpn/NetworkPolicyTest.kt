@@ -14,6 +14,20 @@ class NetworkPolicyTest {
     private val app = "com.tikara.moonveil"
 
     @Test
+    fun protectedMihomoSocketsAllowKernelStacksWithApplicationRouting() {
+        val settings = AppSettings(tunStack = "system", dnsHijacking = false, allowBypass = true, systemProxy = true)
+        val result = PlatformNetworkPolicy().forSession(true, AppAccessSettings(AccessMode.AllowList, setOf("client")),
+            settings, app, protectedSockets = true)
+        assertEquals(setOf("client", app), result.allowedApplications)
+        assertTrue(result.disallowedApplications.isEmpty())
+        assertEquals("system", result.tunStack)
+        assertTrue(!result.dnsHijacking && result.allowBypass && result.systemProxy)
+        val denied = PlatformNetworkPolicy().forSession(true, AppAccessSettings(AccessMode.DenyList, setOf(app, "client")),
+            settings, app, protectedSockets = true)
+        assertEquals(setOf("client"), denied.disallowedApplications)
+    }
+
+    @Test
     fun localListenersDoNotDependOnVpnApplicationSelection() {
         val policy = PlatformNetworkPolicy(ipv6Enabled = false)
         val settings = AppSettings(ipv4Enabled = false, bypassLan = true)

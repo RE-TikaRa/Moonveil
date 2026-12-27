@@ -23,6 +23,10 @@ data class AppSettings(
     val ipv4Enabled: Boolean = true,
     val ipv6Enabled: Boolean = true,
     val bypassLan: Boolean = false,
+    val dnsHijacking: Boolean = true,
+    val allowBypass: Boolean = false,
+    val systemProxy: Boolean = false,
+    val tunStack: String = "gvisor",
     val globalMerge: String = "",
     val globalScript: String = "",
     val theme: String = "system",
@@ -60,6 +64,10 @@ class AppSettingsStore(
     private val ipv6Key = booleanPreferencesKey("settings_ipv6_enabled")
     private val ipv4Key = booleanPreferencesKey("settings_ipv4_enabled")
     private val bypassLanKey = booleanPreferencesKey("settings_bypass_lan")
+    private val hijackKey = booleanPreferencesKey("settings_dns_hijacking")
+    private val bypassKey = booleanPreferencesKey("settings_allow_bypass")
+    private val systemProxyKey = booleanPreferencesKey("settings_system_proxy")
+    private val stackKey = stringPreferencesKey("settings_tun_stack")
     private val globalMergeKey = stringPreferencesKey("settings_global_merge")
     private val globalScriptKey = stringPreferencesKey("settings_global_script")
     private val themeKey = stringPreferencesKey("settings_theme")
@@ -86,6 +94,10 @@ class AppSettingsStore(
             ipv6Enabled = preferences[ipv6Key] ?: true,
             ipv4Enabled = preferences[ipv4Key] ?: true,
             bypassLan = preferences[bypassLanKey] ?: false,
+            dnsHijacking = preferences[hijackKey] ?: true,
+            allowBypass = preferences[bypassKey] ?: false,
+            systemProxy = preferences[systemProxyKey] ?: false,
+            tunStack = preferences[stackKey] ?: "gvisor",
             globalMerge = preferences[globalMergeKey].orEmpty(),
             globalScript = preferences[globalScriptKey].orEmpty(),
             theme = preferences[themeKey] ?: "system",
@@ -101,9 +113,10 @@ class AppSettingsStore(
     }
 
     private val flags = listOf(tunKey, notificationsKey, autoStartKey, autoBackupKey, dnsEnabledKey,
-        ipv4Key, ipv6Key, bypassLanKey, colorKey, restartKey, hideIconKey, hideRecentsKey, trafficKey)
+        ipv4Key, ipv6Key, bypassLanKey, colorKey, restartKey, hideIconKey, hideRecentsKey, trafficKey,
+        hijackKey, bypassKey, systemProxyKey)
     private val strings = listOf(controllerAddressKey, dnsModeKey, dnsNameserverKey, globalMergeKey, globalScriptKey,
-        themeKey, stringPreferencesKey("access_mode"), stringPreferencesKey("access_packages"))
+        themeKey, stackKey, stringPreferencesKey("access_mode"), stringPreferencesKey("access_packages"))
 
     suspend fun snapshot(): JSONObject {
         val values = dataStore.data.first()
@@ -118,6 +131,7 @@ class AppSettingsStore(
         strings.forEach { if (json.has(it.name)) require(json.get(it.name) is String) }
         AppSettings(controllerAddress = json.optString(controllerAddressKey.name, AppSettings().controllerAddress)).localController()
         require(json.optBoolean(ipv4Key.name, true) || json.optBoolean(ipv6Key.name, true))
+        require(json.optString(stackKey.name, "gvisor") in setOf("system", "gvisor", "mixed", "mips"))
         json.optString(globalMergeKey.name).takeIf(String::isNotBlank)?.let { JSONObject(it) }
     }
 
@@ -166,6 +180,16 @@ class AppSettingsStore(
             it[ipv4Key] = ipv4
             it[ipv6Key] = ipv6
             it[bypassLanKey] = bypassLan
+        }
+    }
+
+    suspend fun setVpn(dnsHijacking: Boolean, allowBypass: Boolean, systemProxy: Boolean, tunStack: String) {
+        require(tunStack in setOf("system", "gvisor", "mixed", "mips"))
+        dataStore.edit {
+            it[hijackKey] = dnsHijacking
+            it[bypassKey] = allowBypass
+            it[systemProxyKey] = systemProxy
+            it[stackKey] = tunStack
         }
     }
 

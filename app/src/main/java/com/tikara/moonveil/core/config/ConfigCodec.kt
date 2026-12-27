@@ -78,6 +78,8 @@ object ConfigCodec {
         .put("localNetworkBypass", value.localNetworkBypass)
         .put("ipv4Enabled", value.ipv4Enabled)
         .put("ipv6Enabled", value.ipv6Enabled)
+        .put("tunStack", value.tunStack).put("dnsHijacking", value.dnsHijacking)
+        .put("allowBypass", value.allowBypass).put("systemProxy", value.systemProxy)
 
     private fun decodePlatformPolicy(value: JSONObject?) = PlatformNetworkPolicy(
         allowedApplications = value?.optJSONArray("allowedApplications").toStringSet(),
@@ -85,6 +87,10 @@ object ConfigCodec {
         localNetworkBypass = value?.optBoolean("localNetworkBypass", false) ?: false,
         ipv4Enabled = value?.optBoolean("ipv4Enabled", true) ?: true,
         ipv6Enabled = value?.optBoolean("ipv6Enabled", true) ?: true,
+        tunStack = value?.optString("tunStack", "gvisor") ?: "gvisor",
+        dnsHijacking = value?.optBoolean("dnsHijacking", true) ?: true,
+        allowBypass = value?.optBoolean("allowBypass", false) ?: false,
+        systemProxy = value?.optBoolean("systemProxy", false) ?: false,
     )
 
     private fun encodeUser(value: UserIdentity) = JSONObject()

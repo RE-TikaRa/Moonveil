@@ -91,7 +91,7 @@ internal fun NotificationSettings(enabled: Boolean, onChange: (Boolean) -> Unit)
 
 @RequiresApi(37)
 @Composable
-private fun LocalNetworkPermission() {
+internal fun LocalNetworkPermission() {
     val context = LocalContext.current
     val permission = Manifest.permission.ACCESS_LOCAL_NETWORK
     fun granted() = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -131,6 +131,10 @@ fun SettingsScreen(innerPadding: PaddingValues) {
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     if (page == "application") {
         ApplicationSettingsScreen(innerPadding, viewModel) { page = null }
+        return
+    }
+    if (page == "network") {
+        NetworkSettingsScreen(innerPadding, viewModel) { page = null }
         return
     }
     val error by viewModel.error.collectAsStateWithLifecycle()
@@ -197,58 +201,17 @@ fun SettingsScreen(innerPadding: PaddingValues) {
                     Text(stringResource(R.string.application_settings))
                 }
             }
+            androidx.compose.material3.Card(onClick = { page = "network" }, modifier = Modifier.fillMaxWidth()) {
+                ListItem(supportingContent = { Text(stringResource(R.string.network_settings_description)) }) {
+                    Text(stringResource(R.string.settings_network_title))
+                }
+            }
         }
         item {
             OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.settings_search)) }, singleLine = true)
         }
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        if (matches(R.string.settings_appearance, R.string.settings_dynamic)) {
-            item {
-                Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("system" to R.string.theme_system, "light" to R.string.theme_light, "dark" to R.string.theme_dark)
-                        .forEach { (key, label) ->
-                            FilterChip(settings.theme == key, { viewModel.setTheme(key, settings.dynamicColor) },
-                                { Text(stringResource(label)) })
-                        }
-                }
-                ListItem(trailingContent = {
-                    Switch(settings.dynamicColor, { viewModel.setTheme(settings.theme, it) })
-                }) { Text(stringResource(R.string.settings_dynamic)) }
-            }
-        }
-        if (matches(R.string.settings_runtime_title, R.string.settings_tun_title, R.string.settings_auto_start_title,
-                R.string.settings_notifications_title)) {
-            item {
-                Text(stringResource(R.string.settings_runtime_title), style = MaterialTheme.typography.titleMedium)
-                ListItem(supportingContent = { Text(stringResource(R.string.settings_tun_description)) },
-                    trailingContent = { Switch(settings.tunEnabled, viewModel::setTunEnabled) }
-                ) { Text(stringResource(R.string.settings_tun_title)) }
-                ListItem(supportingContent = { Text(stringResource(R.string.settings_auto_start_description)) },
-                    trailingContent = { Switch(settings.autoStartEnabled, viewModel::setAutoStartEnabled) }
-                ) { Text(stringResource(R.string.settings_auto_start_title)) }
-                NotificationSettings(settings.notificationsEnabled, viewModel::setNotificationsEnabled)
-            }
-        }
-        if (matches(R.string.settings_network_title, R.string.settings_ipv4_title, R.string.settings_ipv6_title,
-                R.string.settings_bypass_lan, R.string.local_network_access)) {
-            item {
-                Text(stringResource(R.string.settings_network_title), style = MaterialTheme.typography.titleMedium)
-                ListItem(trailingContent = {
-                    Switch(settings.ipv4Enabled, { viewModel.setNetwork(it, settings.ipv6Enabled, settings.bypassLan) },
-                        enabled = settings.ipv6Enabled)
-                }) { Text(stringResource(R.string.settings_ipv4_title)) }
-                ListItem(trailingContent = {
-                    Switch(settings.ipv6Enabled, { viewModel.setNetwork(settings.ipv4Enabled, it, settings.bypassLan) },
-                        enabled = settings.ipv4Enabled)
-                }) { Text(stringResource(R.string.settings_ipv6_title)) }
-                ListItem(trailingContent = {
-                    Switch(settings.bypassLan, { viewModel.setNetwork(settings.ipv4Enabled, settings.ipv6Enabled, it) })
-                }) { Text(stringResource(R.string.settings_bypass_lan)) }
-                if (Build.VERSION.SDK_INT >= 37) LocalNetworkPermission()
-            }
-        }
         if (matches(R.string.settings_dns_title, R.string.settings_dns_mode, R.string.settings_dns_nameserver)) {
             item {
                 ListItem(supportingContent = { Text(stringResource(R.string.settings_dns_description)) },

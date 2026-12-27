@@ -18,6 +18,19 @@ class AppSettingsStoreTest {
     }
 
     @Test
+    fun networkOptionsPersistAcrossSettingsRestore() = runBlocking {
+        val store = AppSettingsStore(preferences)
+        store.setVpn(false, true, true, "mips")
+        val saved = store.snapshot()
+        store.setVpn(true, false, false, "gvisor")
+        store.restore(saved)
+        val restored = store.settings.first()
+        assertFalse(restored.dnsHijacking)
+        assertTrue(restored.allowBypass && restored.systemProxy)
+        org.junit.Assert.assertEquals("mips", restored.tunStack)
+    }
+
+    @Test
     fun applicationOptionsPersistAndSurviveBackupRestore() = runBlocking {
         val store = AppSettingsStore(preferences)
         assertTrue(store.settings.first().autoRestart)

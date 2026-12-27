@@ -375,4 +375,15 @@
     <string name="hide_from_recents">不显示在最近任务中</string>
     <string name="traffic_notification">通知显示实时速率</string>
     <string name="traffic_notification_description">运行时每秒更新上传和下载速率。</string>
+    <string name="network_settings_description">系统流量、DNS 劫持、VPN 绕过、协议栈和应用分流</string>
+    <string name="network_disconnect_hint">断开连接后可更改网络设置。</string>
+    <string name="vpn_options">VPN 服务选项</string>
+    <string name="dns_hijacking">劫持全部 DNS 请求</string>
+    <string name="dns_hijacking_description">启用时接管端口 53 的请求。关闭后仅处理虚拟 DNS 地址的请求。</string>
+    <string name="allow_bypass">允许应用绕过 VPN</string>
+    <string name="allow_bypass_description">允许应用显式绑定其他网络并绕过此 VPN。</string>
+    <string name="system_proxy">设置系统 HTTP 代理</string>
+    <string name="system_proxy_description">向 VPN 网络提供本地 HTTP 或混合代理端口。遵循系统代理的应用可使用此设置。</string>
+    <string name="tun_stack">TUN 协议栈</string>
+    <string name="tun_stack_description">Mihomo 使用所选协议栈。其他核心使用自身支持的 Android 协议栈。</string>
 </resources>

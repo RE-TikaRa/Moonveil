@@ -275,7 +275,7 @@ class MoonveilVpnService : VpnService() {
     private suspend fun startRuntime(session: CoreSession, selections: Map<String, String>) {
         val engine = CoreRuntimeFactory(this).create(session.coreType)
         runtime = engine
-        if (session.tunEnabled) tunnel = establishTun(session.policy)
+        if (session.tunEnabled) tunnel = establishTun(session)
         engine.start(session.configurationPath, tunnel)
         if (session.coreType != CoreType.Xray) {
             val controller = session.clash()
@@ -375,8 +375,16 @@ class MoonveilVpnService : VpnService() {
         }
     }
 
-    private fun establishTun(policy: PlatformNetworkPolicy): TunConfiguration {
-        val builder = Builder().setSession(getString(R.string.app_name)).setMtu(9000)
+    private fun establishTun(session: CoreSession): TunConfiguration {
+        val policy = session.policy
+        val builder = Builder().setSession(getString(R.string.app_name)).setMtu(9000).setMetered(false)
+            .setConfigureIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        if (policy.allowBypass) builder.allowBypass()
+        if (policy.systemProxy) session.localProxies.firstOrNull { !it.socks }?.let { proxy ->
+            val excluded = if (policy.localNetworkBypass) listOf("localhost", "*.local", "127.*", "10.*", "172.16.*",
+                "172.17.*", "172.18.*", "172.19.*", "172.2*", "172.30.*", "172.31.*", "192.168.*") else emptyList()
+            builder.setHttpProxy(android.net.ProxyInfo.buildDirectProxy(proxy.host, proxy.port, excluded))
+        }
         for (prefix in policy.tunAddresses) {
             builder.addAddress(prefix.substringBefore('/'), prefix.substringAfter('/').toInt())
         }
@@ -393,7 +401,10 @@ class MoonveilVpnService : VpnService() {
             descriptor = requireNotNull(builder.establish()) { "无法建立 VPN，请检查授权" },
             stack = policy.tunStack,
             gateway = policy.tunAddresses.joinToString(","),
-            dns = policy.tunDns.joinToString(","),
+            dns = (if (policy.dnsHijacking) buildList {
+                if (policy.ipv4Enabled) add("0.0.0.0")
+                if (policy.ipv6Enabled) add("::")
+            } else policy.tunDns).joinToString(","),
             allowedApplications = policy.allowedApplications,
             disallowedApplications = policy.disallowedApplications,
         )
