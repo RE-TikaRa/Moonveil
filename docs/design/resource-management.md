@@ -2,11 +2,11 @@
 
 ## Sources and versions
 
-[ProfileRepository](../../app/src/main/java/com/tikara/moonveil/core/profile/ProfileRepository.kt) projects subscription documents into a list of profiles. Each source stores a location, core, interval, User-Agent, proxy preference and update time. The file picker requests persistent read access when the storage provider supports it. Restoring a content URI on another device may require selecting the file again.
+[ProfileRepository](../../app/src/main/java/com/tikara/moonveil/core/profile/ProfileRepository.kt) updates configuration documents that have a source. The document owns the target core and revision. Its source holds the location, refresh interval, User-Agent, proxy preference and time of the last refresh that changed the content. The file picker requests persistent read access when the storage provider supports it. Restoring a content URI on another device may require selecting the file again.
 
 A URL update uses the configured User-Agent and can use a running local HTTP or mixed listener. An authenticated listener may require credentials that the update client does not provide. A TUN-only session may have no such port. The [network security configuration](../../app/src/main/res/xml/network_security_config.xml) permits cleartext on loopback. Remote sources should use HTTPS.
 
-Changes to a source create a revision. Updates compare the downloaded bytes with the current snapshot. A new snapshot is validated for the running mode before saving. A concurrent edit invalidates the revision token. An identical download leaves the revision history and running connections unchanged. Failed updates preserve the previous snapshot.
+Changes to a source create a revision. Updates compare the downloaded bytes with the current snapshot. A new snapshot is validated for the running mode before saving. A concurrent edit invalidates the revision token. An identical download leaves the revision history and running connections unchanged. Failed updates preserve the previous snapshot. A batch refresh visits only remote sources in display order and reports errors by document ID.
 
 ## Managed files
 

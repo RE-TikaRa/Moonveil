@@ -4,7 +4,7 @@
 
 ## Inputs and precedence
 
-1. Decode and migrate the selected document. For a native snapshot, parse its original YAML or JSON into an object. For a graph, use the document JSON.
+1. Decode and migrate the selected document. Parse native YAML or JSON, or use the graph document JSON. For a plain or Base64 list of node links, [the importer](../../app/src/main/java/com/tikara/moonveil/core/config/RawConfigImporter.kt) builds a Mihomo selector and a catch-all rule. Merges and scripts see the resulting Mihomo configuration. The snapshot retains the original list.
 2. Apply the application-wide merge, enabled global document merges, application-wide script and enabled global document scripts.
 3. Apply enabled profile merges, followed by enabled profile scripts. Preserve order within each collection.
 4. Apply application-owned settings, including package policy, enabled address families, LAN bypass, DNS overrides, local controller credentials and TUN ownership.
