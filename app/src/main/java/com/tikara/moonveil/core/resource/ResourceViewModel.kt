@@ -2,9 +2,7 @@ package com.tikara.moonveil.core.resource
 
 import androidx.lifecycle.ViewModel
 import com.tikara.moonveil.core.config.ManagedResourceRevisionEntity
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import android.content.Context
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,15 +53,5 @@ class ResourceViewModel(
             _status.value = null
             runCatching { action() }.onFailure { _status.value = it.message }
         }
-    }
-}
-
-class ResourceViewModelFactory(
-    private val context: Context,
-) : ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        require(modelClass.isAssignableFrom(ResourceViewModel::class.java))
-        return ResourceViewModel(ResourceRepository(context)) as T
     }
 }

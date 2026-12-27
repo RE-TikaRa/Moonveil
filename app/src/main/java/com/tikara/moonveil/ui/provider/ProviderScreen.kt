@@ -38,20 +38,25 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
 import com.tikara.moonveil.ui.profile.UpdateIntervalField
 import com.tikara.moonveil.ui.profile.minutesOrNull
-import com.tikara.moonveil.core.clash.MihomoRuntimeFactory
+import com.tikara.moonveil.ui.runtime.runtimeViewModel
 import com.tikara.moonveil.core.clash.RuntimePage
-import com.tikara.moonveil.core.clash.MihomoRuntimeViewModel
 import com.tikara.moonveil.core.model.ProviderInfo
 import com.tikara.moonveil.core.resource.ManagedResource
 import com.tikara.moonveil.core.resource.localGeo
 import com.tikara.moonveil.core.resource.ResourceKind
 import com.tikara.moonveil.core.resource.ResourceViewModel
-import com.tikara.moonveil.core.resource.ResourceViewModelFactory
+import com.tikara.moonveil.core.resource.ResourceRepository
+
+@Composable
+internal fun resourceViewModel(): ResourceViewModel {
+    val context = LocalContext.current.applicationContext
+    return viewModel { ResourceViewModel(ResourceRepository(context)) }
+}
 
 @Composable
 fun ProviderScreen(innerPadding: PaddingValues) {
-    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(LocalContext.current))
-    val resourceViewModel: ResourceViewModel = viewModel(factory = ResourceViewModelFactory(LocalContext.current))
+    val viewModel = runtimeViewModel()
+    val resourceViewModel = resourceViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val resources by resourceViewModel.resources.collectAsStateWithLifecycle()
     val error by resourceViewModel.status.collectAsStateWithLifecycle()

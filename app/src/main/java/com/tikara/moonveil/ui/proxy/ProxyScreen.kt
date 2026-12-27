@@ -34,24 +34,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
-import com.tikara.moonveil.core.clash.MihomoRuntimeFactory
-import com.tikara.moonveil.core.clash.MihomoRuntimeViewModel
+import com.tikara.moonveil.ui.runtime.runtimeViewModel
 import com.tikara.moonveil.core.clash.RuntimePage
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.ui.config.title
 
 @Composable
 fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
-    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(LocalContext.current))
+    val viewModel = runtimeViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var fastestFirst by rememberSaveable { mutableStateOf(false) }

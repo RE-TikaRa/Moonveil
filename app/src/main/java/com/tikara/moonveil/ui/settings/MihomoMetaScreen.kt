@@ -12,8 +12,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tikara.moonveil.core.resource.ResourceKind
-import com.tikara.moonveil.core.resource.ResourceViewModel
-import com.tikara.moonveil.core.resource.ResourceViewModelFactory
+import com.tikara.moonveil.ui.provider.resourceViewModel
 import com.tikara.moonveil.core.resource.localGeo
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -49,7 +48,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun GeoFiles() {
-    val model: ResourceViewModel = viewModel(factory = ResourceViewModelFactory(LocalContext.current))
+    val model = resourceViewModel()
     val files by model.resources.collectAsStateWithLifecycle()
     val error by model.status.collectAsStateWithLifecycle()
     val busy by model.importing.collectAsStateWithLifecycle()

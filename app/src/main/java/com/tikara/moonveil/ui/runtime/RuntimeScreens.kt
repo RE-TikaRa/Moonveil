@@ -55,7 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
-import com.tikara.moonveil.core.clash.MihomoRuntimeFactory
+import com.tikara.moonveil.core.profile.moonveilDataStore
+import com.tikara.moonveil.core.runtime.CoreSessionStore
 import com.tikara.moonveil.core.clash.RuntimePage
 import com.tikara.moonveil.core.clash.MihomoRuntimeViewModel
 import com.tikara.moonveil.core.model.ConnectionInfo
@@ -63,8 +64,14 @@ import com.tikara.moonveil.core.model.LogEntry
 import com.tikara.moonveil.core.model.RuleInfo
 
 @Composable
+internal fun runtimeViewModel(): MihomoRuntimeViewModel {
+    val app = LocalContext.current.applicationContext
+    return viewModel { MihomoRuntimeViewModel(java.io.File(app.applicationInfo.nativeLibraryDir), CoreSessionStore(app.moonveilDataStore)) }
+}
+
+@Composable
 fun RulesScreen(innerPadding: PaddingValues) {
-    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(LocalContext.current))
+    val viewModel = runtimeViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     val emptyText = stringResource(R.string.rules_empty)
@@ -93,7 +100,7 @@ fun RulesScreen(innerPadding: PaddingValues) {
 @Composable
 fun ConnectionsScreen(innerPadding: PaddingValues) {
     val app = LocalContext.current.applicationContext
-    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(app))
+    val viewModel = runtimeViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val active = status.session
@@ -227,7 +234,7 @@ internal fun ConnectionInfo.conditions(document: ConfigDocument) = buildList {
 @Composable
 fun LogsScreen(innerPadding: PaddingValues) {
     val context = LocalContext.current
-    val viewModel: MihomoRuntimeViewModel = viewModel(factory = MihomoRuntimeFactory(context))
+    val viewModel = runtimeViewModel()
     val logs by viewModel.logs.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val emptyText = stringResource(R.string.logs_empty)

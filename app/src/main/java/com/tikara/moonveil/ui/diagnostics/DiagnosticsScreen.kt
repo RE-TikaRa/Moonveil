@@ -24,12 +24,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.diagnostics.DiagnosticsViewModel
-import com.tikara.moonveil.core.diagnostics.DiagnosticsViewModelFactory
+import com.tikara.moonveil.core.diagnostics.DiagnosticsRepository
 
 @Composable
 fun DiagnosticsScreen(innerPadding: PaddingValues) {
     val context = LocalContext.current
-    val viewModel: DiagnosticsViewModel = viewModel(factory = DiagnosticsViewModelFactory(context))
+    val viewModel = viewModel { DiagnosticsViewModel(DiagnosticsRepository(context)) }
     val report by viewModel.report.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val exportLauncher = rememberLauncherForActivityResult(

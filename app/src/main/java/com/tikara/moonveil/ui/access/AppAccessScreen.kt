@@ -29,7 +29,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.access.AccessMode
-import com.tikara.moonveil.core.access.AppAccessFactory
+import com.tikara.moonveil.core.access.AppAccessStore
+import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.access.AppAccessViewModel
 
 private data class InstalledApp(val label: String, val packageName: String)
@@ -37,7 +38,7 @@ private data class InstalledApp(val label: String, val packageName: String)
 @Composable
 fun AppAccessScreen(innerPadding: PaddingValues) {
     val context = LocalContext.current
-    val viewModel: AppAccessViewModel = viewModel(factory = AppAccessFactory(context))
+    val viewModel = viewModel { AppAccessViewModel(AppAccessStore(context.moonveilDataStore)) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
     val apps by androidx.compose.runtime.produceState<List<InstalledApp>>(emptyList(), context) {

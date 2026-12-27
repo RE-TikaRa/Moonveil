@@ -1,9 +1,7 @@
 package com.tikara.moonveil.core.diagnostics
 
-import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,15 +28,5 @@ class DiagnosticsViewModel(
             runCatching { repository.export(uri, requireNotNull(_report.value)) }
                 .onFailure { _error.value = it.message ?: "导出诊断信息失败" }
         }
-    }
-}
-
-class DiagnosticsViewModelFactory(
-    private val context: Context,
-) : ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        require(modelClass.isAssignableFrom(DiagnosticsViewModel::class.java))
-        return DiagnosticsViewModel(DiagnosticsRepository(context)) as T
     }
 }

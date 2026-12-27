@@ -47,12 +47,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.BuildConfig
 import com.tikara.moonveil.R
-import com.tikara.moonveil.core.backup.BackupFactory
+import com.tikara.moonveil.core.backup.BackupRepository
 import com.tikara.moonveil.core.backup.BackupState
 import com.tikara.moonveil.core.backup.BackupViewModel
 import com.tikara.moonveil.core.config.metaSections
 import com.tikara.moonveil.core.config.overrideSections
-import com.tikara.moonveil.core.settings.AppSettingsFactory
+import com.tikara.moonveil.core.settings.AppSettingsStore
+import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.settings.AppSettingsViewModel
 import com.tikara.moonveil.core.vpn.MoonveilVpnService
 import java.io.File
@@ -127,8 +128,8 @@ internal fun LocalNetworkPermission() {
 @Composable
 fun SettingsScreen(innerPadding: PaddingValues) {
     val context = LocalContext.current
-    val viewModel: AppSettingsViewModel = viewModel(factory = AppSettingsFactory(context))
-    val backup: BackupViewModel = viewModel(factory = BackupFactory(context))
+    val viewModel = viewModel { AppSettingsViewModel(AppSettingsStore(context.moonveilDataStore)) }
+    val backup = viewModel { BackupViewModel(BackupRepository(context)) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var page by rememberSaveable { mutableStateOf<String?>(null) }

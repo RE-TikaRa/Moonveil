@@ -26,7 +26,7 @@ import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.backup.BackupRepository
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.StartRequest
-import com.tikara.moonveil.core.settings.AppSettingsFactory
+import com.tikara.moonveil.core.settings.AppSettingsStore
 import com.tikara.moonveil.core.settings.AppSettingsViewModel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -64,7 +64,6 @@ import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.model.Profile
-import com.tikara.moonveil.core.runtime.CoreSessionFactory
 import com.tikara.moonveil.core.runtime.CoreSessionViewModel
 import com.tikara.moonveil.core.vpn.MoonveilVpnService
 import com.tikara.moonveil.ui.theme.MoonveilTheme
@@ -111,7 +110,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            val preferences: AppSettingsViewModel = viewModel(factory = AppSettingsFactory(applicationContext))
+            val preferences = viewModel { AppSettingsViewModel(AppSettingsStore(applicationContext.moonveilDataStore)) }
             val settings by preferences.settings.collectAsStateWithLifecycle()
             LaunchedEffect(settings.hideAppIcon, settings.hideFromRecents) {
                 packageManager.setComponentEnabledSetting(ComponentName(this@MainActivity, "$packageName.Launcher"),
@@ -244,9 +243,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: Profile?, action: Str
             dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.profile_cancel)) } },
         )
     }
-    val sessionViewModel: CoreSessionViewModel = viewModel(
-        factory = CoreSessionFactory(context.moonveilDataStore),
-    )
+    val sessionViewModel = viewModel { CoreSessionViewModel(context.moonveilDataStore) }
     val status by sessionViewModel.status.collectAsStateWithLifecycle()
     val lastRequest by sessionViewModel.lastRequest.collectAsStateWithLifecycle()
     val selected = library.documents.find { it.id == selectedProfileId }
