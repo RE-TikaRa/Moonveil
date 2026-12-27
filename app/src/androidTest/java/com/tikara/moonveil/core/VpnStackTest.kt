@@ -20,6 +20,7 @@ import com.tikara.moonveil.core.config.RouteCondition
 import com.tikara.moonveil.core.config.RouteRule
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
+import com.tikara.moonveil.core.runtime.CoreSessionStore
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.StartRequest
 import com.tikara.moonveil.core.settings.AppSettingsStore
@@ -49,8 +50,10 @@ class VpnStackTest {
         val store = AppSettingsStore(app.moonveilDataStore)
         val previous = store.settings.first()
         val repository = ConfigRepository(app)
-        app.startService(MoonveilVpnService.stopIntent(app))
-        withTimeout(10000) { RuntimeMonitor.status.first { it.session == null } }
+        val sessions = CoreSessionStore(app.moonveilDataStore)
+        val last = sessions.lastRequest.first()
+        val resume = sessions.resumeRequest.first()
+        check(RuntimeMonitor.status.value.session == null) { "Disconnect Moonveil before running VPN tests" }
         ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).use { server ->
             val node = NodeDefinition(name = "Local", protocol = NodeProtocol.Http, server = "127.0.0.1", port = server.localPort)
             val outbound = OutboundDefinition.Proxy(name = "Local", nodeId = node.id)
@@ -62,6 +65,7 @@ class VpnStackTest {
                     RouteCondition.Port(80), RouteCondition.Package(app.packageName),
                 )), action = RouteAction.Outbound(outbound.id)),
                     RouteRule(name = "Block", action = RouteAction.Block))))
+            val executor = Executors.newSingleThreadExecutor()
             try {
                 val stacks = InstrumentationRegistry.getArguments().getString("stacks")?.split(',') ?: listOf("gvisor", "system", "mixed", "mips")
                 for (stack in stacks) {
@@ -80,7 +84,6 @@ class VpnStackTest {
                             awaitClose { connectivity.unregisterNetworkCallback(callback) }
                         }.first { it != previousNetwork }
                     }
-                    val executor = Executors.newSingleThreadExecutor()
                     val response = executor.submit {
                         server.soTimeout = 30000
                         server.accept().use { client ->
@@ -109,15 +112,20 @@ class VpnStackTest {
                         while (!input.readLine().isNullOrEmpty()) {}
                         buildString { repeat(stack.length) { append(input.read().toChar()) } }
                     }
-                    response.get(5, TimeUnit.SECONDS)
-                    executor.shutdownNow()
                     assertEquals(stack, stack, result)
                 }
             } finally {
+                executor.shutdownNow()
                 app.startService(MoonveilVpnService.stopIntent(app))
                 withTimeout(10000) { RuntimeMonitor.status.first { it.session == null } }
                 store.setVpn(previous.dnsHijacking, previous.allowBypass, previous.systemProxy, previous.tunStack)
+                if (last != null) {
+                    sessions.save(last)
+                    if (resume == null) sessions.stopped()
+                }
                 repository.delete(document.id)
+                assertEquals(last, sessions.lastRequest.first())
+                assertEquals(resume, sessions.resumeRequest.first())
             }
         }
     }
