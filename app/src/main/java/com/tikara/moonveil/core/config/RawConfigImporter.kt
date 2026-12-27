@@ -1,6 +1,8 @@
 package com.tikara.moonveil.core.config
 
+import com.tikara.moonveil.core.clash.NativeCore
 import com.tikara.moonveil.core.model.CoreType
+import java.util.Base64
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -9,14 +11,54 @@ import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.constructor.SafeConstructor
 
 internal fun parseNativeConfig(raw: String, core: CoreType): JSONObject {
-    require(!raw.isAgeConfig()) { "请在编排页导入 age 加密配置" }
-    if (core != CoreType.Mihomo || raw.trimStart().startsWith('{')) {
+    val content = raw.removePrefix("\uFEFF").trim()
+    require(!content.isAgeConfig()) { "请在编排页导入 age 加密配置" }
+    if (linkScheme.containsMatchIn(content) || encodedList.matches(content)) {
+        require(core == CoreType.Mihomo) { "节点订阅请选择 Mihomo，Xray 和 sing-box 需要原生 JSON 配置" }
+        val links = if (':' in content) content else {
+            val encoded = content.replace("\r", "").replace("\n", "").replace('-', '+').replace('_', '/')
+            try {
+                Base64.getDecoder().decode(encoded).decodeToString(throwOnInvalidSequence = true)
+            } catch (_: IllegalArgumentException) {
+                error("请检查订阅的 Base64 编码")
+            }
+        }
+        return parseLinks(links)
+    }
+    if (core != CoreType.Mihomo || content.startsWith('{')) {
         ConfigCodec.checkJsonDepth(raw)
-        return JSONObject(raw)
+        return JSONObject(content)
     }
     val options = LoaderOptions().apply { isAllowDuplicateKeys = false }
     val root = Yaml(SafeConstructor(options)).load<Any?>(raw) as? Map<*, *> ?: error("YAML 顶层需要键值对")
     return JSONObject(root.mapKeys { it.key.toString() })
+}
+
+private val linkScheme = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
+private val encodedList = Regex("[A-Za-z0-9_+/=\\r\\n-]+")
+
+private fun parseLinks(content: String): JSONObject {
+    val links = content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+    require(links.isNotEmpty() && links.all(linkScheme::containsMatchIn)) { "订阅中包含无效的节点链接" }
+    val bytes = requireNotNull(NativeCore.convert(links.joinToString("\n").encodeToByteArray())) {
+        "节点链接无效，请检查链接格式和协议"
+    }
+    val proxies = JSONArray(bytes.decodeToString())
+    require(proxies.length() == links.size) {
+        "共 ${links.size} 条节点链接，${links.size - proxies.length()} 条无法解析"
+    }
+    val names = List(proxies.length()) { i ->
+        val proxy = proxies.getJSONObject(i)
+        proxy.getString("name").ifBlank {
+            val name = "${proxy.getString("type")} ${i + 1}"
+            proxy.put("name", name)
+            name
+        }
+    }
+    val group = generateSequence("PROXY") { "$it+" }.first { it !in names }
+    val selector = JSONObject().put("name", group).put("type", "select").put("proxies", JSONArray(names))
+    return JSONObject().put("proxies", proxies).put("proxy-groups", JSONArray().put(selector))
+        .put("rules", JSONArray().put("MATCH,$group"))
 }
 
 class RawConfigImporter {

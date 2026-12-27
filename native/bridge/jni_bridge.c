@@ -50,6 +50,16 @@ JNIEXPORT jint JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeStar
     return result;
 }
 
+JNIEXPORT jbyteArray JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeConvert(
+    JNIEnv *env, jobject self, jbyteArray data) {
+    jbyte *input = (*env)->GetByteArrayElements(env, data, NULL);
+    if (!input) return NULL;
+    int length = 0;
+    void *output = moonveilConvert(input, (*env)->GetArrayLength(env, data), &length);
+    (*env)->ReleaseByteArrayElements(env, data, input, JNI_ABORT);
+    return takeBytes(env, output, length);
+}
+
 JNIEXPORT jboolean JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeVerifyGeo(
     JNIEnv *env, jobject self, jstring path, jstring kind) {
     const char *file = (*env)->GetStringUTFChars(env, path, NULL);

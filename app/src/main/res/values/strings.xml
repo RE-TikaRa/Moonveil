@@ -348,7 +348,7 @@
     <string name="home_proxy_settings">本地代理与 PAC</string>
     <string name="add_subscription">添加订阅</string>
     <string name="import_file">导入配置文件</string>
-    <string name="import_core_description">原生配置的格式需与所选核心一致。Clash 配置请选择 Mihomo。</string>
+    <string name="import_core_description">Clash 配置和 VMess、Shadowsocks 节点订阅选 Mihomo。Xray 和 sing-box 使用各自的 JSON 配置。</string>
     <string name="config_library_description">添加订阅或导入文件即可连接。点按配置卡片可编辑内容。</string>
     <string name="more_options">更多选项</string>
     <string name="show_advanced">高级选项</string>

@@ -40,6 +40,17 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
+internal suspend fun ConnectivityManager.awaitVpn(previousNetwork: Network?) = withTimeout(10000) {
+    callbackFlow {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { trySend(network) }
+        }
+        registerNetworkCallback(NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .addTransportType(NetworkCapabilities.TRANSPORT_VPN).build(), callback)
+        awaitClose { unregisterNetworkCallback(callback) }
+    }.first { it != previousNetwork }
+}
+
 @RunWith(AndroidJUnit4::class)
 class VpnStackTest {
     private val app = InstrumentationRegistry.getInstrumentation().targetContext
@@ -74,16 +85,7 @@ class VpnStackTest {
                     store.setVpn(true, false, false, stack)
                     app.startForegroundService(MoonveilVpnService.startIntent(app, StartRequest(document.id, true)))
                     withTimeout(15000) { RuntimeMonitor.status.first { it.session?.policy?.tunStack == stack } }
-                    withTimeout(10000) {
-                        callbackFlow {
-                            val callback = object : ConnectivityManager.NetworkCallback() {
-                                override fun onAvailable(network: Network) { trySend(network) }
-                            }
-                            connectivity.registerNetworkCallback(NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                                .addTransportType(NetworkCapabilities.TRANSPORT_VPN).build(), callback)
-                            awaitClose { connectivity.unregisterNetworkCallback(callback) }
-                        }.first { it != previousNetwork }
-                    }
+                    connectivity.awaitVpn(previousNetwork)
                     val response = executor.submit {
                         server.soTimeout = 30000
                         server.accept().use { client ->

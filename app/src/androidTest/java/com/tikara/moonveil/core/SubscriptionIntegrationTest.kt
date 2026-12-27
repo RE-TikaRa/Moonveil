@@ -4,8 +4,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.ConfigSource
+import com.tikara.moonveil.core.config.parseNativeConfig
 import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
 import com.tikara.moonveil.core.profile.ProfileRepository
+import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -20,6 +23,37 @@ class SubscriptionIntegrationTest {
     private val subscriptions = ProfileRepository(app)
     private val configs = ConfigRepository(app)
     @get:Rule val files = TemporaryFolder(app.cacheDir)
+
+    @Test
+    fun nodeSubscriptionsPreserveTransportAndRejectPartialImports() = runBlocking(Dispatchers.IO) {
+        fun encode(text: String) = Base64.getEncoder().encodeToString(text.encodeToByteArray())
+        val vmess = """{"ps":"PROXY","add":"example.org","port":"443","id":"aa56bb14-7c24-41d0-9faa-195b162f5c73",
+            "aid":"8","tls":"tls","net":"ws","host":"example.org","path":"/ws"}"""
+        val ss = encode("aes-128-gcm:example@example.org:8443")
+        val links = "vmess://${encode(vmess)}\r\nss://$ss#PROXY"
+        val document = ConfigDocument(name = "Links", targetCore = CoreType.Mihomo)
+        val pipeline = ConfigGenerationPipeline(app)
+        for (raw in listOf(links, encode(links).chunked(80).joinToString("\n"))) {
+            val root = parseNativeConfig(raw, document.targetCore)
+            val nodes = root.getJSONArray("proxies")
+            assertEquals(2, nodes.length())
+            val first = nodes.getJSONObject(0)
+            assertEquals(8, first.getInt("alterId"))
+            assertTrue(first.getBoolean("tls"))
+            assertEquals("/ws", first.getJSONObject("ws-opts").getString("path"))
+            assertEquals("aes-128-gcm", nodes.getJSONObject(1).getString("cipher"))
+            val group = root.getJSONArray("proxy-groups").getJSONObject(0)
+            assertEquals("select", group.getString("type"))
+            assertEquals("MATCH,${group.getString("name")}", root.getJSONArray("rules").getString(0))
+            assertEquals(2, group.getJSONArray("proxies").length())
+            pipeline.validateNative(document, raw)
+        }
+        for (bad in listOf("unknown://private", "vmess://private", "vless://private@example.org")) {
+            val failure = runCatching { parseNativeConfig("$links\n$bad", document.targetCore) }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException && "private" !in failure.message.orEmpty())
+        }
+        assertTrue(runCatching { parseNativeConfig(encode(links), CoreType.Xray) }.exceptionOrNull()?.message.orEmpty().contains("Mihomo"))
+    }
 
     @Test
     fun changesAndRepeatedUpdatesPreserveTheLastValidSnapshot() = runBlocking(Dispatchers.IO) {

@@ -348,7 +348,7 @@
     <string name="home_proxy_settings">Local proxy and PAC</string>
     <string name="add_subscription">Add subscription</string>
     <string name="import_file">Import configuration file</string>
-    <string name="import_core_description">Match the core to the native configuration format. Choose Mihomo for Clash configurations.</string>
+    <string name="import_core_description">Choose Mihomo for Clash configurations and VMess or Shadowsocks subscriptions. Xray and sing-box use their own JSON formats.</string>
     <string name="config_library_description">Add a subscription or import a file to connect. Tap a profile card to edit it.</string>
     <string name="more_options">More options</string>
     <string name="show_advanced">Advanced options</string>

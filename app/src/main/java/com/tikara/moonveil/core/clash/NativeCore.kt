@@ -13,6 +13,7 @@ object NativeCore {
     internal fun <T> call(action: () -> T): T = worker.submit<T>(action).get()
 
     fun start(home: String, configuration: String, protector: String = "") = call { nativeStart(home, configuration, protector) }
+    fun convert(links: ByteArray) = call { nativeConvert(links) }
     fun verifyGeo(path: String, kind: String) = call { nativeVerifyGeo(path, kind) }
     fun systemDns(servers: String) = worker.execute { nativeSystemDns(servers) }
     fun setMode(mode: String) = call { nativeSetMode(mode) }
@@ -20,6 +21,8 @@ object NativeCore {
     fun startTun(fd: Int, stack: String, gateway: String, dns: String) = call { nativeStartTun(fd, stack, gateway, dns) }
 
     private external fun nativeStart(home: String, configuration: String, protector: String): Int
+
+    private external fun nativeConvert(links: ByteArray): ByteArray?
 
     private external fun nativeVerifyGeo(path: String, kind: String): Boolean
 

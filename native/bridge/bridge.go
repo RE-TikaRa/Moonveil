@@ -8,15 +8,19 @@ import "C"
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"unsafe"
 
 	"filippo.io/age"
+	"github.com/metacubex/mihomo/common/convert"
 	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/component/geodata"
 	_ "github.com/metacubex/mihomo/component/geodata/standard"
@@ -72,6 +76,48 @@ func moonveilStart(home, configPath, protector *C.char) C.int {
 		return 3
 	}
 	return 0
+}
+
+//export moonveilConvert
+func moonveilConvert(data unsafe.Pointer, size C.int, length *C.int) unsafe.Pointer {
+	input := unsafe.Slice((*byte)(data), int(size))
+	// Mihomo logs the entire VLESS or VMess URI on invalid endpoint or early data.
+	for line := range strings.Lines(string(input)) {
+		scheme, body, _ := strings.Cut(strings.TrimSpace(line), "://")
+		switch strings.ToLower(scheme) {
+		case "vmess":
+			if !strings.Contains(body, "@") {
+				decoded := convert.DecodeBase64([]byte(body))
+				if len(decoded) == len(body) || !json.Valid(decoded) {
+					return nil
+				}
+				continue
+			}
+		case "vless":
+		default:
+			continue
+		}
+		link, err := url.Parse(strings.TrimSpace(line))
+		if err != nil || link.Hostname() == "" || link.Port() == "" || link.User.Username() == "" {
+			return nil
+		}
+		if ed := link.Query().Get("ed"); ed != "" {
+			if _, err := strconv.Atoi(ed); err != nil {
+				return nil
+			}
+		}
+	}
+	proxies, err := convert.ConvertsV2Ray(input)
+	if err != nil {
+		return nil
+	}
+	output, err := json.Marshal(proxies)
+	if err != nil {
+		return nil
+	}
+	defer clear(output)
+	*length = C.int(len(output))
+	return C.CBytes(output)
 }
 
 //export moonveilVerifyGeo
