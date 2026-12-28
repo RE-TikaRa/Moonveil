@@ -68,6 +68,22 @@ class ControllerResponseTest {
     }
 
     @Test
+    fun providerListsExcludeSyntheticGroupsAndKeepSameNamedRulesAndProxies() {
+        controller(CoreType.Mihomo, "/providers/", """
+            {"providers":{
+              "Main":{"vehicleType":"HTTP","updatedAt":"2026-01-02T03:04:05Z"},
+              "Default":{"vehicleType":"Compatible"}
+            }}
+        """) { client ->
+            val all = client.providers()
+            assertEquals(4, all.size)
+            val providers = all.filter { it.updatable }
+            assertEquals(listOf("proxies", "rules"), providers.map { it.type })
+            assertTrue(providers.all { it.name == "Main" && it.updatedAt == java.time.Instant.parse("2026-01-02T03:04:05Z") })
+        }
+    }
+
+    @Test
     fun ruleCountersDistinguishZeroFromUnavailable() {
         controller(CoreType.Mihomo, "/rules", """
             {"rules":[{"extra":{"hitCount":0}},{"extra":{"hitCount":4294967296}},{"type":"Match"}]}

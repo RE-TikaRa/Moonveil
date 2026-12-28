@@ -42,6 +42,8 @@ data class MihomoRuntimeState(
     val connections: List<ConnectionInfo> = emptyList(),
     val statistics: CoreStatistics = CoreStatistics(),
     val providers: List<ProviderInfo> = emptyList(),
+    val updatingProvider: ProviderInfo? = null,
+    val providerErrors: Map<Pair<String, String>, String> = emptyMap(),
     val error: String? = null,
     val testing: Set<String> = emptySet(),
     val testTotal: Int = 0,
@@ -68,12 +70,14 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
     private var page: RuntimePage? = null
     private var refreshJob: Job? = null
     private var delayJob: Job? = null
+    private var providerJob: Job? = null
 
     init {
         viewModelScope.launch {
             RuntimeMonitor.status.map { it.session }.distinctUntilChanged().collect { session ->
                 refreshJob?.cancel()
                 delayJob?.cancel()
+                providerJob?.cancel()
                 current.value = MihomoRuntimeState(core = session?.coreType, labels = session?.labels.orEmpty())
                 if (session != null) refresh()
             }
@@ -123,13 +127,14 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
                         current.value.copy(connections = connections, statistics = statistics)
                     }
                     RuntimePage.Providers -> current.value.copy(
-                        providers = if (session.coreType == CoreType.Mihomo) client.providers() else emptyList(),
+                        providers = if (session.coreType == CoreType.Mihomo) client.providers().filter(ProviderInfo::updatable) else emptyList(),
                     )
                 }
             }
             if (RuntimeMonitor.status.value.session == session && section == page) {
                 current.update { state ->
                     result.copy(core = session.coreType, loading = false, testing = state.testing,
+                        updatingProvider = state.updatingProvider, providerErrors = state.providerErrors,
                         testTotal = state.testTotal, testCompleted = state.testCompleted,
                         groups = result.groups.map { group ->
                             group.copy(delays = group.delays + state.groups.find { it.name == group.name }?.delays.orEmpty())
@@ -172,7 +177,27 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
     fun setMode(mode: String) = change { it.clash().setMode(mode) }
     fun closeConnection(id: String) = change { it.clash().closeConnection(id) }
     fun closeAll() = change { it.clash().closeAll() }
-    fun updateProvider(type: String, name: String) = change { it.clash().updateProvider(type, name) }
+    fun updateProviders(providers: List<ProviderInfo>) {
+        if (providerJob?.isActive == true) return
+        providerJob = perform { session ->
+            val client = session.clash()
+            for (provider in providers) {
+                if (status.value.session !== session) return@perform
+                val key = provider.type to provider.name
+                current.update { it.copy(updatingProvider = provider, providerErrors = it.providerErrors - key) }
+                try {
+                    client.updateProvider(provider.type, provider.name)
+                } catch (error: IOException) {
+                    if (status.value.session !== session) return@perform
+                    val message = RuntimeLog.redact(error.message.orEmpty())
+                    current.update { it.copy(providerErrors = it.providerErrors + (key to message)) }
+                } finally {
+                    if (status.value.session === session) current.update { it.copy(updatingProvider = null) }
+                }
+            }
+            if (status.value.session === session && page == RuntimePage.Providers) refresh()
+        }
+    }
     fun restartLogger() = change { xray(it).restartLogger() }
 
     private fun change(operation: suspend (CoreSession) -> Unit) {

@@ -170,21 +170,10 @@ class MihomoControllerClient(
         return listOf("proxies", "rules").flatMap { type ->
             val root = JSONObject(request(method = "GET", path = "/providers/$type"))
             val values = root.optJSONObject("providers") ?: return@flatMap emptyList()
-            buildList(values.length()) {
-                val keys = values.keys()
-                while (keys.hasNext()) {
-                    val name = keys.next()
-                    val item = values.optJSONObject(name) ?: continue
-                    add(
-                        ProviderInfo(
-                            name = name,
-                            type = type,
-                            vehicleType = item.optString("vehicleType"),
-                            updatedAt = item.optString("updatedAt").ifBlank { null },
-                        ),
-                    )
-                }
-            }
+            values.keys().asSequence().sorted().map { name ->
+                val item = values.getJSONObject(name)
+                ProviderInfo(name, type, item.getString("vehicleType"), item.string("updatedAt")?.let(java.time.Instant::parse))
+            }.toList()
         }
     }
 

@@ -11,9 +11,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -109,9 +112,17 @@ fun ProviderScreen(innerPadding: PaddingValues) {
         item { Text(stringResource(R.string.providers_title), style = MaterialTheme.typography.headlineSmall) }
         (error ?: state.error)?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
         if (state.providers.isNotEmpty()) {
-            item { Text(stringResource(R.string.provider_runtime_title), style = MaterialTheme.typography.titleMedium) }
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.provider_runtime_title), style = MaterialTheme.typography.titleMedium)
+                    if (state.providers.size > 1) TextButton(onClick = { viewModel.updateProviders(state.providers) },
+                        enabled = state.updatingProvider == null) { Text(stringResource(R.string.profiles_update_all)) }
+                }
+            }
             items(state.providers, key = { it.type + it.name }) { provider ->
-                ProviderCard(provider) { viewModel.updateProvider(provider.type, provider.name) }
+                ProviderCard(provider, state.updatingProvider, state.providerErrors[provider.type to provider.name]) {
+                    viewModel.updateProviders(listOf(provider))
+                }
             }
         }
         item {
@@ -133,19 +144,28 @@ fun ProviderScreen(innerPadding: PaddingValues) {
 }
 
 @Composable
-private fun ProviderCard(provider: ProviderInfo, onUpdate: () -> Unit) {
+private fun ProviderCard(provider: ProviderInfo, updating: ProviderInfo?, error: String?, onUpdate: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         ListItem(
             overlineContent = {
                 Text(stringResource(if (provider.type == "proxies") R.string.provider_kind_proxy else R.string.provider_kind_rule))
             },
-            supportingContent = { Text(provider.vehicleType) },
-            trailingContent = {
-                TextButton(onClick = onUpdate) {
-                    Text(stringResource(R.string.provider_update))
+            supportingContent = {
+                Column {
+                    Text(provider.vehicleType)
+                    provider.updatedAt?.let { instant ->
+                        if (instant.epochSecond > 0) Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date.from(instant)))
+                    }
+                    if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
                 }
             },
-        ) { Text(provider.name) }
+            trailingContent = {
+                TextButton(onClick = onUpdate, enabled = updating == null) {
+                    if (updating == provider) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(R.string.provider_update))
+                }
+            },
+        ) { Text(provider.name, maxLines = 2, overflow = TextOverflow.Ellipsis) }
     }
 }
 

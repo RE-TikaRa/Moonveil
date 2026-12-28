@@ -187,13 +187,13 @@
     <string name="logs_search">搜索日志</string>
     <string name="providers_title">Provider</string>
     <string name="provider_update">更新</string>
-    <string name="provider_runtime_title">运行时 Provider</string>
+    <string name="provider_runtime_title">运行中的资源</string>
     <string name="provider_managed_title">资源管理</string>
     <string name="provider_add">添加资源</string>
     <string name="provider_add_title">添加资源</string>
     <string name="provider_kind">资源类型</string>
-    <string name="provider_kind_proxy">代理 Provider</string>
-    <string name="provider_kind_rule">规则 Provider</string>
+    <string name="provider_kind_proxy">代理集</string>
+    <string name="provider_kind_rule">规则集</string>
     <string name="provider_kind_geo">Geo 数据</string>
     <string name="provider_name">名称</string>
     <string name="provider_type">格式</string>

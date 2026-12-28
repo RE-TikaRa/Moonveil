@@ -57,5 +57,7 @@ data class ProviderInfo(
     val name: String,
     val type: String,
     val vehicleType: String,
-    val updatedAt: String?,
-)
+    val updatedAt: java.time.Instant?,
+) {
+    val updatable get() = vehicleType != "Compatible"
+}
