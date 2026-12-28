@@ -19,6 +19,7 @@ import com.tikara.moonveil.core.config.RawConfigImporter
 import com.tikara.moonveil.core.config.ScriptDefinition
 import com.tikara.moonveil.core.config.ScriptStage
 import com.tikara.moonveil.core.config.parseNativeConfig
+import com.tikara.moonveil.core.config.values
 import com.tikara.moonveil.core.diagnostics.OperationReport
 import com.tikara.moonveil.core.generator.CompiledGraph
 import com.tikara.moonveil.core.generator.CoreGeneratorFactory
@@ -33,6 +34,7 @@ import com.tikara.moonveil.core.generator.controllerClientAddress
 import com.tikara.moonveil.core.generator.tag
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
+import com.tikara.moonveil.core.profile.openSubscription
 import com.tikara.moonveil.core.resource.ResourceKind
 import com.tikara.moonveil.core.resource.localGeo
 import com.tikara.moonveil.core.resource.ResourceRepository
@@ -43,8 +45,11 @@ import com.tikara.moonveil.core.runtime.localProxies
 import com.tikara.moonveil.core.settings.AppSettings
 import com.tikara.moonveil.core.settings.AppSettingsStore
 import java.io.File
+import java.io.IOException
+import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -259,6 +264,12 @@ class ConfigGenerationPipeline(context: Context) {
             }
         }
         val config = JSONObject(file.readText())
+        if (raw != null && core == CoreType.Mihomo) {
+            report.stage = "providers"
+            val count = prepareProviders(config, document, directory, context.runtime)
+            if (count > 0 && context.runtime) file.writeText(config.nativeText(core))
+            report.data.put("remoteProviders", count)
+        }
         val address = if (core == CoreType.Mihomo) config.getString("external-controller").controllerClientAddress() else context.controllerAddress
         val secret = if (core == CoreType.Mihomo) config.getString("secret") else context.controllerSecret
         val session = CoreSession(StartRequest(original.id, tun), file.absolutePath, core, document.revision,
@@ -266,6 +277,70 @@ class ConfigGenerationPipeline(context: Context) {
             outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors,
             resourceIds = context.resourceFiles.keys, defaultMode = config.optString("mode", "rule"))
         Artifact(session, context.resourceFiles)
+    }
+
+    // Validate the original paths before binding remote providers to app-owned cache files.
+    private fun prepareProviders(config: JSONObject, document: ConfigDocument, directory: File, running: Boolean): Int {
+        val cache = repository.providerDirectory(document.id)
+        var count = 0
+        for (section in listOf("proxy-providers", "rule-providers")) {
+            val providers = config.optJSONObject(section) ?: continue
+            for (name in providers.keys()) {
+                val provider = providers.getJSONObject(name)
+                if (provider.optString("type") != "http") continue
+                val path = provider.optString("path").removePrefix("./")
+                val snapshot = document.files[path]
+                val key = listOf(section, name, provider.getString("url"), provider.optString("header"), snapshot)
+                val hash = MessageDigest.getInstance("SHA-256").digest(org.json.JSONArray(key).toString().encodeToByteArray())
+                val target = File(cache, hash.toHexString())
+                count++
+                if (running) provider.put("path", target.absolutePath)
+                if (target.isFile) continue
+                if (snapshot != null) {
+                    File(directory, path).copyTo(target)
+                } else if (!running && document.source != null && provider.optString("proxy").isEmpty() &&
+                    provider.optString("path-in-bundle").isEmpty()) {
+                    try {
+                        downloadProvider(provider, target, document.source.throughProxy)
+                    } catch (error: IOException) {
+                        throw IOException("下载资源失败 · $name · ${error.message}", error)
+                    }
+                }
+            }
+        }
+        return count
+    }
+
+    private fun downloadProvider(provider: JSONObject, target: File, throughProxy: Boolean) {
+        val connection = openSubscription(URL(provider.getString("url")), throughProxy)
+        val headers = provider.optJSONObject("header")
+        val limit = provider.optLong("size-limit")
+        val temporary = File.createTempFile("provider-", ".tmp", app.cacheDir)
+        try {
+            if (headers != null) for (name in headers.keys()) {
+                headers.values(name).forEach { connection.addRequestProperty(name, it) }
+            }
+            if (connection.responseCode !in 200..299) throw IOException("HTTP ${connection.responseCode}")
+            connection.inputStream.use { input ->
+                temporary.outputStream().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var bytes = 0L
+                    while (true) {
+                        val size = input.read(buffer)
+                        if (size < 0) break
+                        bytes += size
+                        if (limit > 0 && bytes > limit) throw IOException("超过资源大小限制")
+                        output.write(buffer, 0, size)
+                    }
+                    if (bytes == 0L) throw IOException("资源文件为空")
+                }
+            }
+            target.parentFile?.mkdirs()
+            if (!target.exists()) Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            connection.disconnect()
+            temporary.delete()
+        }
     }
 
     private fun prepareNative(

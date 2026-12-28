@@ -62,6 +62,8 @@ class ConfigRepository(context: Context) {
 
     suspend fun find(id: String): ConfigDocument? = dao.findDocument(id)?.decode()
 
+    internal fun providerDirectory(id: String) = File(app.noBackupFilesDir, "providers/${UUID.fromString(id)}")
+
     suspend fun save(document: ConfigDocument, source: String = "editor"): ConfigDocument = database.withTransaction {
         ConfigValidator.validate(document).requireValid()
         val previous = dao.findDocument(document.id)
@@ -181,6 +183,8 @@ class ConfigRepository(context: Context) {
         }
         CoreSessionStore(app.moonveilDataStore).forget(id)
         paths.forEach { File(app.filesDir, it).delete() }
+        val providers = providerDirectory(id)
+        if (providers.exists() && !providers.deleteRecursively()) throw java.io.IOException("无法清理配置的资源缓存")
     }
 
     internal fun openFile(uri: Uri) = app.contentResolver.openInputStream(uri) ?: error("无法读取文件")

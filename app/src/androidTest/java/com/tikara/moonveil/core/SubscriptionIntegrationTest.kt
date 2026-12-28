@@ -4,11 +4,13 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
+import com.tikara.moonveil.core.clash.clash
 import com.tikara.moonveil.core.config.Age
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.ConfigSource
 import com.tikara.moonveil.core.config.parseNativeConfig
+import com.tikara.moonveil.core.engine.MihomoRuntime
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
 import com.tikara.moonveil.core.profile.ProfileRepository
@@ -134,6 +136,68 @@ class SubscriptionIntegrationTest {
             assertTrue(failure is IllegalArgumentException && "private" !in failure.message.orEmpty())
         }
         assertTrue(runCatching { parseNativeConfig(encode(links), CoreType.Xray) }.exceptionOrNull()?.message.orEmpty().contains("Mihomo"))
+    }
+
+    @Test
+    fun remoteProvidersSurviveAnOfflineStartAndReload() = runBlocking(Dispatchers.IO) {
+        val source = files.newFile()
+        val initial = subscriptions.save(ConfigDocument(name = "Offline providers", targetCore = CoreType.Mihomo,
+            source = ConfigSource(source.path)))
+        val pipeline = ConfigGenerationPipeline(app)
+        val runtime = MihomoRuntime(app.cacheDir)
+        val cache = configs.providerDirectory(initial.id)
+        try {
+            ServerSocket(0, 2, InetAddress.getByName("127.0.0.1")).use { server ->
+                val url = "http://127.0.0.1:${server.localPort}"
+                source.writeText("""
+                    proxy-providers:
+                      local: {type: http, url: $url/proxies, path: ./sources/nodes.yaml, header: {X-Test: [offline]}}
+                    rule-providers:
+                      local: {type: http, url: $url/rules, behavior: domain}
+                    proxy-groups:
+                      - {name: Select, type: select, use: [local]}
+                    rules: ['RULE-SET,local,REJECT', 'MATCH,Select']
+                """.trimIndent())
+                val response = launch {
+                    server.soTimeout = 15000
+                    repeat(2) {
+                        server.accept().use { client ->
+                            val input = client.getInputStream().bufferedReader()
+                            val request = input.readLine()
+                            val headers = generateSequence(input::readLine).takeWhile { it.isNotEmpty() }.toList()
+                            val data = if (request.contains("/proxies")) {
+                                assertTrue(headers.any { it.equals("X-Test: offline", true) })
+                                "proxies: [{name: Local, type: http, server: 127.0.0.1, port: 8888}]"
+                            } else "payload: ['example.org']"
+                            val header = "HTTP/1.1 200 OK\r\nContent-Length: ${data.length}\r\nConnection: close\r\n\r\n"
+                            client.getOutputStream().write((header + data).encodeToByteArray())
+                        }
+                    }
+                }
+                subscriptions.update(initial)
+                response.join()
+            }
+            assertEquals(2, cache.listFiles()?.size)
+            repeat(2) {
+                val session = pipeline.generate(StartRequest(initial.id, false), emptyMap())
+                try {
+                    runtime.start(session.configurationPath)
+                    val controller = session.clash()
+                    val group = controller.proxyGroups().single { it.name == "Select" }
+                    assertEquals(listOf("Local"), group.proxies)
+                    val providers = controller.providers().filter { it.name == "local" }
+                    assertEquals(setOf("proxies", "rules"), providers.map { it.type }.toSet())
+                    assertTrue(providers.all { (it.updatedAt?.epochSecond ?: 0) > 0 })
+                } finally {
+                    runtime.stop()
+                    pipeline.release(session)
+                }
+            }
+            assertEquals(source.readText(), configs.raw(requireNotNull(configs.find(initial.id))))
+        } finally {
+            subscriptions.delete(initial)
+        }
+        assertTrue(!cache.exists())
     }
 
     @Test

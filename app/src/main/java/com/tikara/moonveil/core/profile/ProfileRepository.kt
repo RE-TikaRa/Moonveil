@@ -40,6 +40,20 @@ internal fun ConfigSource.withHeaders(usage: String?, interval: String?, first: 
     )
 }
 
+internal fun openSubscription(url: URL, throughProxy: Boolean): HttpURLConnection {
+    require(url.protocol == "https" || url.protocol == "http")
+    val connection = if (throughProxy) {
+        val session = requireNotNull(RuntimeMonitor.status.value.session) { "请先启动代理" }
+        val inbound = session.localProxies.firstOrNull { !it.socks }
+            ?: error("运行中的配置没有本机 HTTP 或混合入站")
+        url.openConnection(Proxy(Proxy.Type.HTTP, InetSocketAddress(inbound.host, inbound.port)))
+    } else url.openConnection()
+    return (connection as HttpURLConnection).apply {
+        connectTimeout = 15_000
+        readTimeout = 15_000
+    }
+}
+
 class ProfileRepository(context: Context) {
     private val app = context.applicationContext
     private val scheduler = ProfileScheduler(app)
@@ -142,18 +156,8 @@ class ProfileRepository(context: Context) {
     }
 
     private fun download(source: ConfigSource, first: Boolean): Pair<ByteArray, ConfigSource> {
-        val url = URL(source.location)
-        require(url.protocol == "https" || url.protocol == "http")
-        val connection = if (source.throughProxy) {
-            val session = requireNotNull(RuntimeMonitor.status.value.session) { "请先启动代理" }
-            val inbound = session.localProxies.firstOrNull { !it.socks }
-                ?: error("运行中的配置没有本机 HTTP 或混合入站")
-            url.openConnection(Proxy(Proxy.Type.HTTP, InetSocketAddress(inbound.host, inbound.port)))
-        } else url.openConnection()
-        connection as HttpURLConnection
+        val connection = openSubscription(URL(source.location), source.throughProxy)
         return try {
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 15_000
             connection.setRequestProperty("Accept", "application/json, text/yaml, text/plain, application/octet-stream")
             if (source.userAgent.isNotBlank()) connection.setRequestProperty("User-Agent", source.userAgent)
             if (connection.responseCode !in 200..299) throw IOException("订阅下载失败 · HTTP ${connection.responseCode}")
