@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -377,7 +378,7 @@ fun SettingsScreen(innerPadding: PaddingValues, viewModel: AppSettingsViewModel)
                 links.forEach { (title, url) ->
                     TextButton(onClick = {
                         try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
                         } catch (_: android.content.ActivityNotFoundException) {
                             android.widget.Toast.makeText(context, R.string.help_no_browser, android.widget.Toast.LENGTH_SHORT).show()
                         }
