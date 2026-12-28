@@ -2,16 +2,22 @@ package com.tikara.moonveil.ui.config
 
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -47,6 +53,12 @@ internal fun ProfileFiles(document: ConfigDocument, model: ConfigStudioViewModel
     val strings = LocalResources.current
     val repository = model.repository
     val files = document.files
+    var folder by rememberSaveable { mutableStateOf("") }
+    val entries = remember(folder, files) {
+        files.keys.filter { it.startsWith(folder) }
+            .map { folder + it.removePrefix(folder).substringBefore('/') }
+            .distinct().sortedWith(compareBy({ it in files }, { it }))
+    }
     var path by rememberSaveable { mutableStateOf("") }
     var original by rememberSaveable { mutableStateOf<String?>(null) }
     var source by rememberSaveable { mutableStateOf<Uri?>(null) }
@@ -54,7 +66,7 @@ internal fun ProfileFiles(document: ConfigDocument, model: ConfigStudioViewModel
     var menu by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.perform {
-            path = withContext(Dispatchers.IO) {
+            if (path.isEmpty()) path = folder + withContext(Dispatchers.IO) {
                 resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
                 }.orEmpty()
@@ -68,52 +80,84 @@ internal fun ProfileFiles(document: ConfigDocument, model: ConfigStudioViewModel
         if (uri != null && name != null) model.perform { repository.exportFile(document, name, uri) }
     }
 
+    fun parent(name: String) = name.take(name.trimEnd('/').lastIndexOf('/') + 1)
+    fun goUp() { folder = parent(folder) }
+    fun cancel() {
+        source = null
+        original = null
+    }
+    var saving by remember { mutableStateOf(false) }
+    val editing = original != null || source != null
+    BackHandler(enabled = editing || folder.isNotEmpty()) {
+        if (!saving) { if (editing) cancel() else goUp() }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val old = original
         val uri = source
-        if (old != null || uri != null) {
+        if (editing) {
             val conflict = path != old && path in files
-            OutlinedTextField(path, { path = it }, Modifier.fillMaxWidth(), singleLine = true,
+            OutlinedTextField(path, { path = it }, Modifier.fillMaxWidth(), singleLine = true, readOnly = saving,
                 label = { Text(stringResource(R.string.file_path)) },
-                placeholder = { Text("rules/local.yaml") }, isError = conflict)
+                placeholder = { Text("rules/local.yaml") })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = path.isNotBlank() && path != old, onClick = {
+                Button(enabled = !saving && path.isNotBlank() && path != old, onClick = {
                     val target = path
+                    saving = true
                     model.perform {
-                        if (uri != null) repository.importFile(document, target, uri)
-                        else {
-                            val id = files.getValue(requireNotNull(old))
-                            repository.save(document.copy(files = files - old + (target to id)), "rename")
+                        try {
+                            if (uri != null) repository.importFile(document, target, uri)
+                            else {
+                                val id = files.getValue(requireNotNull(old))
+                                repository.save(document.copy(files = files - old + (target to id)), "rename")
+                            }
+                            folder = parent(target)
+                            cancel()
+                        } finally {
+                            saving = false
                         }
-                        source = null
-                        original = null
                     }
                 }) {
-                    Text(stringResource(when {
+                    if (saving) CircularProgressIndicator(Modifier.size(20.dp))
+                    else Text(stringResource(when {
                         conflict -> R.string.file_replace
                         old != null -> R.string.file_rename
                         else -> R.string.import_geo
                     }))
                 }
-                TextButton(onClick = { source = null; original = null }) { Text(stringResource(R.string.profile_cancel)) }
+                TextButton(enabled = !saving, onClick = ::cancel) { Text(stringResource(R.string.profile_cancel)) }
             }
-        } else {
-            Text(stringResource(R.string.files_hint), style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { pick.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.import_file)) }
+            return@Column
         }
-        for (name in files.keys.sorted()) {
-            ListItem(trailingContent = {
+        Text(stringResource(R.string.files_hint), style = MaterialTheme.typography.bodySmall)
+        Button(onClick = { path = ""; pick.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.file_add)) }
+        if (folder.isNotEmpty()) {
+            TextButton(onClick = ::goUp) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.file_parent))
+                Text(folder, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        for (name in entries) {
+            val label = name.removePrefix(folder)
+            if (name !in files) {
+                ListItem(modifier = Modifier.clickable { folder = "$name/" },
+                    trailingContent = { Icon(Icons.AutoMirrored.Filled.ArrowForward, null) }
+                ) { Text("$label/", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                continue
+            }
+            ListItem(modifier = Modifier.clickable(onClickLabel = stringResource(R.string.file_edit)) {
+                model.edit(document, name)
+            }, trailingContent = {
                 Box {
                     IconButton(onClick = { menu = name }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
                     DropdownMenu(menu == name, { menu = null }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.file_edit)) }, onClick = {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.file_replace)) }, onClick = {
                             menu = null
-                            model.edit(document, name)
+                            path = name
+                            pick.launch(arrayOf("*/*"))
                         })
                         DropdownMenuItem(text = { Text(stringResource(R.string.file_rename)) }, onClick = {
                             menu = null
                             path = name
-                            source = null
                             original = name
                         })
                         DropdownMenuItem(text = { Text(stringResource(R.string.config_studio_export)) }, onClick = {
@@ -132,7 +176,7 @@ internal fun ProfileFiles(document: ConfigDocument, model: ConfigStudioViewModel
                         })
                     }
                 }
-            }) { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }) { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }
 }

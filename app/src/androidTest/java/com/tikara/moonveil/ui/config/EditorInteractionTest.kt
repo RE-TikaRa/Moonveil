@@ -1,5 +1,6 @@
 package com.tikara.moonveil.ui.config
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -67,6 +69,27 @@ class EditorInteractionTest {
             assertEquals("valid", saved)
             assertTrue(closed)
         }
+    }
+
+    @Test
+    fun profileFilesShowOnlyTheCurrentFolder() {
+        val document = ConfigDocument(name = "Local", targetCore = CoreType.Mihomo,
+            files = mapOf("rules/local.yaml" to "1", "rules/nested/other.yaml" to "2", "ruleset.yaml" to "3"))
+        val model = ConfigStudioViewModel(app)
+        compose.setContent {
+            MoonveilTheme { ProfileFiles(document, model, remember { SnackbarHostState() }) }
+        }
+        val parent = compose.onNodeWithContentDescription(app.getString(R.string.file_parent))
+        compose.onNodeWithText("local.yaml").assertDoesNotExist()
+        compose.onNodeWithText("rules/").performClick()
+        compose.onNodeWithText("ruleset.yaml").assertDoesNotExist()
+        compose.onNodeWithText("local.yaml").assertIsDisplayed()
+        compose.onNodeWithText("nested/").performClick()
+        compose.onNodeWithText("other.yaml").assertIsDisplayed()
+        parent.performClick()
+        compose.onNodeWithText("local.yaml").assertIsDisplayed()
+        parent.performClick()
+        compose.onNodeWithText("ruleset.yaml").assertIsDisplayed()
     }
 
     @Test

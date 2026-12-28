@@ -537,6 +537,8 @@
     <string name="interval_minimum">Android 的最短更新间隔为 %1$d 分钟。</string>
     <string name="profile_files">关联文件</string>
     <string name="files_hint">路径须与配置中的引用一致。文件随配置保留，重新连接或重载后生效。</string>
+    <string name="file_add">导入文件</string>
+    <string name="file_parent">上级目录</string>
     <string name="file_path">相对路径</string>
     <string name="file_edit">编辑文本</string>
     <string name="file_rename">重命名或移动</string>

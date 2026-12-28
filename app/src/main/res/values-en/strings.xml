@@ -537,6 +537,8 @@
     <string name="interval_minimum">Minimum Android interval · %1$d min</string>
     <string name="profile_files">Profile files</string>
     <string name="files_hint">Use the path referenced by the profile. Reload or reconnect to apply changes.</string>
+    <string name="file_add">Import file</string>
+    <string name="file_parent">Parent folder</string>
     <string name="file_path">Relative path</string>
     <string name="file_edit">Edit text</string>
     <string name="file_rename">Rename or move</string>
