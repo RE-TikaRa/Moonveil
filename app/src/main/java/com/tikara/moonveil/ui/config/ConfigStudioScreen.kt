@@ -366,7 +366,7 @@ fun ConfigStudioScreen(
                 } else if (selected == null) {
                     Text(stringResource(R.string.select_config), modifier = Modifier.padding(24.dp))
                 } else key(selected.id) {
-                    ConfigDetails(selected, model, tun, { onStart(selected.id) }, { target ->
+                    ConfigDetails(selected, model, snackbar, tun, { onStart(selected.id) }, { target ->
                         format = target
                         exportId = selected.id
                         val extension = when {
@@ -400,6 +400,7 @@ internal enum class Section(val label: Int) {
     Dns(R.string.settings_dns_title),
     Resources(R.string.provider_managed_title),
     Transforms(R.string.transforms_title),
+    Files(R.string.profile_files),
     History(R.string.revision_history),
 }
 
@@ -407,6 +408,7 @@ internal enum class Section(val label: Int) {
 private fun ConfigDetails(
     document: ConfigDocument,
     model: ConfigStudioViewModel,
+    snackbar: androidx.compose.material3.SnackbarHostState,
     tun: Boolean,
     onStart: () -> Unit,
     export: (ExportFormat) -> Unit,
@@ -416,7 +418,8 @@ private fun ConfigDetails(
     val context = LocalContext.current
     val native = document.nativeSnapshotId != null
     val available = document.source == null || native
-    val sections = Section.entries.filter { document.source == null && !native || it in setOf(Section.Transforms, Section.History) }
+    val sections = if (native || document.source != null) listOf(Section.Files, Section.Transforms, Section.History)
+        else Section.entries - Section.Files
     var section by rememberSaveable { mutableStateOf(sections.first()) }
     var editing by remember { mutableStateOf<Pair<ConfigDocument, String>?>(null) }
     var deleting by rememberSaveable { mutableStateOf(false) }
@@ -525,6 +528,7 @@ private fun ConfigDetails(
             }
         }
         when (section) {
+            Section.Files -> item { ProfileFiles(document, model, snackbar) }
             Section.History -> items(history, key = { it.revision }) { version ->
                 RevisionItem(version, version.revision != document.revision) {
                     model.restore(document.id, document.revision, version.revision)

@@ -77,7 +77,7 @@ internal fun ConfigDocument.requireSameIdentity(output: ConfigDocument) {
     require(output.id == id && output.targetCore == targetCore &&
         output.revision == revision && output.schemaVersion == schemaVersion
     ) { "配置转换不能修改文档标识、版本或目标核心" }
-    require(output.source == source && output.nativeSnapshotId == nativeSnapshotId &&
+    require(output.source == source && output.nativeSnapshotId == nativeSnapshotId && output.files == files &&
         output.scripts == scripts && output.merges == merges &&
         output.acknowledgedCapabilities == acknowledgedCapabilities
     ) { "配置转换不能修改处理流程或兼容性确认" }

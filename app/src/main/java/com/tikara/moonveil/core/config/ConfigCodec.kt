@@ -17,6 +17,7 @@ object ConfigCodec {
                 .put("throughProxy", it.throughProxy).put("lastUpdatedAt", it.lastUpdatedAt)
         })
         .put("nativeSnapshotId", document.nativeSnapshotId)
+        .put("files", JSONObject(document.files))
         .put("platformPolicy", encodePlatformPolicy(document.platformPolicy))
         .put("users", JSONArray(document.users.map(::encodeUser)))
         .put("inbounds", JSONArray(document.inbounds.map(::encodeInbound)))
@@ -37,7 +38,7 @@ object ConfigCodec {
         val root = JSONObject(raw)
         require(root.getInt("schemaVersion") == CURRENT_CONFIG_SCHEMA) { "无法读取配置版本" }
         val known = setOf(
-            "id", "schemaVersion", "name", "targetCore", "revision", "source", "nativeSnapshotId",
+            "id", "schemaVersion", "name", "targetCore", "revision", "source", "nativeSnapshotId", "files",
             "platformPolicy", "users", "inbounds", "nodes", "outbounds", "routeRules", "dns",
             "providers", "geoResources", "merges", "scripts", "acknowledgedCapabilities", "extensions",
         )
@@ -56,6 +57,7 @@ object ConfigCodec {
                 )
             },
             nativeSnapshotId = root.optString("nativeSnapshotId").ifBlank { null },
+            files = root.optJSONObject("files").toStringMap(),
             revision = root.optLong("revision", 0),
             platformPolicy = decodePlatformPolicy(root.optJSONObject("platformPolicy")),
             users = decodeArray(root.optJSONArray("users"), ::decodeUser),

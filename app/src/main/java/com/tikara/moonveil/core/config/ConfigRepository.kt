@@ -8,6 +8,8 @@ import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.runtime.CoreSessionStore
 import java.io.File
+import java.io.InputStream
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +66,7 @@ class ConfigRepository(context: Context) {
         ConfigValidator.validate(document).requireValid()
         val previous = dao.findDocument(document.id)
         check(document.revision == (previous?.revision ?: 0L)) { "配置已有新版本，请重新打开后编辑" }
-        document.nativeSnapshotId?.let { id ->
+        for (id in document.snapshots) {
             check(dao.rawSnapshot(document.id, id)?.coreType == document.targetCore.name) { "配置原文与目标核心不匹配" }
         }
         val next = document.copy(schemaVersion = CURRENT_CONFIG_SCHEMA, revision = document.revision + 1)
@@ -89,49 +91,84 @@ class ConfigRepository(context: Context) {
         return file.isFile && file.length() == bytes.size.toLong() && file.readBytes().contentEquals(bytes)
     }
 
-    internal suspend fun saveSnapshot(document: ConfigDocument, bytes: ByteArray, source: String): ConfigDocument =
-        withContext(Dispatchers.IO + NonCancellable) {
-            ConfigValidator.validate(document).requireValid()
-            val id = UUID.randomUUID().toString()
-            val path = "raw-configs/${document.id}/$id.${document.targetCore.configExtension}"
-            val file = File(app.filesDir, path)
-            file.parentFile?.mkdirs()
-            val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
-            file.writeBytes(bytes)
-            try {
-                database.withTransaction {
-                    dao.insertRawSnapshot(RawConfigSnapshotEntity(
-                        id, document.id, document.targetCore.name, path, hash, source, System.currentTimeMillis(),
-                    ))
-                    save(document.copy(nativeSnapshotId = id), source)
+    internal suspend fun saveSnapshot(document: ConfigDocument, bytes: ByteArray, source: String) =
+        storeFiles(document, source, listOf(null)) { bytes.inputStream() }
+
+    private suspend fun storeFiles(
+        document: ConfigDocument,
+        source: String,
+        names: List<String?>,
+        open: suspend (String?) -> InputStream,
+    ) = withContext(Dispatchers.IO + NonCancellable) {
+        ConfigValidator.validate(document).requireValid()
+        val written = mutableListOf<File>()
+        try {
+            val entries = names.associateWith { name ->
+                val id = UUID.randomUUID().toString()
+                val path = "raw-configs/${document.id}/$id.${document.targetCore.configExtension}"
+                val file = File(app.filesDir, path)
+                file.parentFile?.mkdirs()
+                written += file
+                val digest = MessageDigest.getInstance("SHA-256")
+                DigestInputStream(open(name), digest).use { input ->
+                    file.outputStream().use { input.copyTo(it) }
                 }
-            } catch (error: Exception) {
-                file.delete()
-                throw error
+                val hash = digest.digest().toHexString()
+                RawConfigSnapshotEntity(id, document.id, document.targetCore.name, path, hash, source, System.currentTimeMillis())
             }
+            database.withTransaction {
+                val files = document.files.toMutableMap()
+                for ((name, entry) in entries) {
+                    dao.insertRawSnapshot(entry)
+                    if (name != null) files[name] = entry.id
+                }
+                save(document.copy(nativeSnapshotId = entries[null]?.id ?: document.nativeSnapshotId, files = files), source)
+            }
+        } catch (error: Exception) {
+            written.forEach { it.delete() }
+            throw error
         }
+    }
+
+    internal suspend fun snapshotFile(document: ConfigDocument, id: String): File {
+        val entry = requireNotNull(dao.rawSnapshot(document.id, id)) { "缺少配置文件" }
+        require(entry.coreType == document.targetCore.name) { "配置文件与目标核心不匹配" }
+        return File(app.filesDir, entry.filePath)
+    }
 
     suspend fun raw(document: ConfigDocument): String = snapshot(document).decodeToString()
 
     private suspend fun snapshot(document: ConfigDocument): ByteArray = withContext(Dispatchers.IO) {
-        val id = requireNotNull(document.nativeSnapshotId) { "请先更新订阅" }
-        val entry = requireNotNull(dao.rawSnapshot(document.id, id)) { "找不到配置原文" }
-        require(entry.coreType == document.targetCore.name) { "配置原文与目标核心不匹配" }
-        File(app.filesDir, entry.filePath).readBytes()
+        snapshotFile(document, requireNotNull(document.nativeSnapshotId) { "请先更新订阅" }).readBytes()
+    }
+
+    internal suspend fun importFile(document: ConfigDocument, path: String, uri: Uri) =
+        storeFiles(document, "file", listOf(path)) { app.contentResolver.openInputStream(uri) ?: error("无法读取文件") }
+
+    internal suspend fun putFile(document: ConfigDocument, path: String, bytes: ByteArray) =
+        storeFiles(document, "file", listOf(path)) { bytes.inputStream() }
+
+    internal suspend fun exportFile(document: ConfigDocument, path: String, destination: Uri) = withContext(Dispatchers.IO) {
+        snapshotFile(document, document.files.getValue(path)).inputStream().use { input ->
+            output(destination).use { input.copyTo(it) }
+        }
     }
 
     suspend fun restore(id: String, currentRevision: Long, revision: Long): ConfigDocument = withContext(Dispatchers.IO) {
         val entry = requireNotNull(dao.findRevision(id, revision)) { "找不到配置版本" }
         val previous = ConfigCodec.decode(ConfigMigration.migrate(entry.payloadJson))
         require(previous.id == id && previous.revision == revision) { "配置内容与版本记录不一致" }
-        if (previous.nativeSnapshotId != null) snapshot(previous)
+        for (snapshot in previous.snapshots) check(snapshotFile(previous, snapshot).isFile) { "缺少配置文件" }
         save(previous.copy(revision = currentRevision), "restore:$revision")
     }
 
     suspend fun duplicate(document: ConfigDocument): ConfigDocument {
         val copy = document.copy(id = UUID.randomUUID().toString(), name = app.getString(R.string.copy_name, document.name),
-            revision = 0, source = null, nativeSnapshotId = null)
-        return if (document.nativeSnapshotId != null) saveSnapshot(copy, snapshot(document), "copy") else save(copy, "copy")
+            revision = 0, source = null, nativeSnapshotId = null, files = emptyMap())
+        val main = document.nativeSnapshotId ?: return save(copy, "copy")
+        return storeFiles(copy, "copy", document.files.keys.toList() + listOf(null)) { path ->
+            snapshotFile(document, if (path == null) main else document.files.getValue(path)).inputStream()
+        }
     }
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {

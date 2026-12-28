@@ -64,6 +64,25 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun associatedFilesRemainBoundToTheirProfileInBackups() {
+        val attached = snapshot.copy(id = UUID.randomUUID().toString(), filePath = "list.yaml", source = "file")
+        val doc = document.copy(files = mapOf("rules/list.yaml" to attached.id))
+        val entry = revisions.last().copy(payloadJson = ConfigCodec.encode(doc))
+        val data = archive.copy(revisions = listOf(entry), snapshots = listOf(snapshot, attached))
+        assertTrue(runCatching { data.copy(snapshots = listOf(snapshot)).documents() }.isFailure)
+        temp.newFile(snapshot.filePath).writeBytes(raw)
+        temp.newFile(attached.filePath).writeBytes(raw)
+        temp.newFile(requireNotNull(resource.localPath)).writeBytes(raw)
+        val zip = temp.newFile("with-files.zip")
+        data.write(temp.root, zip)
+        val restored = BackupArchive.read(zip, temp.newFolder())
+        val head = ConfigCodec.decode(restored.documents().single().payloadJson)
+        assertEquals(doc, head)
+        val file = restored.snapshots.single { it.id == head.files.getValue("rules/list.yaml") }
+        assertArrayEquals(raw, temp.root.resolve(file.filePath).readBytes())
+    }
+
+    @Test
     fun invalidReferencesAndDuplicateRevisionsFailBeforeCommit() {
         for (invalid in listOf(
             archive.copy(snapshots = emptyList()),

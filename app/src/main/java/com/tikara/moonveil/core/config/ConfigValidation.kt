@@ -76,6 +76,17 @@ private class GraphValidation(private val document: ConfigDocument) {
         }
         id("id", document.id)
         if (document.name.isBlank()) issue("name", "请填写配置名称")
+        if (document.files.isNotEmpty() && document.nativeSnapshotId == null && document.source == null) {
+            issue("files", "关联文件需要原生配置或订阅")
+        }
+        for ((name, snapshot) in document.files) {
+            id("files.$name", snapshot)
+            val parts = name.split('/')
+            if (parts.any { it.isBlank() || it == "." || it == ".." } || '\\' in name || '\u0000' in name ||
+                parts.first() in setOf("config.${document.targetCore.configExtension}", "cache.db") ||
+                document.files.keys.any { it.startsWith("$name/") }
+            ) issue("files.$name", "请输入有效的相对路径，文件名不能与目录或核心配置重名")
+        }
         val policy = document.platformPolicy
         if (policy.allowedApplications.isNotEmpty() && policy.disallowedApplications.isNotEmpty()) {
             issue("platformPolicy", "允许列表和排除列表只能启用一项")

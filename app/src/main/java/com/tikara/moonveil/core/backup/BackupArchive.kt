@@ -42,8 +42,8 @@ internal data class BackupArchive(
             ConfigValidator.validate(document).requireValid()
             require(document.id == entry.documentId && document.revision == entry.revision && entry.revision > 0)
             require(keys.add(entry.documentId to entry.revision)) { "配置版本重复" }
-            document.nativeSnapshotId?.let {
-                val snapshot = requireNotNull(originals[it]) { "缺少配置原文 · ${document.name}" }
+            for (id in document.snapshots) {
+                val snapshot = requireNotNull(originals[id]) { "缺少配置文件 · ${document.name}" }
                 require(snapshot.documentId == document.id && snapshot.coreType == document.targetCore.name)
             }
             if ((heads[document.id]?.revision ?: 0L) < document.revision) {

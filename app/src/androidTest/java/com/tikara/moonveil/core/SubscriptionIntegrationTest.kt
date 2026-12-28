@@ -8,6 +8,8 @@ import com.tikara.moonveil.core.config.parseNativeConfig
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
 import com.tikara.moonveil.core.profile.ProfileRepository
+import com.tikara.moonveil.core.runtime.StartRequest
+import java.io.File
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -53,6 +55,47 @@ class SubscriptionIntegrationTest {
             assertTrue(failure is IllegalArgumentException && "private" !in failure.message.orEmpty())
         }
         assertTrue(runCatching { parseNativeConfig(encode(links), CoreType.Xray) }.exceptionOrNull()?.message.orEmpty().contains("Mihomo"))
+    }
+
+    @Test
+    fun associatedFilesFollowRevisionsAndCopiesIntoMihomo() = runBlocking(Dispatchers.IO) {
+        val source = files.newFile()
+        val name = "rules/local.yaml"
+        val rules = "payload: ['example.org']"
+        source.writeText("""
+            rule-providers:
+              local: {type: file, behavior: domain, path: ./$name}
+            rules: ['RULE-SET,local,REJECT', 'MATCH,DIRECT']
+        """.trimIndent())
+        val initial = subscriptions.save(ConfigDocument(name = "With rules", targetCore = CoreType.Mihomo,
+            source = ConfigSource(source.path)))
+        val pipeline = ConfigGenerationPipeline(app)
+        var copy: ConfigDocument? = null
+        try {
+            val attached = configs.putFile(initial, name, rules.encodeToByteArray())
+            subscriptions.update(attached)
+            val saved = requireNotNull(configs.find(initial.id))
+            val changed = configs.putFile(saved, name, "payload: ['example.net']".encodeToByteArray())
+            val restored = configs.restore(initial.id, changed.revision, saved.revision)
+            val duplicate = configs.duplicate(restored)
+            copy = duplicate
+            assertTrue(duplicate.files.getValue(name) != saved.files.getValue(name))
+            for (document in listOf(saved, duplicate)) {
+                val session = pipeline.generate(StartRequest(document.id, false), emptyMap())
+                try {
+                    assertEquals(rules, File(File(session.configurationPath).parentFile, name).readText())
+                } finally {
+                    pipeline.release(session)
+                }
+            }
+            for (path in listOf("../other", "/absolute", "config.yaml", "rules", "a//b")) {
+                assertTrue(runCatching { configs.save(restored.copy(files = mapOf(path to restored.files.getValue(name)) +
+                    (if (path == "rules") restored.files else emptyMap()))) }.isFailure)
+            }
+        } finally {
+            copy?.let { configs.delete(it.id) }
+            subscriptions.delete(initial)
+        }
     }
 
     @Test

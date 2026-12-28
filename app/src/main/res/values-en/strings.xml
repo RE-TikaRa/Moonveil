@@ -507,4 +507,11 @@
     <string name="import_geo">Import</string>
     <string name="interval_invalid">Enter a valid non-negative whole number of minutes.</string>
     <string name="interval_minimum">Minimum Android interval · %1$d min</string>
+    <string name="profile_files">Profile files</string>
+    <string name="files_hint">Use the path referenced by the profile. Reload or reconnect to apply changes.</string>
+    <string name="file_path">Relative path</string>
+    <string name="file_edit">Edit text</string>
+    <string name="file_rename">Rename or move</string>
+    <string name="file_replace">Replace existing file</string>
+    <string name="file_removed">Removed %1$s</string>
 </resources>

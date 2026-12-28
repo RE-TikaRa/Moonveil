@@ -26,7 +26,10 @@ data class ConfigDocument(
     val extensions: CoreExtensions = CoreExtensions(),
     val source: ConfigSource? = null,
     val nativeSnapshotId: String? = null,
-)
+    val files: Map<String, String> = emptyMap(),
+) {
+    internal val snapshots get() = listOfNotNull(nativeSnapshotId) + files.values
+}
 
 data class ConfigSource(
     val location: String,

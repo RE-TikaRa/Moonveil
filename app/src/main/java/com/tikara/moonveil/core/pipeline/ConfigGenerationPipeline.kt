@@ -123,6 +123,7 @@ class ConfigGenerationPipeline(context: Context) {
     }
 
     suspend fun normalize(document: ConfigDocument): ConfigDocument = withContext(Dispatchers.IO) {
+        require(document.files.isEmpty()) { "编排副本无法保留关联文件" }
         val input = parseNativeConfig(repository.raw(document), document.targetCore)
         // Materialize document transforms against their native schema. App settings apply when the graph runs.
         val native = transform(document, input, AppSettings(), native = true)
@@ -305,6 +306,9 @@ class ConfigGenerationPipeline(context: Context) {
     }
 
     private suspend fun resourceFiles(document: ConfigDocument, directory: File, useLocalGeo: Boolean): Map<String, File> {
+        for ((name, snapshot) in document.files) {
+            repository.snapshotFile(document, snapshot).copyTo(File(directory, name))
+        }
         if (!useLocalGeo && document.providers.isEmpty() && document.geoResources.isEmpty()) return emptyMap()
         val resources = ResourceRepository(app).resources.first().associateBy { it.id }
         val files = mutableMapOf<String, File>()
