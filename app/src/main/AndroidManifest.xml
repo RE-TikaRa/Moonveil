@@ -40,6 +40,9 @@
                 <action android:name="com.tikara.moonveil.action.START_VPN" />
                 <action android:name="com.tikara.moonveil.action.STOP_VPN" />
                 <action android:name="com.tikara.moonveil.action.RELOAD_VPN" />
+                <action android:name="com.github.metacubex.clash.meta.action.START_CLASH" />
+                <action android:name="com.github.metacubex.clash.meta.action.STOP_CLASH" />
+                <action android:name="com.github.metacubex.clash.meta.action.TOGGLE_CLASH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <intent-filter>

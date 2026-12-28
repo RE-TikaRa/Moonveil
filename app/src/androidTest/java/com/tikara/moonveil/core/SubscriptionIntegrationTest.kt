@@ -94,6 +94,12 @@ class SubscriptionIntegrationTest {
         assertEquals(url, profile.source?.location)
         assertEquals(CoreType.SingBox, profile.targetCore)
         assertEquals("External", url.toUri().subscription("External")?.name)
+        val link = "clashmeta://install-config?url=https://example.org/feed&update-interval="
+        assertEquals(30L, (link + "30").toUri().subscription()?.source?.intervalMinutes)
+        assertTrue((link + "0").toUri().subscription()?.source?.useServerInterval == false)
+        assertTrue((link + "-1").toUri().subscription() == null)
+        val fileRequest = "clash://install-config?type=file&url=content://example.org/profile".toUri().subscription()
+        assertEquals("", fileRequest?.source?.location)
         assertTrue("file:///tmp/demo".toUri().subscription() == null)
         assertTrue("clash://install-config?src=file:///demo".toUri().subscription() == null)
         assertTrue("clash://install-config?url=https://example.org&core=bad".toUri().subscription() == null)

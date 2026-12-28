@@ -352,8 +352,7 @@
     <string name="edit_source">Edit source</string>
     <string name="nav_tools">Tools</string>
     <string name="nav_subscriptions">Subscriptions</string>
-    <string name="import_subscription">Add subscription</string>
-    <string name="subscription_confirm">Add %1$s as a %2$s subscription and download the configuration from %3$s.</string>
+    <string name="invalid_subscription_link">Invalid subscription link. Check the URL, core and update interval.</string>
     <string name="copy_name">%s · Copy</string>
     <string name="editor_copy_name">%s · Editable copy</string>
     <string name="session_changed">The active profile has changed.</string>

@@ -319,22 +319,27 @@ private fun ProfileCard(
 @Composable
 internal fun AddProfileSheet(
     existing: ConfigDocument?,
+    incoming: ConfigDocument? = null,
     onDismissRequest: () -> Unit,
     onSave: (ConfigDocument) -> Unit,
 ) {
     val context = LocalContext.current
     val fileName = stringResource(R.string.profile_source_file_summary)
-    var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
-    val previous = existing?.source
+    val initial = existing ?: incoming
+    var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
+    val previous = initial?.source
     var sourceValue by rememberSaveable { mutableStateOf(previous?.location.orEmpty()) }
     var sourceType by rememberSaveable {
         mutableStateOf(if (previous?.remote == false) ProfileSourceType.File else ProfileSourceType.Url)
     }
-    var coreType by rememberSaveable { mutableStateOf(existing?.targetCore ?: CoreType.Mihomo) }
-    var updateInterval by rememberSaveable { mutableStateOf(previous?.intervalMinutes?.toString().orEmpty()) }
+    var coreType by rememberSaveable { mutableStateOf(initial?.targetCore ?: CoreType.Mihomo) }
+    var updateInterval by rememberSaveable {
+        mutableStateOf(previous?.takeUnless { incoming != null && it.useServerInterval && it.intervalMinutes == 0L }
+            ?.intervalMinutes?.toString().orEmpty())
+    }
     var userAgent by rememberSaveable { mutableStateOf(previous?.userAgent.orEmpty()) }
     var throughProxy by rememberSaveable { mutableStateOf(previous?.throughProxy == true) }
-    var advanced by rememberSaveable { mutableStateOf(previous?.remote == false) }
+    var advanced by rememberSaveable { mutableStateOf(previous?.remote == false || incoming != null && updateInterval.isNotEmpty()) }
     var identity by rememberSaveable { mutableStateOf(previous?.identity) }
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
     fun persist(uri: android.net.Uri): Boolean = try {
@@ -369,9 +374,18 @@ internal fun AddProfileSheet(
             Text(stringResource(if (existing == null) R.string.profile_dialog_title else R.string.edit_source),
                 style = MaterialTheme.typography.titleLarge)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (existing == null && sourceType == ProfileSourceType.Url) {
+                if (initial == null && sourceType == ProfileSourceType.Url) {
                     SubscriptionImport { profile ->
-                        sourceValue = requireNotNull(profile.source).location
+                        val source = requireNotNull(profile.source)
+                        sourceValue = source.location
+                        if (!source.remote) {
+                            sourceType = ProfileSourceType.File
+                            advanced = true
+                        }
+                        if (!source.useServerInterval) {
+                            updateInterval = source.intervalMinutes.toString()
+                            advanced = true
+                        }
                         coreType = profile.targetCore
                         if (name.isBlank()) name = profile.name
                     }
@@ -457,7 +471,7 @@ internal fun AddProfileSheet(
                     val location = sourceValue.trim()
                     val source = (previous?.takeIf { it.location == location } ?: ConfigSource(location)).copy(
                         intervalMinutes = requireNotNull(interval), userAgent = userAgent.trim(), throughProxy = throughProxy,
-                        identity = identity, useServerInterval = previous?.useServerInterval ?: updateInterval.isEmpty(),
+                        identity = identity, useServerInterval = if (existing == null) updateInterval.isEmpty() else previous?.useServerInterval == true,
                     )
                     val title = name.trim().ifBlank { if (source.remote) source.location.toUri().host.orEmpty() else fileName }
                     onSave(existing?.copy(name = title, targetCore = coreType, source = source)

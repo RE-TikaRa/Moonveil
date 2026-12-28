@@ -12,7 +12,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,6 +25,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.backup.BackupRepository
 import com.tikara.moonveil.core.runtime.RuntimeLog
+import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.StartRequest
 import com.tikara.moonveil.core.settings.AppSettingsStore
 import com.tikara.moonveil.core.settings.AppSettingsViewModel
@@ -35,7 +35,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import com.tikara.moonveil.core.profile.ProfileViewModel
-import com.tikara.moonveil.ui.config.title
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -155,16 +154,24 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent) {
         if (intent.action != Intent.ACTION_VIEW) {
-            if (intent.action in setOf(ACTION_PROXY, ACTION_SUBSCRIPTIONS, ACTION_CONNECTIONS,
-                    MoonveilVpnService.ACTION_START, MoonveilVpnService.ACTION_STOP, MoonveilVpnService.ACTION_RELOAD)) {
-                subscription = null
-                action = intent.action
+            action = when (val request = intent.action) {
+                ACTION_PROXY, ACTION_SUBSCRIPTIONS, ACTION_CONNECTIONS,
+                MoonveilVpnService.ACTION_START, MoonveilVpnService.ACTION_STOP, MoonveilVpnService.ACTION_RELOAD -> request
+                "com.github.metacubex.clash.meta.action.START_CLASH" -> MoonveilVpnService.ACTION_START
+                "com.github.metacubex.clash.meta.action.STOP_CLASH" -> MoonveilVpnService.ACTION_STOP
+                "com.github.metacubex.clash.meta.action.TOGGLE_CLASH" -> if (RuntimeMonitor.status.value.session == null)
+                    MoonveilVpnService.ACTION_START else MoonveilVpnService.ACTION_STOP
+                else -> return
             }
+            subscription = null
             return
         }
         val data = intent.data ?: return
         if (data.scheme !in setOf("clash", "clashmeta")) return
-        val profile = data.subscription() ?: return
+        val profile = data.subscription() ?: run {
+            android.widget.Toast.makeText(this, R.string.invalid_subscription_link, android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         action = null
         subscription = profile
     }
@@ -218,26 +225,6 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
         }
         dismiss()
     }
-    subscription?.let { profile ->
-        val host = requireNotNull(profile.source).location.toUri().host.orEmpty()
-        AlertDialog(
-            onDismissRequest = dismiss,
-            title = { Text(stringResource(R.string.import_subscription)) },
-            text = { Text(stringResource(R.string.subscription_confirm, profile.name, profile.targetCore.title(), host)) },
-            confirmButton = {
-                Button(onClick = {
-                    profiles.save(profile) {
-                        selectedProfileId = it
-                        selectedDestination = MoonveilDestination.Home
-                    }
-                    selectedDestination = MoonveilDestination.Config
-                    config = R.string.nav_subscriptions
-                    dismiss()
-                }) { Text(stringResource(R.string.import_subscription)) }
-            },
-            dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.profile_cancel)) } },
-        )
-    }
     val sessionViewModel = viewModel { CoreSessionViewModel(context.moonveilDataStore) }
     val status by sessionViewModel.status.collectAsStateWithLifecycle()
     val lastRequest by sessionViewModel.lastRequest.collectAsStateWithLifecycle()
@@ -270,15 +257,21 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
         }
     }
 
-    if (addingSubscription) {
-        AddProfileSheet(existing = null, onDismissRequest = { addingSubscription = false }) { profile ->
+    if (addingSubscription || subscription != null) {
+        fun closeImport() {
             addingSubscription = false
-            profiles.save(profile) {
-                selectedProfileId = it
-                selectedDestination = MoonveilDestination.Home
+            if (subscription != null) dismiss()
+        }
+        androidx.compose.runtime.key(subscription?.source?.location) {
+            AddProfileSheet(existing = null, incoming = subscription, onDismissRequest = ::closeImport) { profile ->
+                closeImport()
+                profiles.save(profile) {
+                    selectedProfileId = it
+                    selectedDestination = MoonveilDestination.Home
+                }
+                selectedDestination = MoonveilDestination.Config
+                config = R.string.nav_subscriptions
             }
-            selectedDestination = MoonveilDestination.Config
-            config = R.string.nav_subscriptions
         }
     }
 

@@ -40,18 +40,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val PROVIDE_URL = "com.github.metacubex.clash.action.PROVIDE_URL"
+private val providerActions = listOf("com.github.metacubex.clash.meta", "com.github.metacubex.clash.alpha",
+    "com.github.metacubex.clash").map { "$it.action.PROVIDE_URL" }
 
 internal fun Uri.subscription(name: String? = null): ConfigDocument? {
     val link = scheme in setOf("clash", "clashmeta") && host == "install-config"
     val url = if (link) getQueryParameter("url") ?: getQueryParameter("src") ?: return null else toString()
+    val interval = if (link) getQueryParameter("update-interval") else null
+    val minutes = interval.orEmpty().minutesOrNull() ?: return null
+    if (link && getQueryParameter("type")?.lowercase() !in setOf(null, "url", "file")) return null
     val address = url.toUri()
-    if (address.scheme !in setOf("https", "http") || address.host.isNullOrBlank()) return null
+    val file = link && getQueryParameter("type").equals("file", true)
+    if (file) {
+        if (address.scheme != "content" || address.authority.isNullOrBlank()) return null
+    } else if (address.scheme !in setOf("https", "http") || address.host.isNullOrBlank()) return null
     val title = if (link) getQueryParameter("name") else name
     val type = if (link) getQueryParameter("core") else null
     val core = if (type == null) CoreType.Mihomo else CoreType.entries.find { it.directoryName == type } ?: return null
     return ConfigDocument(name = title?.takeIf(String::isNotBlank) ?: address.host.orEmpty(),
-        targetCore = core, source = ConfigSource(url))
+        targetCore = core, source = ConfigSource(if (file) "" else url, minutes, useServerInterval = interval == null))
 }
 
 internal fun Context.decodeCode(uri: Uri): ConfigDocument? {
@@ -110,7 +117,14 @@ internal fun SubscriptionImport(onResult: (ConfigDocument) -> Unit) {
     }
     val pm = context.packageManager
     val camera = remember(pm) { Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(pm) != null }
-    val providers = remember(pm) { pm.queryIntentActivities(Intent(PROVIDE_URL), 0).filter { it.activityInfo.exported } }
+    val providers = remember(pm) {
+        providerActions.flatMap { action ->
+            pm.queryIntentActivities(Intent(action), 0).filter { it.activityInfo.exported }.map { entry ->
+                val intent = Intent(action).setClassName(entry.activityInfo.packageName, entry.activityInfo.name)
+                entry.loadLabel(pm).toString() to intent
+            }
+        }.distinctBy { it.second.component }
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (camera) TextButton(enabled = !reading, onClick = {
             val directory = File(context.cacheDir, "qr").apply { mkdirs() }
@@ -127,9 +141,15 @@ internal fun SubscriptionImport(onResult: (ConfigDocument) -> Unit) {
         TextButton(enabled = !reading, onClick = { image.launch(arrayOf("image/*")) }) {
             Text(stringResource(R.string.qr_image))
         }
-        for (entry in providers) TextButton(enabled = !reading, onClick = {
-            provider.launch(Intent(PROVIDE_URL).setClassName(entry.activityInfo.packageName, entry.activityInfo.name))
-        }) { Text(entry.loadLabel(pm).toString()) }
+        for ((title, intent) in providers) TextButton(enabled = !reading, onClick = {
+            try {
+                provider.launch(intent)
+            } catch (_: android.content.ActivityNotFoundException) {
+                invalid = true
+            } catch (_: SecurityException) {
+                invalid = true
+            }
+        }) { Text(title) }
     }
     if (reading) LinearProgressIndicator()
     if (invalid) Text(stringResource(R.string.qr_invalid), color = MaterialTheme.colorScheme.error)
