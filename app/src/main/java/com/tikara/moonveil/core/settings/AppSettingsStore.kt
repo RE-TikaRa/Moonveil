@@ -9,6 +9,8 @@ import com.tikara.moonveil.core.access.AccessMode
 import com.tikara.moonveil.core.access.AppAccessStore
 import com.tikara.moonveil.core.access.AppSort
 import com.tikara.moonveil.core.config.mihomoFields
+import com.tikara.moonveil.core.runtime.RuntimeMonitor
+import com.tikara.moonveil.core.runtime.RuntimeUpdate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
@@ -218,15 +220,19 @@ class AppSettingsStore(
     }
 
     suspend fun setMihomo(changes: Map<String, String?>) {
+        var changed = false
         dataStore.edit { preferences ->
             changes.forEach { (path, value) ->
                 val key = overrides.getValue(path)
+                if (preferences[key] == value) return@forEach
+                changed = true
                 if (value == null) preferences.remove(key) else {
                     mihomoFields.getValue(path).parse(value)
                     preferences[key] = value
                 }
             }
         }
+        if (changed) RuntimeMonitor.updates.emit(RuntimeUpdate.Overrides)
     }
 
     suspend fun setTheme(theme: String, dynamicColor: Boolean) {

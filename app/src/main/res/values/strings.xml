@@ -507,7 +507,7 @@
     <string name="system_proxy_description">向 VPN 网络提供本地 HTTP 或混合代理端口。遵循系统代理的应用可使用此设置。</string>
     <string name="tun_stack">TUN 协议栈</string>
     <string name="tun_stack_description">Mihomo 使用所选协议栈。其他核心使用自身支持的 Android 协议栈。</string>
-    <string name="override_scope">仅影响 Mihomo，下次连接或重载时生效。</string>
+    <string name="override_scope">保存后自动应用到正在运行的 Mihomo。</string>
     <string name="overrides_reset">已重置%1$s</string>
     <string name="undo">撤销</string>
     <string name="show_all_settings">没有匹配项，显示全部设置</string>

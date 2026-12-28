@@ -50,15 +50,19 @@ internal class MihomoRuntime(private val service: android.net.VpnService? = null
         manager.registerBestMatchingNetworkCallback(request, callback, Handler(Looper.getMainLooper()))
     }
 
+    fun applyConfig(configurationPath: String) {
+        val home = requireNotNull(File(configurationPath).parent)
+        val result = NativeCore.start(home, configurationPath, protector?.name.orEmpty())
+        check(result == 0) { "Mihomo 加载配置失败 · $result" }
+    }
+
     override suspend fun start(configurationPath: String, tun: TunConfiguration?) {
         check(!started)
         current.value = CoreState.Starting
         try {
-            val home = requireNotNull(File(configurationPath).parent)
             if (tun != null) protector = SocketProtector(requireNotNull(service))
             connectivity?.let(::observeDns)
-            val result = NativeCore.start(home, configurationPath, protector?.name.orEmpty())
-            check(result == 0) { "Mihomo 启动失败 · $result" }
+            applyConfig(configurationPath)
             started = true
             if (tun != null) {
                 // sing-tun takes ownership of the descriptor and closes it with the listener.

@@ -2,6 +2,7 @@ package com.tikara.moonveil.core.runtime
 
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.model.CoreStatistics
+import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.model.LogEntry
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -18,6 +19,7 @@ data class RuntimeStatus(
 )
 
 internal sealed interface RuntimeUpdate {
+    data object Overrides : RuntimeUpdate
     data class Profile(val id: String, val revision: Long, val previous: CoreSession? = null) : RuntimeUpdate
     data class Resource(val id: String) : RuntimeUpdate
     class Restore(val previous: CoreSession, val revision: Long?) : RuntimeUpdate {
@@ -40,6 +42,7 @@ internal sealed interface RuntimeUpdate {
     }
 
     fun revisionFor(session: CoreSession): Long? = when (this) {
+        Overrides -> session.revision.takeIf { session.coreType == CoreType.Mihomo }
         is Profile -> revision.takeIf {
             if (previous != null) session === previous else session.profileId == id && it > session.revision
         }

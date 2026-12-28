@@ -44,6 +44,9 @@ data class CoreSession(
     val profileId get() = request.profileId
     val tunEnabled get() = request.tunEnabled
 
+    internal fun canReload(next: CoreSession) = coreType == CoreType.Mihomo && next.coreType == coreType &&
+        tunEnabled == next.tunEnabled && (!tunEnabled || policy == next.policy && (!policy.systemProxy || localProxies == next.localProxies))
+
     internal fun selectionKey(tag: String) = outboundIds[tag] ?: tag
 
     internal fun selected(group: ProxyGroup, selections: Map<String, String>): String? {

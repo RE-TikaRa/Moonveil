@@ -85,7 +85,15 @@ class VpnStackTest {
                     store.setVpn(true, false, false, stack)
                     app.startForegroundService(MoonveilVpnService.startIntent(app, StartRequest(document.id, true)))
                     withTimeout(15000) { RuntimeMonitor.status.first { it.session?.policy?.tunStack == stack } }
-                    connectivity.awaitVpn(previousNetwork)
+                    val network = connectivity.awaitVpn(previousNetwork)
+                    val before = RuntimeMonitor.status.value
+                    app.startService(MoonveilVpnService.reloadIntent(app))
+                    val reloaded = withTimeout(15000) {
+                        RuntimeMonitor.status.first { it.error != null || it.session != null && it.session !== before.session }
+                    }
+                    assertNull(reloaded.error)
+                    assertEquals(before.startedAt, reloaded.startedAt)
+                    assertEquals(network, connectivity.activeNetwork)
                     val response = executor.submit {
                         server.soTimeout = 30000
                         server.accept().use { client ->

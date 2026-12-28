@@ -507,7 +507,7 @@
     <string name="meta_age_private">Private key</string>
     <string name="meta_age_public">Public key</string>
     <string name="meta_age_copy">Copy</string>
-    <string name="override_scope">Applies to Mihomo on the next connection or reload.</string>
+    <string name="override_scope">Saved changes apply to the running Mihomo session.</string>
     <string name="overrides_reset">Reset %1$s</string>
     <string name="undo">Undo</string>
     <string name="show_all_settings">No matches. Show all settings</string>

@@ -51,6 +51,8 @@ import com.tikara.moonveil.core.config.metaSections
 import com.tikara.moonveil.core.config.mihomoFields
 import com.tikara.moonveil.core.config.overrideSections
 import com.tikara.moonveil.core.settings.AppSettingsViewModel
+import com.tikara.moonveil.core.runtime.RuntimeMonitor
+import com.tikara.moonveil.core.model.CoreType
 import kotlinx.coroutines.launch
 
 @Composable
@@ -59,6 +61,7 @@ internal fun MihomoOverrideScreen(
 ) {
     val settings = model.settings.collectAsStateWithLifecycle().value ?: return
     val error by model.error.collectAsStateWithLifecycle()
+    val runtime by RuntimeMonitor.status.collectAsStateWithLifecycle()
     val values = settings.mihomo
     val sections = if (meta) metaSections else overrideSections
     val resources = LocalResources.current
@@ -73,6 +76,9 @@ internal fun MihomoOverrideScreen(
 
     Column(Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal = 16.dp)) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (runtime.session?.coreType == CoreType.Mihomo) {
+            runtime.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
         if (field != null) {
             FieldEditor(field, values[field.path], { editing = null }) {
                 model.setMihomo(mapOf(field.path to it)) { editing = null }

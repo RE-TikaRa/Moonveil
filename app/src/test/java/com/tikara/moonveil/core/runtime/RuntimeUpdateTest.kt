@@ -16,6 +16,17 @@ class RuntimeUpdateTest {
     )
 
     @Test
+    fun overridesReloadOnlyMihomoAndKeepMatchingVpnInterfaces() {
+        val active = session.copy(coreType = CoreType.Mihomo)
+        assertEquals(active.revision, RuntimeUpdate.Overrides.revisionFor(active))
+        assertNull(RuntimeUpdate.Overrides.revisionFor(session))
+        assertTrue(active.canReload(active.copy(revision = 5)))
+        assertFalse(active.canReload(active.copy(policy = active.policy.copy(tunStack = "mixed"))))
+        assertFalse(active.canReload(active.copy(request = StartRequest("active", false))))
+        assertFalse(active.canReload(session))
+    }
+
+    @Test
     fun downloadedContentOnlyReloadsItsConsumers() {
         assertEquals(5L, RuntimeUpdate.Profile("active", 5).revisionFor(session))
         assertNull(RuntimeUpdate.Profile("active", 4).revisionFor(session))

@@ -15,6 +15,7 @@ import com.tikara.moonveil.core.config.PlatformNetworkPolicy
 import com.tikara.moonveil.core.diagnostics.OperationReport
 import com.tikara.moonveil.core.engine.CoreRuntime
 import com.tikara.moonveil.core.engine.CoreRuntimeFactory
+import com.tikara.moonveil.core.engine.MihomoRuntime
 import com.tikara.moonveil.core.engine.TunConfiguration
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.model.CoreType
@@ -244,10 +245,18 @@ class MoonveilVpnService : VpnService() {
         val candidate = pipeline.generate(request, selections, revision)
         report.data.put("core", candidate.coreType.name).put("revision", candidate.revision)
         try {
-            report.stage = "stopPrevious"
-            stopRuntime()
-            report.stage = "start"
-            startRuntime(candidate, selections)
+            val engine = runtime
+            if (engine is MihomoRuntime && previous != null && previous.canReload(candidate)) {
+                report.stage = "reload"
+                stopMonitoring()
+                engine.applyConfig(candidate.configurationPath)
+                monitor(engine, candidate, selections, RuntimeMonitor.status.value.startedAt)
+            } else {
+                report.stage = "stopPrevious"
+                stopRuntime()
+                report.stage = "start"
+                startRuntime(candidate, selections)
+            }
             report.stage = "saveRequest"
             sessionStore.save(request)
         } catch (error: Exception) {
@@ -276,6 +285,10 @@ class MoonveilVpnService : VpnService() {
         runtime = engine
         if (session.tunEnabled) tunnel = establishTun(session)
         engine.start(session.configurationPath, tunnel)
+        monitor(engine, session, selections, System.currentTimeMillis())
+    }
+
+    private suspend fun monitor(engine: CoreRuntime, session: CoreSession, selections: Map<String, String>, startedAt: Long?) {
         if (session.coreType != CoreType.Xray) {
             val controller = session.clash()
             // Mihomo starts its HTTP listener asynchronously after parsing the configuration.
@@ -321,7 +334,7 @@ class MoonveilVpnService : VpnService() {
         val state = engine.state.value
         check(state is CoreState.Running) { "核心未进入运行状态" }
         active = session
-        RuntimeMonitor.publish(RuntimeStatus(state, session, System.currentTimeMillis()))
+        RuntimeMonitor.publish(RuntimeStatus(state, session, startedAt))
         RuntimeLog.append("info", "${state.version} · ${session.name} · #${session.revision}")
         watcher = serviceScope.launch {
             val failure = engine.state.first { it is CoreState.Failed } as CoreState.Failed
@@ -358,12 +371,16 @@ class MoonveilVpnService : VpnService() {
         }
     }
 
-    private fun stopRuntime() {
+    private fun stopMonitoring() {
         watcher?.cancel()
         watcher = null
         val stream = logs
         logs = null
         stream?.disconnect()
+    }
+
+    private fun stopRuntime() {
+        stopMonitoring()
         try {
             runtime?.stop()
         } finally {
