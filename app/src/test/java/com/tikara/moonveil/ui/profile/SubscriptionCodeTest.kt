@@ -15,13 +15,16 @@ class SubscriptionCodeTest {
     fun decodedLinksKeepTheSubscriptionUrlAndCore() {
         val url = "https://example.org/config?x=a+b&v=甜%20茶&z=a%26b#note"
         val name = "配置 A & B + 🌙"
-        for (core in CoreType.entries) {
-            val matrix = subscriptionCode(name, url, core.directoryName)
+        fun decode(matrix: com.google.zxing.common.BitMatrix): String {
             val pixels = IntArray(matrix.width * matrix.height) {
                 if (matrix[it % matrix.width, it / matrix.width]) 0xff000000.toInt() else -1
             }
             val image = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(matrix.width, matrix.height, pixels)))
-            val link = URI(QRCodeReader().decode(image).text)
+            return QRCodeReader().decode(image).text
+        }
+        for (core in CoreType.entries) {
+            assertEquals(url, decode(subscriptionCode(name, url, core.directoryName, raw = true)))
+            val link = URI(decode(subscriptionCode(name, url, core.directoryName)))
             assertEquals("clash", link.scheme)
             assertEquals("install-config", link.host)
             val query = link.rawQuery.split("&").associate {

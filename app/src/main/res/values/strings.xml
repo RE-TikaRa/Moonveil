@@ -384,6 +384,9 @@
     <string name="qr_invalid">未能读取有效的订阅地址，请检查二维码或来源应用。</string>
     <string name="share_qr">订阅二维码</string>
     <string name="qr_too_long">链接过长，无法生成二维码。</string>
+    <string name="qr_import">导入链接</string>
+    <string name="qr_raw">原始地址</string>
+    <string name="provider_details">%1$s 的应用信息</string>
     <string name="user_agent">User-Agent</string>
     <string name="update_through_proxy">通过当前代理更新</string>
     <string name="edit_source">编辑来源</string>

@@ -384,6 +384,9 @@
     <string name="qr_invalid">Could not read a subscription URL. Check the code or source app.</string>
     <string name="share_qr">Subscription QR code</string>
     <string name="qr_too_long">This link is too long for a QR code.</string>
+    <string name="qr_import">Import link</string>
+    <string name="qr_raw">Raw URL</string>
+    <string name="provider_details">App info for %1$s</string>
     <string name="user_agent">User-Agent</string>
     <string name="update_through_proxy">Update through the active proxy</string>
     <string name="edit_source">Edit source</string>

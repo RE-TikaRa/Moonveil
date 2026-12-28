@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -29,6 +30,7 @@ import com.tikara.moonveil.core.runtime.RuntimeStatus
 import com.tikara.moonveil.core.runtime.StartRequest
 import com.tikara.moonveil.ui.diagnostics.StartupNotice
 import com.tikara.moonveil.ui.profile.AddProfileSheet
+import com.tikara.moonveil.ui.profile.SubscriptionImport
 import com.tikara.moonveil.ui.theme.MoonveilTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,6 +160,17 @@ class HomeInteractionTest {
         compose.setContent { Screen(listOf(alpha), status = RuntimeStatus(CoreState.Starting)) }
         compose.onNodeWithText(app.getString(R.string.home_connecting)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.home_connect)).assertDoesNotExist()
+    }
+
+    @Test
+    fun externalSourceReturnsAnEditableSubscription() {
+        var received by mutableStateOf<ConfigDocument?>(null)
+        compose.setContent { MoonveilTheme { SubscriptionImport { received = it } } }
+        compose.onNodeWithContentDescription(app.getString(R.string.provider_details, "Example Source")).assertIsDisplayed()
+        compose.onNodeWithText("Example Source").performClick()
+        compose.waitUntil(10000) { received != null }
+        assertEquals("External", received?.name)
+        assertEquals("https://example.org/subscription", received?.source?.location)
     }
 
     @Test

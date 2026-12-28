@@ -10,6 +10,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -142,15 +147,23 @@ internal fun SubscriptionImport(onResult: (ConfigDocument) -> Unit) {
         TextButton(enabled = !reading, onClick = { cameraError = null; image.launch(arrayOf("image/*")) }) {
             Text(stringResource(R.string.qr_image))
         }
-        for ((title, intent) in providers) TextButton(enabled = !reading, onClick = {
-            try {
-                provider.launch(intent)
-            } catch (_: android.content.ActivityNotFoundException) {
-                invalid = true
-            } catch (_: SecurityException) {
-                invalid = true
+        for ((title, intent) in providers) Row {
+            TextButton(enabled = !reading, onClick = {
+                try {
+                    provider.launch(intent)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    invalid = true
+                } catch (_: SecurityException) {
+                    invalid = true
+                }
+            }) { Text(title) }
+            IconButton(onClick = {
+                val target = Uri.fromParts("package", requireNotNull(intent.component).packageName, null)
+                context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, target))
+            }) {
+                Icon(Icons.Filled.Info, stringResource(R.string.provider_details, title))
             }
-        }) { Text(title) }
+        }
     }
     if (reading) LinearProgressIndicator()
     cameraError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
