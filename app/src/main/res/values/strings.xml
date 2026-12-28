@@ -93,10 +93,9 @@
     <string name="settings_auto_start_title">开机启动</string>
     <string name="settings_network_title">网络设置</string>
     <string name="settings_dns_title">DNS 设置</string>
-    <string name="dns_summary">跨核心默认值、Mihomo 分流和当前生效的 DNS</string>
+    <string name="dns_summary">跨核心默认值和当前生效的 DNS</string>
     <string name="dns_active">当前生效 · %1$s · 分流策略 %2$d 条</string>
-    <string name="dns_overrides">Mihomo DNS 复写</string>
-    <string name="settings_dns_description">替换原生配置的 DNS。下方 Mihomo 复写优先，其他核心重连后生效。</string>
+    <string name="settings_dns_description">替换原生配置的 DNS。Mihomo 优先使用复写设置，其他核心重连后生效。</string>
     <string name="settings_access_title">应用分流</string>
     <string name="access_package">包名</string>
     <string name="access_installed">安装时间</string>

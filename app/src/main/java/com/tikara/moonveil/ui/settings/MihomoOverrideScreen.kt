@@ -59,34 +59,26 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun MihomoOverrideScreen(
     padding: PaddingValues, model: AppSettingsViewModel, meta: Boolean, search: String,
-    dnsOnly: Boolean = false, back: () -> Unit,
+    back: () -> Unit,
 ) {
     val settings = model.settings.collectAsStateWithLifecycle().value ?: return
     val error by model.error.collectAsStateWithLifecycle()
     val runtime by RuntimeMonitor.status.collectAsStateWithLifecycle()
     val values = settings.mihomo
-    val sections = when {
-        meta -> metaSections
-        dnsOnly -> overrideSections.filterKeys { it == R.string.override_dns }
-        else -> overrideSections
-    }
+    val sections = if (meta) metaSections else overrideSections
     val resources = LocalResources.current
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf(search) }
-    val title = stringResource(when {
-        meta -> R.string.mihomo_meta_settings
-        dnsOnly -> R.string.settings_dns_title
-        else -> R.string.mihomo_override_settings
-    })
+    val title = stringResource(if (meta) R.string.mihomo_meta_settings else R.string.mihomo_override_settings)
     val field = editing?.let { mihomoFields[it] }
     BackHandler { if (editing != null) editing = null else back() }
 
     Column(Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal = 16.dp)) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (dnsOnly || runtime.session?.coreType == CoreType.Mihomo) {
+        if (runtime.session?.coreType == CoreType.Mihomo) {
             runtime.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
         if (field != null) {
@@ -115,27 +107,13 @@ internal fun MihomoOverrideScreen(
         LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
             item { Text(title, style = MaterialTheme.typography.headlineSmall) }
-            if (!dnsOnly) item { Text(stringResource(R.string.override_scope), style = MaterialTheme.typography.bodyMedium) }
+            item { Text(stringResource(R.string.override_scope), style = MaterialTheme.typography.bodyMedium) }
             item {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text(stringResource(R.string.settings_search)) })
             }
             val term = query.trim().takeUnless { it.equals(title, true) }.orEmpty()
             var found = false
-            if (dnsOnly) {
-                runtime.session?.dns?.let { dns ->
-                    item {
-                        ListItem(supportingContent = {
-                            Text(dns.servers.joinToString(" · "), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        }) { Text(stringResource(R.string.dns_active, dns.mode, dns.policies)) }
-                    }
-                }
-                if (listOf(R.string.settings_dns_enabled, R.string.settings_dns_nameserver, R.string.settings_dns_mode,
-                        R.string.dns_summary).any { resources.getString(it).contains(term, true) }) {
-                    found = true
-                    item { SharedDns(model) }
-                }
-            }
             for ((section, fields) in sections) {
                 val filtered = fields.filter {
                     resources.getString(section).contains(term, true) || resources.getString(it.label).contains(term, true) ||
@@ -143,7 +121,7 @@ internal fun MihomoOverrideScreen(
                 }
                 if (filtered.isEmpty()) continue
                 found = true
-                item { Text(stringResource(if (dnsOnly) R.string.dns_overrides else section), style = MaterialTheme.typography.titleMedium) }
+                item { Text(stringResource(section), style = MaterialTheme.typography.titleMedium) }
                 items(filtered, key = { it.path }) { option ->
                     val enabled = when (section) {
                         R.string.override_dns -> option.path == "dns.enable" || values["dns.enable"] != "false"
@@ -193,13 +171,26 @@ internal fun MihomoOverrideScreen(
 }
 
 @Composable
-private fun SharedDns(model: AppSettingsViewModel) {
+internal fun DnsSettingsScreen(padding: PaddingValues, model: AppSettingsViewModel, back: () -> Unit) {
     val settings = model.settings.collectAsStateWithLifecycle().value ?: return
+    val runtime by RuntimeMonitor.status.collectAsStateWithLifecycle()
+    val error by model.error.collectAsStateWithLifecycle()
+    BackHandler(onBack = back)
     var enabled by rememberSaveable(settings.dnsEnabled) { mutableStateOf(settings.dnsEnabled) }
     var mode by rememberSaveable(settings.dnsMode) { mutableStateOf(settings.dnsMode) }
     var servers by rememberSaveable(settings.dnsNameserver) { mutableStateOf(settings.dnsNameserver) }
     val changed = enabled != settings.dnsEnabled || mode != settings.dnsMode || servers.trim() != settings.dnsNameserver
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = back) { Text(stringResource(R.string.settings_title)) }
+        Text(stringResource(R.string.settings_dns_title), style = MaterialTheme.typography.headlineSmall)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        runtime.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        runtime.session?.dns?.let { dns ->
+            ListItem(supportingContent = {
+                Text(dns.servers.joinToString(" · "), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }) { Text(stringResource(R.string.dns_active, dns.mode, dns.policies)) }
+        }
         ListItem(supportingContent = { Text(stringResource(R.string.settings_dns_description)) },
             trailingContent = { Switch(enabled, { enabled = it }) }
         ) { Text(stringResource(R.string.settings_dns_enabled)) }

@@ -33,19 +33,21 @@ class OverrideInteractionTest {
     })
 
     @Test
-    fun dnsPageOffersSharedDefaultsAndMihomoPolicies() {
+    fun dnsPageKeepsSharedDefaultsSeparateFromMihomoOverrides() {
         val model = AppSettingsViewModel(store)
-        compose.setContent { MoonveilTheme { MihomoOverrideScreen(PaddingValues(), model, false, "", dnsOnly = true) {} } }
+        compose.setContent { MoonveilTheme { DnsSettingsScreen(PaddingValues(), model) {} } }
         compose.onNodeWithText(app.getString(R.string.settings_dns_enabled)).assertExists()
-        compose.onNodeWithText(app.getString(R.string.settings_search)).performTextReplacement("nameserver-policy")
-        compose.onNodeWithText(app.getString(R.string.override_nameserver_policy)).assertExists()
-        compose.onNodeWithText(app.getString(R.string.override_http_port)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.override_nameserver_policy)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.clear_override)).assertDoesNotExist()
     }
 
     @Test
     fun policyEditorRejectsBrokenLinesAndSavesOnlyTheSelectedField() {
         val model = AppSettingsViewModel(store)
-        compose.setContent { MoonveilTheme { MihomoOverrideScreen(PaddingValues(), model, false, "nameserver-policy") {} } }
+        compose.setContent { MoonveilTheme { SettingsScreen(PaddingValues(), model) } }
+        compose.onNodeWithText(app.getString(R.string.settings_search)).performTextReplacement("nameserver-policy")
+        compose.onNodeWithText(app.getString(R.string.settings_dns_title)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.mihomo_override_settings)).performClick()
         compose.onNodeWithText(app.getString(R.string.override_nameserver_policy)).performClick()
         val input = compose.onNode(hasSetTextAction())
         val save = compose.onNodeWithText(app.getString(R.string.profile_save))

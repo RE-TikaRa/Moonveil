@@ -153,8 +153,12 @@ fun SettingsScreen(innerPadding: PaddingValues, viewModel: AppSettingsViewModel)
         NetworkSettingsScreen(innerPadding, viewModel) { page = null }
         return
     }
-    if (page == "override" || page == "meta" || page == "dns") {
-        MihomoOverrideScreen(innerPadding, viewModel, page == "meta", query, dnsOnly = page == "dns") { page = null }
+    if (page == "dns") {
+        DnsSettingsScreen(innerPadding, viewModel) { page = null }
+        return
+    }
+    if (page == "override" || page == "meta") {
+        MihomoOverrideScreen(innerPadding, viewModel, page == "meta", query) { page = null }
         return
     }
     val error by viewModel.error.collectAsStateWithLifecycle()
@@ -224,8 +228,7 @@ fun SettingsScreen(innerPadding: PaddingValues, viewModel: AppSettingsViewModel)
             Triple("meta", R.string.mihomo_meta_settings, R.string.mihomo_meta_description),
         )) {
             val fields = when (key) {
-                "override" -> overrideSections - R.string.override_dns
-                "dns" -> overrideSections.filterKeys { it == R.string.override_dns }
+                "override" -> overrideSections
                 "meta" -> metaSections
                 else -> emptyMap()
             }
