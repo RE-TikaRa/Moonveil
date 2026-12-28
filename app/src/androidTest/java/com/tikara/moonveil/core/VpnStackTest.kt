@@ -75,6 +75,7 @@ class VpnStackTest {
                 routeRules = listOf(RouteRule(name = "Test", condition = RouteCondition.All(listOf(
                     RouteCondition.Port(80), RouteCondition.Package(app.packageName),
                 )), action = RouteAction.Outbound(outbound.id)),
+                    RouteRule(name = "Local HTTP", condition = RouteCondition.Port(server.localPort), action = RouteAction.Direct),
                     RouteRule(name = "Block", action = RouteAction.Block))))
             val executor = Executors.newSingleThreadExecutor()
             try {
@@ -82,11 +83,14 @@ class VpnStackTest {
                 for (stack in stacks) {
                     val connectivity = app.getSystemService(ConnectivityManager::class.java)
                     val previousNetwork = connectivity.activeNetwork
-                    store.setVpn(true, false, false, stack)
+                    val systemProxy = stack == "gvisor" || stack == "mixed"
+                    store.setVpn(true, false, systemProxy, stack)
                     app.startForegroundService(MoonveilVpnService.startIntent(app, StartRequest(document.id, true)))
                     withTimeout(15000) { RuntimeMonitor.status.first { it.session?.policy?.tunStack == stack } }
                     val network = connectivity.awaitVpn(previousNetwork)
                     val before = RuntimeMonitor.status.value
+                    val proxy = connectivity.getLinkProperties(network)?.httpProxy
+                    assertEquals(systemProxy, proxy != null)
                     app.startService(MoonveilVpnService.reloadIntent(app))
                     val reloaded = withTimeout(15000) {
                         RuntimeMonitor.status.first { it.error != null || it.session != null && it.session !== before.session }
@@ -94,6 +98,25 @@ class VpnStackTest {
                     assertNull(reloaded.error)
                     assertEquals(before.startedAt, reloaded.startedAt)
                     assertEquals(network, connectivity.activeNetwork)
+                    if (proxy != null) {
+                        assertEquals("127.0.0.1", proxy.host)
+                        assertEquals(proxy.port, connectivity.getLinkProperties(network)?.httpProxy?.port)
+                        assertEquals(emptyList<Any>(), requireNotNull(reloaded.session).localProxies)
+                        val endpoint = "127.0.0.1:${server.localPort}"
+                        Socket(proxy.host, proxy.port).use { client ->
+                            client.soTimeout = 5000
+                            client.getOutputStream().write("CONNECT $endpoint HTTP/1.1\r\nHost: $endpoint\r\n\r\n".encodeToByteArray())
+                            val input = client.getInputStream().bufferedReader()
+                            check(input.readLine().contains("200"))
+                            while (!input.readLine().isNullOrEmpty()) {}
+                            client.getOutputStream().write(42)
+                            server.soTimeout = 5000
+                            server.accept().use { peer ->
+                                peer.soTimeout = 5000
+                                assertEquals(42, peer.getInputStream().read())
+                            }
+                        }
+                    }
                     val response = executor.submit {
                         server.soTimeout = 30000
                         server.accept().use { client ->

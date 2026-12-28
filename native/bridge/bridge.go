@@ -35,6 +35,7 @@ import (
 	"github.com/metacubex/mihomo/hub/route"
 	"github.com/metacubex/mihomo/listener"
 	LC "github.com/metacubex/mihomo/listener/config"
+	"github.com/metacubex/mihomo/listener/http"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	"github.com/metacubex/mihomo/tunnel"
 	"github.com/metacubex/mihomo/tunnel/statistic"
@@ -42,6 +43,7 @@ import (
 
 var tunLock sync.Mutex
 var tunCloser io.Closer
+var systemProxy *http.Listener
 
 func init() {
 	route.SwitchProxiesCallback = func(group, _ string) {
@@ -184,6 +186,25 @@ func moonveilSetMode(name *C.char) C.int {
 	}
 	tunnel.SetMode(mode)
 	return 0
+}
+
+//export moonveilSystemProxy
+func moonveilSystemProxy(enabled C.int) C.int {
+	if enabled == 0 {
+		if systemProxy != nil {
+			_ = systemProxy.Close()
+			systemProxy = nil
+		}
+		return 0
+	}
+	if systemProxy == nil {
+		proxy, err := http.NewWithAuthenticate("127.0.0.1:0", tunnel.Tunnel, false)
+		if err != nil {
+			return 0
+		}
+		systemProxy = proxy
+	}
+	return C.int(netip.MustParseAddrPort(systemProxy.Address()).Port())
 }
 
 //export moonveilStop

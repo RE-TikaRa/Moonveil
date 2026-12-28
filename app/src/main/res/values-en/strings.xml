@@ -435,7 +435,7 @@
     <string name="allow_bypass">Allow apps to bypass VPN</string>
     <string name="allow_bypass_description">Allow apps to explicitly bind to another network and bypass this VPN.</string>
     <string name="system_proxy">Set system HTTP proxy</string>
-    <string name="system_proxy_description">Advertise a local HTTP or mixed proxy on the VPN network for apps that follow system proxy settings.</string>
+    <string name="system_proxy_description">Mihomo opens a dedicated local HTTP port. Other cores require a local HTTP or mixed listener.</string>
     <string name="tun_stack">TUN network stack</string>
     <string name="tun_stack_description">Mihomo uses the selected stack. Other cores use their supported Android network stacks.</string>
     <string name="mihomo_override_settings">Mihomo overrides</string>

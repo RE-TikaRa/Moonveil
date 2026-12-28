@@ -10,6 +10,7 @@ import android.os.Looper
 import com.tikara.moonveil.BuildConfig
 import com.tikara.moonveil.core.clash.NativeCore
 import com.tikara.moonveil.core.model.CoreState
+import com.tikara.moonveil.core.runtime.LocalProxy
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +51,12 @@ internal class MihomoRuntime(private val service: android.net.VpnService? = null
         manager.registerBestMatchingNetworkCallback(request, callback, Handler(Looper.getMainLooper()))
     }
 
+    fun openSystemProxy(): LocalProxy {
+        val port = NativeCore.systemProxy(true)
+        check(port > 0) { "无法启动 VPN 系统代理端口" }
+        return LocalProxy("127.0.0.1", port, socks = false)
+    }
+
     fun applyConfig(configurationPath: String) {
         val home = requireNotNull(File(configurationPath).parent)
         val result = NativeCore.start(home, configurationPath, protector?.name.orEmpty())
@@ -84,6 +91,7 @@ internal class MihomoRuntime(private val service: android.net.VpnService? = null
             connectivity?.unregisterNetworkCallback(it)
             NativeCore.systemDns("")
         }
+        NativeCore.systemProxy(false)
         if (started) NativeCore.stop()
         protector?.close()
         protector = null

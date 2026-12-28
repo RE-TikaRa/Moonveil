@@ -16,6 +16,7 @@ object NativeCore {
     fun convert(links: ByteArray) = call { nativeConvert(links) }
     fun verifyGeo(path: String, kind: String) = call { nativeVerifyGeo(path, kind) }
     fun systemDns(servers: String) = worker.execute { nativeSystemDns(servers) }
+    fun systemProxy(enabled: Boolean) = call { nativeSystemProxy(enabled) }
     fun setMode(mode: String) = call { nativeSetMode(mode) }
     fun stop() = call { nativeStop() }
     fun startTun(fd: Int, stack: String, gateway: String, dns: String) = call { nativeStartTun(fd, stack, gateway, dns) }
@@ -27,6 +28,8 @@ object NativeCore {
     private external fun nativeVerifyGeo(path: String, kind: String): Boolean
 
     private external fun nativeSystemDns(servers: String)
+
+    private external fun nativeSystemProxy(enabled: Boolean): Int
 
     private external fun nativeSetMode(mode: String): Boolean
 

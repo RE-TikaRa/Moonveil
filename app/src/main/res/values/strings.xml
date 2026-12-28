@@ -504,7 +504,7 @@
     <string name="allow_bypass">允许应用绕过 VPN</string>
     <string name="allow_bypass_description">允许应用显式绑定其他网络并绕过此 VPN。</string>
     <string name="system_proxy">设置系统 HTTP 代理</string>
-    <string name="system_proxy_description">向 VPN 网络提供本地 HTTP 或混合代理端口。遵循系统代理的应用可使用此设置。</string>
+    <string name="system_proxy_description">Mihomo 会单独开启本机 HTTP 端口，其他核心需要配置本机 HTTP 或混合入站。</string>
     <string name="tun_stack">TUN 协议栈</string>
     <string name="tun_stack_description">Mihomo 使用所选协议栈。其他核心使用自身支持的 Android 协议栈。</string>
     <string name="override_scope">保存后自动应用到正在运行的 Mihomo。</string>

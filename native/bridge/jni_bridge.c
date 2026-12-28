@@ -87,6 +87,11 @@ JNIEXPORT jboolean JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_native
     return result == 0;
 }
 
+JNIEXPORT jint JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeSystemProxy(
+    JNIEnv *env, jobject self, jboolean enabled) {
+    return moonveilSystemProxy(enabled);
+}
+
 JNIEXPORT void JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeStop(
     JNIEnv *env, jclass klass) {
     moonveilStop();

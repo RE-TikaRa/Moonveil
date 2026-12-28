@@ -283,7 +283,7 @@ class MoonveilVpnService : VpnService() {
     private suspend fun startRuntime(session: CoreSession, selections: Map<String, String>) {
         val engine = CoreRuntimeFactory(this).create(session.coreType)
         runtime = engine
-        if (session.tunEnabled) tunnel = establishTun(session)
+        if (session.tunEnabled) tunnel = establishTun(session, engine)
         engine.start(session.configurationPath, tunnel)
         monitor(engine, session, selections, System.currentTimeMillis())
     }
@@ -392,14 +392,16 @@ class MoonveilVpnService : VpnService() {
         }
     }
 
-    private fun establishTun(session: CoreSession): TunConfiguration {
+    private fun establishTun(session: CoreSession, engine: CoreRuntime): TunConfiguration {
         val policy = session.policy
         val builder = Builder().setSession(getString(R.string.app_name)).setMtu(9000).setMetered(false)
             .setConfigureIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         if (policy.allowBypass) builder.allowBypass()
-        if (policy.systemProxy) session.localProxies.firstOrNull { !it.socks }?.let { proxy ->
-            val excluded = if (policy.localNetworkBypass) listOf("localhost", "*.local", "127.*", "10.*", "172.16.*",
-                "172.17.*", "172.18.*", "172.19.*", "172.2*", "172.30.*", "172.31.*", "192.168.*") else emptyList()
+        if (policy.systemProxy) {
+            val proxy = if (engine is MihomoRuntime) engine.openSystemProxy()
+                else requireNotNull(session.localProxies.firstOrNull { !it.socks }) { "系统代理需要本机 HTTP 或混合入站" }
+            val excluded = if (policy.localNetworkBypass) listOf("localhost", "*.local", "127.*", "10.*", "192.168.*", "169.254.*") +
+                (16..31).map { "172.$it.*" } else emptyList()
             builder.setHttpProxy(android.net.ProxyInfo.buildDirectProxy(proxy.host, proxy.port, excluded))
         }
         for (prefix in policy.tunAddresses) {
