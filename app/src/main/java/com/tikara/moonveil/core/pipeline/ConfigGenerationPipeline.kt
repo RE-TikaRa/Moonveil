@@ -283,6 +283,13 @@ class ConfigGenerationPipeline(context: Context) {
             outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors,
             resourceIds = context.resourceFiles.keys, defaultMode = config.optString("mode", "rule"),
             dns = if (core == CoreType.Mihomo) config.dnsSummary() else null,
+            subtitlePattern = config.optJSONObject("clash-for-android")?.string("ui-subtitle-pattern")?.let {
+                try {
+                    Regex(it, RegexOption.IGNORE_CASE)
+                } catch (error: java.util.regex.PatternSyntaxException) {
+                    throw IllegalArgumentException("clash-for-android.ui-subtitle-pattern · ${error.description}")
+                }
+            },
             expectedStatus = config.objects("proxy-groups").mapNotNull { group ->
                 group.string("expected-status")?.let { group.getString("name") to it }
             }.toMap(),

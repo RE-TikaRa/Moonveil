@@ -69,7 +69,8 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
     val status by viewModel.status.collectAsStateWithLifecycle()
     val session = status.session
     LaunchedEffect(Unit) { viewModel.show(RuntimePage.Groups) }
-    fun label(tag: String) = state.labels[tag] ?: tag
+    val titles = state.groups.firstOrNull()?.titles.orEmpty()
+    fun label(tag: String) = state.labels[tag] ?: titles[tag] ?: tag
     val targets = state.groups.flatMapTo(linkedSetOf()) { it.testable }
     val direct = state.core == CoreType.Mihomo && state.mode.equals("direct", true)
     val groups = state.visibleGroups(layout.selectorsOnly)
@@ -197,7 +198,8 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                 else -> true
             }
             val all = if (!searching || label(group.name).contains(query, true)) group.proxies
-                else group.proxies.filter { label(it).contains(query, true) }
+                else group.proxies.filter { it.contains(query, true) || label(it).contains(query, true) ||
+                    group.subtitles[it]?.contains(query, true) == true }
             if (all.isEmpty()) continue
             matched = true
             val members = when (layout.order) {
@@ -221,6 +223,7 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                 val delay = group.delays[tag]
                 val checked = tag == group.now
                 val colors = MaterialTheme.colorScheme
+                val subtitle = group.subtitles[tag]?.takeIf { it.isNotBlank() }
                 Surface(
                     modifier = Modifier.fillMaxWidth().selectable(checked, enabled = selectable,
                         role = Role.RadioButton, onClick = { if (!checked) viewModel.selectProxy(group.name, tag) }),
@@ -245,13 +248,20 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                     }
                     if (layout.columns == 1) {
                         Row(Modifier.padding(horizontal = 12.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(label(tag), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Column(Modifier.weight(1f)) {
+                                Text(label(tag), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             info()
                         }
                     } else {
                         Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(label(tag), Modifier.padding(top = 4.dp), minLines = 2, maxLines = 2,
+                            val lines = if (subtitle == null) 2 else 1
+                            Text(label(tag), Modifier.padding(top = 4.dp), minLines = lines, maxLines = lines,
                                 style = MaterialTheme.typography.bodyMedium, overflow = TextOverflow.Ellipsis)
+                            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) { info() }
                         }
                     }

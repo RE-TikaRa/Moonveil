@@ -14,6 +14,22 @@ import org.junit.Test
 
 class ControllerResponseTest {
     @Test
+    fun subtitlePatternsPreserveTheOriginalSelectorKeyAndGroupNames() {
+        val client = MihomoControllerClient("", "", CoreType.Mihomo, subtitlePattern = Regex("x[0-9]+", RegexOption.IGNORE_CASE))
+        val groups = client.decodeProxyGroups(org.json.JSONObject("""{"proxies":{
+            "Region X2":{"type":"VMess"},"Other":{"type":"Shadowsocks"},
+            "Route X3":{"type":"Selector","all":["Region X2","Other"],"now":"Region X2"}
+        }}"""))
+        val group = groups.single()
+        assertEquals("Route X3", group.name)
+        assertEquals("Region X2", group.now)
+        assertEquals("Region", group.titles["Region X2"])
+        assertEquals("X2", group.subtitles["Region X2"])
+        assertEquals("Shadowsocks", group.subtitles["Other"])
+        assertEquals(listOf("Region X2", "Other"), group.testable)
+    }
+
+    @Test
     fun latencyTargetsExpandGroupsWithoutTestingBuiltinsOrDuplicates() {
         controller(CoreType.Mihomo, "/proxies", """
             {"proxies":{

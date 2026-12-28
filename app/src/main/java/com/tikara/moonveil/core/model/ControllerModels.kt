@@ -9,7 +9,8 @@ data class ProxyGroup(
     val testable: List<String> = emptyList(),
     val hidden: Boolean = false,
     val providers: Map<String, String> = emptyMap(),
-    val protocols: Map<String, String> = emptyMap(),
+    val titles: Map<String, String> = emptyMap(),
+    val subtitles: Map<String, String> = emptyMap(),
     val testUrl: String? = null,
     val expectedStatus: String? = null,
 )

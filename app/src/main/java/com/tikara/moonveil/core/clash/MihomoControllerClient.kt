@@ -27,6 +27,7 @@ class MihomoControllerClient(
     private val connectTimeoutMillis: Int = 10_000,
     private val readTimeoutMillis: Int = 10_000,
     private val expectedStatus: Map<String, String> = emptyMap(),
+    private val subtitlePattern: Regex? = null,
 ) : MihomoController {
     suspend fun version(): String = JSONObject(request("GET", "/version")).getString("version")
 
@@ -84,7 +85,7 @@ class MihomoControllerClient(
             proxies.getJSONObject(name).optJSONArray("all")?.toStringList()?.any { !proxies.has(it) } == true
         }
         val providers = if (missing) JSONObject(request("GET", "/providers/proxies")).getJSONObject("providers") else null
-        return decodeProxyGroups(root, providers)
+        return withContext(Dispatchers.Default) { decodeProxyGroups(root, providers) }
     }
 
     internal fun decodeProxyGroups(root: JSONObject, providers: JSONObject? = null): List<ProxyGroup> {
@@ -102,6 +103,15 @@ class MihomoControllerClient(
         val nodes = entries.filterValues {
             !it.has("all") && it.optString("type") !in setOf("Direct", "Reject", "RejectDrop", "Compatible", "Pass")
         }.keys
+        val titles = mutableMapOf<String, String>()
+        val subtitles = nodes.associateWith { name ->
+            val type = entries.getValue(name).optString("type")
+            val match = subtitlePattern?.find(name) ?: return@associateWith type
+            val title = name.removeRange(match.range).trim()
+            if (title.isEmpty() || match.value.isBlank()) return@associateWith type
+            titles[name] = title
+            match.value.trim()
+        }
         fun members(name: String, visited: MutableSet<String>): List<String> {
             if (!visited.add(name)) return emptyList()
             if (name in nodes) return listOf(name)
@@ -125,7 +135,8 @@ class MihomoControllerClient(
                 delays = delays,
                 testable = testable,
                 providers = testable.mapNotNull { tag -> owners[tag]?.let { tag to it } }.toMap(),
-                protocols = proxies.filter { it in nodes }.associateWith { entries.getValue(it).optString("type") },
+                titles = titles,
+                subtitles = subtitles,
                 testUrl = testUrl,
                 expectedStatus = expectedStatus[name] ?: item.string("expectedStatus"),
                 hidden = item.optBoolean("hidden"),

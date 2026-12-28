@@ -45,6 +45,7 @@ data class CoreSession(
     val providerIdentity: (() -> ByteArray)? = null,
     val expectedStatus: Map<String, String> = emptyMap(),
     val dns: DnsSummary? = null,
+    val subtitlePattern: Regex? = null,
 ) {
     val profileId get() = request.profileId
     val tunEnabled get() = request.tunEnabled
