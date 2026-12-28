@@ -16,6 +16,8 @@ import org.json.JSONObject
 
 data class StartRequest(val profileId: String, val tunEnabled: Boolean)
 
+data class DnsSummary(val mode: String, val servers: List<String>, val policies: Int)
+
 enum class ProxyOrder { Default, Name, Latency }
 
 data class ProxyLayout(
@@ -42,6 +44,7 @@ data class CoreSession(
     val defaultMode: String = "rule",
     val providerIdentity: (() -> ByteArray)? = null,
     val expectedStatus: Map<String, String> = emptyMap(),
+    val dns: DnsSummary? = null,
 ) {
     val profileId get() = request.profileId
     val tunEnabled get() = request.tunEnabled

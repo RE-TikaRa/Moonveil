@@ -2,8 +2,25 @@ package com.tikara.moonveil.core.generator
 
 import com.tikara.moonveil.core.config.mihomoFields
 import com.tikara.moonveil.core.config.values
+import com.tikara.moonveil.core.runtime.DnsSummary
 import org.json.JSONArray
 import org.json.JSONObject
+
+private fun JSONObject.nameservers() =
+    if (has("nameserver")) values("nameserver") else listOf("https://doh.pub/dns-query", "tls://223.5.5.5:853")
+
+internal fun JSONObject.dnsSummary(): DnsSummary? {
+    val dns = optJSONObject("dns")?.takeIf { it.optBoolean("enable") } ?: return null
+    val servers = dns.nameservers().map { server ->
+        val address = server.substringBefore('#').substringBefore('?')
+        if ("://" in address) {
+            val host = address.substringAfter("://").substringBefore('/').substringAfterLast('@')
+            "${address.substringBefore("://")}://$host"
+        } else address.substringBefore('/').substringAfterLast('@')
+    }
+    return DnsSummary(dns.optString("enhanced-mode", "redir-host"), servers,
+        dns.optJSONObject("nameserver-policy")?.length() ?: 0)
+}
 
 internal fun prepareMihomo(config: JSONObject, context: GenerationContext, native: Boolean = false): JSONObject = with(config) {
     // Only explicit app settings may publish the controller.
@@ -62,7 +79,7 @@ internal fun prepareMihomo(config: JSONObject, context: GenerationContext, nativ
     val appendSystem = optJSONObject("clash-for-android")?.optBoolean("append-system-dns", builtIn) ?: builtIn
     if (forceBuiltIn || appendSystem) {
         val dns = objectAt("dns")
-        val servers = if (dns.has("nameserver")) dns.values("nameserver") else listOf("https://doh.pub/dns-query", "tls://223.5.5.5:853")
+        val servers = dns.nameservers()
         if ("system://" !in servers) dns.put("nameserver", JSONArray(servers + "system://"))
     }
     config

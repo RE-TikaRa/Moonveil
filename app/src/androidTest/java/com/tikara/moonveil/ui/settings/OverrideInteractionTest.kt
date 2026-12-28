@@ -33,6 +33,16 @@ class OverrideInteractionTest {
     })
 
     @Test
+    fun dnsPageOffersSharedDefaultsAndMihomoPolicies() {
+        val model = AppSettingsViewModel(store)
+        compose.setContent { MoonveilTheme { MihomoOverrideScreen(PaddingValues(), model, false, "", dnsOnly = true) {} } }
+        compose.onNodeWithText(app.getString(R.string.settings_dns_enabled)).assertExists()
+        compose.onNodeWithText(app.getString(R.string.settings_search)).performTextReplacement("nameserver-policy")
+        compose.onNodeWithText(app.getString(R.string.override_nameserver_policy)).assertExists()
+        compose.onNodeWithText(app.getString(R.string.override_http_port)).assertDoesNotExist()
+    }
+
+    @Test
     fun policyEditorRejectsBrokenLinesAndSavesOnlyTheSelectedField() {
         val model = AppSettingsViewModel(store)
         compose.setContent { MoonveilTheme { MihomoOverrideScreen(PaddingValues(), model, false, "nameserver-policy") {} } }

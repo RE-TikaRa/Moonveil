@@ -40,7 +40,16 @@ class AppSettingsViewModel(
     }
 
     fun setDns(enabled: Boolean, mode: String, nameserver: String) {
-        viewModelScope.launch { store.setDns(enabled, mode, nameserver) }
+        viewModelScope.launch {
+            try {
+                store.setDns(enabled, mode, nameserver)
+                error.value = null
+            } catch (failure: IllegalArgumentException) {
+                error.value = failure.message
+            } catch (failure: java.io.IOException) {
+                error.value = failure.message
+            }
+        }
     }
 
     fun setNetwork(ipv4: Boolean, ipv6: Boolean, bypassLan: Boolean) {

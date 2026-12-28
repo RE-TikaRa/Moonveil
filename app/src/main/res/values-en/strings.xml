@@ -90,7 +90,10 @@
     <string name="settings_auto_start_title">Start on boot</string>
     <string name="settings_network_title">Network</string>
     <string name="settings_dns_title">DNS</string>
-    <string name="settings_dns_description">Replaces DNS in native profiles. Use Mihomo overrides to change individual fields.</string>
+    <string name="dns_summary">Shared defaults, Mihomo policies and active resolvers</string>
+    <string name="dns_active">Active · %1$s · Policies · %2$d</string>
+    <string name="dns_overrides">Mihomo DNS overrides</string>
+    <string name="settings_dns_description">Replaces DNS in native profiles. Mihomo overrides take precedence. Reconnect to apply changes to other cores.</string>
     <string name="settings_access_title">App routing</string>
     <string name="access_package">Package</string>
     <string name="access_installed">Installed</string>

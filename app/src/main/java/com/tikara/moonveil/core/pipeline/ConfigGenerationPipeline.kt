@@ -34,6 +34,7 @@ import com.tikara.moonveil.core.generator.prepareMihomo
 import com.tikara.moonveil.core.generator.prepareSingBox
 import com.tikara.moonveil.core.generator.prepareXray
 import com.tikara.moonveil.core.generator.controllerClientAddress
+import com.tikara.moonveil.core.generator.dnsSummary
 import com.tikara.moonveil.core.generator.tag
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
@@ -215,7 +216,8 @@ class ConfigGenerationPipeline(context: Context) {
         val effective = processed.platformPolicy.forSession(tun, access, settings, app.packageName,
             protectedSockets = processed.targetCore == CoreType.Mihomo)
         val dns = processed.dns
-        val nameservers = settings.dnsNameserver.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        val dnsDefaults = if (settings.dnsEnabled) settings.dnsNameserver else AppSettings().dnsNameserver
+        val nameservers = dnsDefaults.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         val useDefaults = dns.servers.isEmpty() && (settings.dnsEnabled || tun)
         val document = processed.copy(
             platformPolicy = effective,
@@ -280,6 +282,7 @@ class ConfigGenerationPipeline(context: Context) {
             document.name, effective, address, secret, labels, localProxies(config, core),
             outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors,
             resourceIds = context.resourceFiles.keys, defaultMode = config.optString("mode", "rule"),
+            dns = if (core == CoreType.Mihomo) config.dnsSummary() else null,
             expectedStatus = config.objects("proxy-groups").mapNotNull { group ->
                 group.string("expected-status")?.let { group.getString("name") to it }
             }.toMap(),

@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -154,8 +153,8 @@ fun SettingsScreen(innerPadding: PaddingValues, viewModel: AppSettingsViewModel)
         NetworkSettingsScreen(innerPadding, viewModel) { page = null }
         return
     }
-    if (page == "override" || page == "meta") {
-        MihomoOverrideScreen(innerPadding, viewModel, page == "meta", query) { page = null }
+    if (page == "override" || page == "meta" || page == "dns") {
+        MihomoOverrideScreen(innerPadding, viewModel, page == "meta", query, dnsOnly = page == "dns") { page = null }
         return
     }
     val error by viewModel.error.collectAsStateWithLifecycle()
@@ -167,9 +166,6 @@ fun SettingsScreen(innerPadding: PaddingValues, viewModel: AppSettingsViewModel)
 
     var controllerAddress by rememberSaveable(settings.controllerAddress) { mutableStateOf(settings.controllerAddress) }
     val controllerSecret = remember(settings.controllerSecret) { TextFieldState(settings.controllerSecret) }
-    var dnsEnabled by rememberSaveable(settings.dnsEnabled) { mutableStateOf(settings.dnsEnabled) }
-    var dnsMode by rememberSaveable(settings.dnsMode) { mutableStateOf(settings.dnsMode) }
-    var nameservers by rememberSaveable(settings.dnsNameserver) { mutableStateOf(settings.dnsNameserver) }
     var merge by rememberSaveable(settings.globalMerge) { mutableStateOf(settings.globalMerge) }
     var script by rememberSaveable(settings.globalScript) { mutableStateOf(settings.globalScript) }
     var url by rememberSaveable(settings.webDavUrl) { mutableStateOf(settings.webDavUrl) }
@@ -223,15 +219,18 @@ fun SettingsScreen(innerPadding: PaddingValues, viewModel: AppSettingsViewModel)
         for ((key, title, description) in listOf(
             Triple("application", R.string.application_settings, R.string.application_settings_description),
             Triple("network", R.string.settings_network_title, R.string.network_settings_description),
+            Triple("dns", R.string.settings_dns_title, R.string.dns_summary),
             Triple("override", R.string.mihomo_override_settings, R.string.mihomo_override_description),
             Triple("meta", R.string.mihomo_meta_settings, R.string.mihomo_meta_description),
         )) {
             val fields = when (key) {
-                "override" -> overrideSections
+                "override" -> overrideSections - R.string.override_dns
+                "dns" -> overrideSections.filterKeys { it == R.string.override_dns }
                 "meta" -> metaSections
                 else -> emptyMap()
             }
-            val extra = key == "meta" && (matches(R.string.meta_age_helper, R.string.meta_geo_files) ||
+            val extra = key == "dns" && matches(R.string.settings_dns_mode, R.string.settings_dns_nameserver, R.string.settings_dns_enabled) ||
+                key == "meta" && (matches(R.string.meta_age_helper, R.string.meta_geo_files) ||
                 com.tikara.moonveil.core.resource.ResourceKind.Geo.formats.any { it.contains(query.trim(), true) })
             if (extra || matches(title, description) || fields.values.flatten().any { matches(it.label) || it.path.contains(query.trim(), true) }) {
                 item {
@@ -242,24 +241,6 @@ fun SettingsScreen(innerPadding: PaddingValues, viewModel: AppSettingsViewModel)
             }
         }
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        if (matches(R.string.settings_dns_title, R.string.settings_dns_mode, R.string.settings_dns_nameserver)) {
-            item {
-                ListItem(supportingContent = { Text(stringResource(R.string.settings_dns_description)) },
-                    trailingContent = { Switch(dnsEnabled, { dnsEnabled = it }) }
-                ) { Text(stringResource(R.string.settings_dns_enabled)) }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("fake-ip", "redir-host").forEach { mode ->
-                        FilterChip(dnsMode == mode, { dnsMode = mode }, { Text(mode) })
-                    }
-                }
-                OutlinedTextField(nameservers, { nameservers = it }, Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.settings_dns_nameserver)) })
-                Button(onClick = { viewModel.setDns(dnsEnabled, dnsMode, nameservers.trim()) },
-                    enabled = nameservers.isNotBlank(), modifier = Modifier.padding(top = 8.dp)) {
-                    Text(stringResource(R.string.settings_dns_save))
-                }
-            }
-        }
         if (matches(R.string.settings_controller_title, R.string.settings_controller_description)) {
             item {
                 Text(stringResource(R.string.settings_controller_title), style = MaterialTheme.typography.titleMedium)

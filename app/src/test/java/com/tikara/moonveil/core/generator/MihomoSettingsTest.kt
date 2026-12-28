@@ -15,6 +15,19 @@ class MihomoSettingsTest {
     private val context = GenerationContext(File("."), controllerSecret = "local")
 
     @Test
+    fun activeDnsReflectsOverridesAndHidesUrlCredentials() {
+        val profile = JSONObject("""{"dns":{"enable":true,"enhanced-mode":"fake-ip"}}""")
+        val result = prepareMihomo(profile, context.copy(mihomo = mapOf(
+            "dns.enhanced-mode" to "redir-host", "dns.nameserver-policy" to "+.example.org=127.0.0.1",
+            "dns.nameserver" to "https://user:secret@dns.example.org/key?token=secret#group\nsystem://",
+        )))
+        val dns = requireNotNull(result.dnsSummary())
+        assertEquals("redir-host", dns.mode)
+        assertEquals(listOf("https://dns.example.org", "system://"), dns.servers)
+        assertEquals(1, dns.policies)
+    }
+
+    @Test
     fun runtimeCachesFakeAddressesButKeepsSelectorsScopedToTheProfile() {
         val runtime = context.copy(runtime = true)
         val profile = prepareMihomo(JSONObject(), runtime).getJSONObject("profile")

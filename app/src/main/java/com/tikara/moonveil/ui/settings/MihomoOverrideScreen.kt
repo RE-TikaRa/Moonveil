@@ -26,6 +26,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,26 +58,35 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun MihomoOverrideScreen(
-    padding: PaddingValues, model: AppSettingsViewModel, meta: Boolean, search: String, back: () -> Unit,
+    padding: PaddingValues, model: AppSettingsViewModel, meta: Boolean, search: String,
+    dnsOnly: Boolean = false, back: () -> Unit,
 ) {
     val settings = model.settings.collectAsStateWithLifecycle().value ?: return
     val error by model.error.collectAsStateWithLifecycle()
     val runtime by RuntimeMonitor.status.collectAsStateWithLifecycle()
     val values = settings.mihomo
-    val sections = if (meta) metaSections else overrideSections
+    val sections = when {
+        meta -> metaSections
+        dnsOnly -> overrideSections.filterKeys { it == R.string.override_dns }
+        else -> overrideSections
+    }
     val resources = LocalResources.current
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf(search) }
-    val title = stringResource(if (meta) R.string.mihomo_meta_settings else R.string.mihomo_override_settings)
+    val title = stringResource(when {
+        meta -> R.string.mihomo_meta_settings
+        dnsOnly -> R.string.settings_dns_title
+        else -> R.string.mihomo_override_settings
+    })
     val field = editing?.let { mihomoFields[it] }
     BackHandler { if (editing != null) editing = null else back() }
 
     Column(Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal = 16.dp)) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (runtime.session?.coreType == CoreType.Mihomo) {
+        if (dnsOnly || runtime.session?.coreType == CoreType.Mihomo) {
             runtime.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
         if (field != null) {
@@ -105,13 +115,27 @@ internal fun MihomoOverrideScreen(
         LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 16.dp)) {
             item { Text(title, style = MaterialTheme.typography.headlineSmall) }
-            item { Text(stringResource(R.string.override_scope), style = MaterialTheme.typography.bodyMedium) }
+            if (!dnsOnly) item { Text(stringResource(R.string.override_scope), style = MaterialTheme.typography.bodyMedium) }
             item {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text(stringResource(R.string.settings_search)) })
             }
             val term = query.trim().takeUnless { it.equals(title, true) }.orEmpty()
             var found = false
+            if (dnsOnly) {
+                runtime.session?.dns?.let { dns ->
+                    item {
+                        ListItem(supportingContent = {
+                            Text(dns.servers.joinToString(" · "), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }) { Text(stringResource(R.string.dns_active, dns.mode, dns.policies)) }
+                    }
+                }
+                if (listOf(R.string.settings_dns_enabled, R.string.settings_dns_nameserver, R.string.settings_dns_mode,
+                        R.string.dns_summary).any { resources.getString(it).contains(term, true) }) {
+                    found = true
+                    item { SharedDns(model) }
+                }
+            }
             for ((section, fields) in sections) {
                 val filtered = fields.filter {
                     resources.getString(section).contains(term, true) || resources.getString(it.label).contains(term, true) ||
@@ -119,7 +143,7 @@ internal fun MihomoOverrideScreen(
                 }
                 if (filtered.isEmpty()) continue
                 found = true
-                item { Text(stringResource(section), style = MaterialTheme.typography.titleMedium) }
+                item { Text(stringResource(if (dnsOnly) R.string.dns_overrides else section), style = MaterialTheme.typography.titleMedium) }
                 items(filtered, key = { it.path }) { option ->
                     val enabled = when (section) {
                         R.string.override_dns -> option.path == "dns.enable" || values["dns.enable"] != "false"
@@ -165,6 +189,37 @@ internal fun MihomoOverrideScreen(
             if (!found) item { TextButton(onClick = { query = "" }) { Text(stringResource(R.string.show_all_settings)) } }
         }
         SnackbarHost(snackbar)
+    }
+}
+
+@Composable
+private fun SharedDns(model: AppSettingsViewModel) {
+    val settings = model.settings.collectAsStateWithLifecycle().value ?: return
+    var enabled by rememberSaveable(settings.dnsEnabled) { mutableStateOf(settings.dnsEnabled) }
+    var mode by rememberSaveable(settings.dnsMode) { mutableStateOf(settings.dnsMode) }
+    var servers by rememberSaveable(settings.dnsNameserver) { mutableStateOf(settings.dnsNameserver) }
+    val changed = enabled != settings.dnsEnabled || mode != settings.dnsMode || servers.trim() != settings.dnsNameserver
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ListItem(supportingContent = { Text(stringResource(R.string.settings_dns_description)) },
+            trailingContent = { Switch(enabled, { enabled = it }) }
+        ) { Text(stringResource(R.string.settings_dns_enabled)) }
+        if (enabled) {
+            Text(stringResource(R.string.settings_dns_mode), style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("fake-ip", "redir-host").forEach { value ->
+                    FilterChip(mode == value, { mode = value }, { Text(value) })
+                }
+            }
+            OutlinedTextField(servers, { servers = it }, Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                label = { Text(stringResource(R.string.settings_dns_nameserver)) },
+                isError = servers.isBlank(), maxLines = 5)
+        }
+        if (changed) Button(onClick = {
+            if (enabled) model.setDns(true, mode, servers.trim())
+            else model.setDns(false, settings.dnsMode, settings.dnsNameserver)
+        },
+            enabled = !enabled || servers.isNotBlank()) { Text(stringResource(R.string.settings_dns_save)) }
     }
 }
 

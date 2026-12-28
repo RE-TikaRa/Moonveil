@@ -185,11 +185,16 @@ class AppSettingsStore(
     }
 
     suspend fun setDns(enabled: Boolean, mode: String, nameserver: String) {
+        val servers = nameserver.split(',', '\n').map(String::trim).filter(String::isNotEmpty)
+        require(servers.isNotEmpty()) { "请填写 DNS 服务器" }
+        require(servers.distinct().size == servers.size) { "DNS 服务器重复" }
+        require(mode in setOf("fake-ip", "redir-host")) { "未知 DNS 增强模式" }
         dataStore.edit {
             it[dnsEnabledKey] = enabled
             it[dnsModeKey] = mode
-            it[dnsNameserverKey] = nameserver
+            it[dnsNameserverKey] = servers.joinToString("\n")
         }
+        RuntimeMonitor.updates.emit(RuntimeUpdate.Overrides)
     }
 
     suspend fun setNetwork(ipv4: Boolean, ipv6: Boolean, bypassLan: Boolean) {
