@@ -316,10 +316,9 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, requ
         }
         androidx.compose.runtime.key(subscription?.source?.location) {
             AddProfileSheet(existing = null, incoming = subscription, onDismissRequest = ::closeImport) { profile ->
+                profiles.save(profile)
                 closeImport()
-                profiles.save(profile, ::imported)
-                selectedDestination = MoonveilDestination.Config
-                config = R.string.nav_subscriptions
+                imported(profile.id)
             }
         }
     }

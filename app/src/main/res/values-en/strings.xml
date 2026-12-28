@@ -43,6 +43,9 @@
     <string name="profile_pick_file">Choose file</string>
     <string name="profile_cancel">Cancel</string>
     <string name="profile_save">Save</string>
+    <string name="profile_unsaved">Discard unsaved changes?</string>
+    <string name="profile_discard">Discard</string>
+    <string name="profile_continue">Keep editing</string>
     <string name="profile_delete">Delete</string>
     <string name="profile_update">Update</string>
     <string name="profile_edit">Edit configuration</string>

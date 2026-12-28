@@ -45,9 +45,9 @@ class ProfileViewModel(
         perform { repository.scheduleAll() }
     }
 
-    fun save(profile: ConfigDocument, ready: (String) -> Unit = {}) = perform {
-        val saved = repository.save(profile)
-        if (saved.nativeSnapshotId != null || refresh(listOf(saved))) ready(saved.id)
+    suspend fun save(profile: ConfigDocument) = refreshLock.withLock {
+        repository.applySource(profile)
+        _failures.value -= profile.id
     }
 
     fun delete(profile: ConfigDocument) = perform {

@@ -93,6 +93,33 @@ class SubscriptionIntegrationTest {
     }
 
     @Test
+    fun changingSubscriptionSourceValidatesBeforeReplacingTheCurrentVersion() = runBlocking(Dispatchers.IO) {
+        val first = files.newFile().apply { writeText("rules: ['MATCH,DIRECT']") }
+        val second = files.newFile().apply { writeText("rules: ['MATCH,Missing']") }
+        val initial = ConfigDocument(name = "Source", targetCore = CoreType.Mihomo, source = ConfigSource(first.path))
+        try {
+            subscriptions.applySource(initial)
+            val saved = requireNotNull(configs.find(initial.id))
+            val changed = saved.copy(source = ConfigSource(second.path))
+            assertTrue(runCatching { subscriptions.applySource(changed) }.isFailure)
+            assertEquals(saved, configs.find(initial.id))
+            second.writeText(first.readText())
+            subscriptions.applySource(changed)
+            val same = requireNotNull(configs.find(initial.id))
+            assertEquals(second.path, same.source?.location)
+            assertEquals(saved.nativeSnapshotId, same.nativeSnapshotId)
+            first.writeText("rules: ['MATCH,REJECT']")
+            subscriptions.applySource(same.copy(source = ConfigSource(first.path)))
+            val updated = requireNotNull(configs.find(initial.id))
+            assertEquals(first.path, updated.source?.location)
+            assertEquals(first.readText(), configs.raw(updated))
+            assertEquals(second.readText(), configs.raw(saved))
+        } finally {
+            subscriptions.delete(initial)
+        }
+    }
+
+    @Test
     fun encryptedSubscriptionsUpdateUsageWithoutReplacingIdenticalContent() = runBlocking(Dispatchers.IO) {
         val (identity, recipient) = Age.generateKeyPair(false)
         val key = files.newFile().apply { writeText(identity) }

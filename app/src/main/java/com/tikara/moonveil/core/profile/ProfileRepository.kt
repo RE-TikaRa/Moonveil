@@ -95,14 +95,28 @@ class ProfileRepository(context: Context) {
         }
     }
 
-    suspend fun save(document: ConfigDocument): ConfigDocument {
+    private fun validateSource(document: ConfigDocument) {
         val source = requireNotNull(document.source)
         require(if (source.remote) !source.location.toUri().host.isNullOrBlank()
             else source.location.startsWith("content://") || File(source.location).isAbsolute
         ) { "请填写有效的订阅地址或选择配置文件" }
+    }
+
+    suspend fun save(document: ConfigDocument): ConfigDocument {
+        validateSource(document)
         val saved = configs.save(document, "profile")
         scheduler.schedule(saved)
         return saved
+    }
+
+    internal suspend fun applySource(document: ConfigDocument) {
+        validateSource(document)
+        val previous = configs.find(document.id)?.source
+        val source = requireNotNull(document.source)
+        if (document.nativeSnapshotId == null || previous == null || previous.location != source.location ||
+            previous.userAgent != source.userAgent || previous.identity != source.identity || previous.throughProxy != source.throughProxy) {
+            update(document, applying = true)
+        } else save(document)
     }
 
     suspend fun delete(document: ConfigDocument) {
@@ -111,7 +125,7 @@ class ProfileRepository(context: Context) {
         scheduler.schedule(document.copy(source = null))
     }
 
-    suspend fun update(document: ConfigDocument) = withContext(Dispatchers.IO) {
+    suspend fun update(document: ConfigDocument, applying: Boolean = false) = withContext(Dispatchers.IO) {
         val source = requireNotNull(document.source)
         val (bytes, metadata) = if (source.remote) download(source, document.nativeSnapshotId == null) else {
             val input = if (source.location.startsWith("content://")) {
@@ -125,8 +139,8 @@ class ProfileRepository(context: Context) {
             Age.decrypt(bytes, input.use { it.readBytes() })
         } else bytes.decodeToString(throwOnInvalidSequence = true)
         val updated = document.copy(source = metadata)
-        saveContent(updated, raw, "update", source != metadata)
-        if (source.intervalMinutes != metadata.intervalMinutes) scheduler.schedule(updated)
+        saveContent(updated, raw, "update", source != metadata, applying)
+        if (applying || source.intervalMinutes != metadata.intervalMinutes) scheduler.schedule(updated)
     }
 
     suspend fun scheduleAll() {
@@ -139,9 +153,11 @@ class ProfileRepository(context: Context) {
         raw: String,
         source: String,
         metadataChanged: Boolean = false,
+        applying: Boolean = false,
     ) = withContext(Dispatchers.IO) {
         val bytes = raw.encodeToByteArray()
-        if (configs.matchesSnapshot(document, bytes)) {
+        val unchanged = configs.matchesSnapshot(document, bytes)
+        if (unchanged && !applying) {
             if (metadataChanged) configs.save(document, "subscription")
             return@withContext
         }
@@ -151,7 +167,7 @@ class ProfileRepository(context: Context) {
         val next = if (source == "update") document.copy(
             source = requireNotNull(document.source).copy(lastUpdatedAt = System.currentTimeMillis())
         ) else document
-        val saved = configs.saveSnapshot(next, bytes, source)
+        val saved = if (unchanged) configs.save(next, "subscription") else configs.saveSnapshot(next, bytes, source)
         RuntimeMonitor.updates.emit(RuntimeUpdate.Profile(saved.id, saved.revision))
     }
 

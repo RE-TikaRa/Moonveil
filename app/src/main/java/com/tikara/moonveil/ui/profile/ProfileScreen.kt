@@ -54,6 +54,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import com.tikara.moonveil.core.runtime.RuntimeLog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -129,9 +134,10 @@ fun ProfilesScreen(
             onDismissRequest = { showAddDialog = false; sourceProfile = null },
             onSave = { profile ->
                 val added = sourceProfile == null
-                profileViewModel.save(profile) { if (added) onImported(it) }
+                profileViewModel.save(profile)
                 showAddDialog = false
                 sourceProfile = null
+                if (added) onImported(profile.id)
             },
         )
     }
@@ -312,7 +318,7 @@ internal fun AddProfileSheet(
     existing: ConfigDocument?,
     incoming: ConfigDocument? = null,
     onDismissRequest: () -> Unit,
-    onSave: (ConfigDocument) -> Unit,
+    onSave: suspend (ConfigDocument) -> Unit,
 ) {
     val context = LocalContext.current
     val fileName = stringResource(R.string.profile_source_file_summary)
@@ -324,15 +330,33 @@ internal fun AddProfileSheet(
         mutableStateOf(if (previous?.remote == false) ProfileSourceType.File else ProfileSourceType.Url)
     }
     var coreType by rememberSaveable { mutableStateOf(initial?.targetCore ?: CoreType.Mihomo) }
-    var updateInterval by rememberSaveable {
-        mutableStateOf(previous?.takeUnless { incoming != null && it.useServerInterval && it.intervalMinutes == 0L }
-            ?.intervalMinutes?.toString().orEmpty())
-    }
+    val initialInterval = previous?.takeUnless { incoming != null && it.useServerInterval && it.intervalMinutes == 0L }
+        ?.intervalMinutes?.toString().orEmpty()
+    var updateInterval by rememberSaveable { mutableStateOf(initialInterval) }
     var userAgent by rememberSaveable { mutableStateOf(previous?.userAgent.orEmpty()) }
     var throughProxy by rememberSaveable { mutableStateOf(previous?.throughProxy == true) }
     var advanced by rememberSaveable { mutableStateOf(previous?.remote == false || incoming != null && updateInterval.isNotEmpty()) }
     var identity by rememberSaveable { mutableStateOf(previous?.identity) }
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var discard by rememberSaveable { mutableStateOf(false) }
+    val changed by rememberUpdatedState(name != initial?.name.orEmpty() || sourceValue != previous?.location.orEmpty() ||
+        coreType != (initial?.targetCore ?: CoreType.Mihomo) || updateInterval != initialInterval ||
+        userAgent != previous?.userAgent.orEmpty() || throughProxy != (previous?.throughProxy == true) ||
+        identity != previous?.identity || (sourceType == ProfileSourceType.File) != (previous?.remote == false))
+    fun canDismiss(): Boolean {
+        if (saving) return false
+        if (changed) discard = true
+        return !changed
+    }
+    if (discard) AlertDialog(
+        onDismissRequest = { discard = false },
+        title = { Text(stringResource(R.string.profile_unsaved)) },
+        confirmButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(R.string.profile_discard)) } },
+        dismissButton = { TextButton(onClick = { discard = false }) { Text(stringResource(R.string.profile_continue)) } },
+    )
     fun persist(uri: android.net.Uri): Boolean = try {
         context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         permissionDenied = false
@@ -358,8 +382,9 @@ internal fun AddProfileSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+        onDismissRequest = { if (canDismiss()) onDismissRequest() },
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+            confirmValueChange = { it != SheetValue.Hidden || canDismiss() }),
     ) {
         Column(Modifier.imePadding().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(if (existing == null) R.string.profile_dialog_title else R.string.edit_source),
@@ -456,6 +481,7 @@ internal fun AddProfileSheet(
                         color = MaterialTheme.colorScheme.error)
                 }
             }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, maxLines = 4, overflow = TextOverflow.Ellipsis) }
             Button(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
                 onClick = {
@@ -465,12 +491,26 @@ internal fun AddProfileSheet(
                         identity = identity, useServerInterval = if (existing == null) updateInterval.isEmpty() else previous?.useServerInterval == true,
                     )
                     val title = name.trim().ifBlank { if (source.remote) source.location.toUri().host.orEmpty() else fileName }
-                    onSave(existing?.copy(name = title, targetCore = coreType, source = source)
-                        ?: ConfigDocument(name = title, targetCore = coreType, source = source))
+                    val draft = existing?.copy(name = title, targetCore = coreType, source = source)
+                        ?: ConfigDocument(name = title, targetCore = coreType, source = source)
+                    saving = true
+                    error = null
+                    scope.launch {
+                        try {
+                            onSave(draft)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = RuntimeLog.redact(failure.message ?: failure.javaClass.simpleName)
+                        } finally {
+                            saving = false
+                        }
+                    }
                 },
-                enabled = canSave && interval != null,
+                enabled = !saving && canSave && interval != null,
             ) {
-                Text(stringResource(if (existing == null) R.string.profile_add_download else R.string.profile_save))
+                if (saving) CircularProgressIndicator(Modifier.size(20.dp))
+                else Text(stringResource(if (existing == null) R.string.profile_add_download else R.string.profile_save))
             }
         }
     }

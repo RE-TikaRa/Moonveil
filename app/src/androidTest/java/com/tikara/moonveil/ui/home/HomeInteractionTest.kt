@@ -192,6 +192,21 @@ class HomeInteractionTest {
     }
 
     @Test
+    fun failedSubscriptionSaveKeepsTheFormOpenForCorrections() {
+        val profile = ConfigDocument(name = "Subscription", targetCore = CoreType.Mihomo, source = ConfigSource("https://example.org"))
+        var attempts = 0
+        compose.setContent { MoonveilTheme { AddProfileSheet(profile, onDismissRequest = {}) {
+            if (++attempts == 1) error("Invalid source")
+        } } }
+        val save = compose.onNodeWithText(app.getString(R.string.profile_save))
+        save.performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Invalid source").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.profile_source_label_url)).performTextReplacement("https://example.org/new")
+        save.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(2, attempts) }
+    }
+
+    @Test
     fun editingSourcePreservesCollapsedAdvancedOptions() {
         val profile = ConfigDocument(name = "Subscription", targetCore = CoreType.Mihomo,
             source = ConfigSource("https://example.org/profile", 60, userAgent = "Client", throughProxy = true))

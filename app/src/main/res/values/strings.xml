@@ -43,6 +43,9 @@
     <string name="profile_pick_file">选择配置文件</string>
     <string name="profile_cancel">取消</string>
     <string name="profile_save">保存</string>
+    <string name="profile_unsaved">放弃未保存的更改？</string>
+    <string name="profile_discard">放弃更改</string>
+    <string name="profile_continue">继续编辑</string>
     <string name="profile_delete">删除</string>
     <string name="profile_update">更新</string>
     <string name="profile_edit">编辑配置</string>
