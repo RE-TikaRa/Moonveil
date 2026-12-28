@@ -222,6 +222,12 @@
     <string name="diagnostics_title">Runtime diagnostics</string>
     <string name="incomplete_apk">Missing core files</string>
     <string name="previous_crash">Moonveil exited unexpectedly</string>
+    <string name="exit_anr">The app stopped responding</string>
+    <string name="exit_native">Native code crashed</string>
+    <string name="exit_crash">The app crashed</string>
+    <string name="install_abi">Reinstall a complete APK for a supported device architecture. This device supports %1$s.</string>
+    <string name="install_builds">View project builds</string>
+    <string name="continue_to_app">Continue to the app</string>
     <string name="diagnostics_refresh">Generate report</string>
     <string name="diagnostics_export">Export report</string>
     <string name="home_stopped">Disconnected</string>

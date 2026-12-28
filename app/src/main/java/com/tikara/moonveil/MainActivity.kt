@@ -15,7 +15,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -98,7 +97,6 @@ import com.tikara.moonveil.ui.diagnostics.StartupNotice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private class AppAction(val name: String, val packageName: String?, val uid: Int)
@@ -115,22 +113,30 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 34) handleIntent(intent, launchedFromPackage, launchedFromUid)
             else handleIntent(intent)
         } else if (savedInstanceState?.getBoolean("pendingIntent") == true) handleIntent(intent)
-        lifecycleScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    RuntimeLog.open(filesDir)
-                    BackupRepository(applicationContext).recoverPendingRestore()
-                    ProfileRepository(applicationContext).migrate()
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                val message = RuntimeLog.redact(error.message ?: error.javaClass.simpleName)
-                withContext(Dispatchers.IO) { RuntimeLog.append("error", message) }
-                startupError = message
-            }
-        }
         setContent {
+            val health by produceState<StartupHealth?>(null) {
+                value = withContext(Dispatchers.IO) {
+                    RuntimeLog.open(filesDir)
+                    startupHealth()
+                }
+            }
+            val result = health ?: return@setContent
+            var acknowledged by rememberSaveable { mutableStateOf(false) }
+            var inspect by rememberSaveable { mutableStateOf(false) }
+            if (!acknowledged && result.hasIssue) {
+                MoonveilTheme {
+                    StartupNotice(result) {
+                        inspect = it
+                        acknowledged = true
+                    }
+                }
+                return@setContent
+            }
+            val ready by produceState(false) {
+                restoreData()
+                value = true
+            }
+            if (!ready) return@setContent
             val preferences = viewModel { AppSettingsViewModel(AppSettingsStore(applicationContext.moonveilDataStore)) }
             val settings = preferences.settings.collectAsStateWithLifecycle().value ?: return@setContent
             LaunchedEffect(settings.hideAppIcon, settings.hideFromRecents) {
@@ -155,11 +161,26 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-                MoonveilApp(settings.tunEnabled, subscription, action, preferences) {
+                MoonveilApp(settings.tunEnabled, subscription, action, preferences, inspect) {
                     subscription = null
                     action = null
                 }
             }
+        }
+    }
+
+    private suspend fun restoreData() {
+        try {
+            withContext(Dispatchers.IO) {
+                BackupRepository(applicationContext).recoverPendingRestore()
+                ProfileRepository(applicationContext).migrate()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val message = RuntimeLog.redact(error.message ?: error.javaClass.simpleName)
+            withContext(Dispatchers.IO) { RuntimeLog.append("error", message) }
+            startupError = message
         }
     }
 
@@ -222,13 +243,11 @@ private enum class MoonveilDestination(
 }
 
 @Composable
-private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, request: AppAction?, preferences: AppSettingsViewModel, dismiss: () -> Unit) {
+private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, request: AppAction?, preferences: AppSettingsViewModel,
+    inspect: Boolean, dismiss: () -> Unit) {
     val context = LocalContext.current
     val action = request?.name
-    val health by produceState<StartupHealth?>(null) {
-        value = withContext(Dispatchers.IO) { context.startupHealth() }
-    }
-    var selectedDestination by rememberSaveable { mutableStateOf(MoonveilDestination.Home) }
+    var selectedDestination by rememberSaveable { mutableStateOf(if (inspect) MoonveilDestination.Tools else MoonveilDestination.Home) }
     val screens = rememberSaveableStateHolder()
     val profiles: ProfileViewModel = viewModel { ProfileViewModel(ProfileRepository(context.applicationContext)) }
     val configurations: ConfigStudioViewModel = viewModel { ConfigStudioViewModel(context.applicationContext) }
@@ -237,7 +256,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, requ
     var addingSubscription by rememberSaveable { mutableStateOf(false) }
     var importingFile by rememberSaveable { mutableStateOf(false) }
     var config by rememberSaveable { mutableIntStateOf(R.string.nav_config_studio) }
-    var tools by rememberSaveable { mutableIntStateOf(R.string.nav_connections) }
+    var tools by rememberSaveable { mutableIntStateOf(if (inspect) R.string.nav_diagnostics else R.string.nav_connections) }
     LaunchedEffect(request) {
         when (action) {
             Intent.ACTION_APPLICATION_PREFERENCES -> selectedDestination = MoonveilDestination.Settings
@@ -423,10 +442,6 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, requ
                 }
             }
             screens.SaveableStateProvider(current) {
-                if (current == R.string.nav_home) StartupNotice(health) {
-                    tools = R.string.nav_diagnostics
-                    selectedDestination = MoonveilDestination.Tools
-                }
                 when (current) {
                     R.string.nav_home -> HomeScreen(
                         innerPadding = padding,

@@ -30,8 +30,9 @@ internal fun Context.startupHealth(): StartupHealth {
     val binaries = CoreType.entries.mapNotNull { it.executableName } +
         listOf("libmoonveil_core.so", "libmoonveil_jni.so", "libmoonveil_runtime.so", "libbox.so")
     val missing = binaries.filterNot { File(folder, it).canExecute() && File(folder, it).length() > 0 }
-    val last = getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(packageName, 0, 1)
-        .firstOrNull { it.processName == packageName && it.reason in setOf(
+    val last = getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(packageName, 0, 0)
+        .firstOrNull { it.processName == packageName }
+        ?.takeIf { it.reason in setOf(
             ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR,
         ) }
     return StartupHealth(missing, last?.timestamp, last?.reason)

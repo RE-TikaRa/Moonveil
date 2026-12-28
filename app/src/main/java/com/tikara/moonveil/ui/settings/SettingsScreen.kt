@@ -123,7 +123,7 @@ internal fun LocalNetworkPermission() {
     ) { Text(stringResource(R.string.local_network_access)) }
 }
 
-private const val PROJECT = "https://github.com/RE-TikaRa/Moonveil"
+internal const val PROJECT = "https://github.com/RE-TikaRa/Moonveil"
 private val references = listOf(
     R.string.help_moonveil to "$PROJECT#readme",
     R.string.help_mihomo to "https://wiki.metacubex.one/",

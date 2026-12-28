@@ -69,11 +69,15 @@ class HomeInteractionTest {
     fun startupNoticeOpensDiagnosticsOnlyOnRequest() {
         var health by mutableStateOf(StartupHealth(emptyList(), null, null))
         var inspections = 0
-        compose.setContent { MoonveilTheme { StartupNotice(health) { inspections++ } } }
+        compose.setContent { MoonveilTheme { StartupNotice(health) {
+            if (it) inspections++
+            health = StartupHealth(emptyList(), null, null)
+        } } }
         val inspect = compose.onNodeWithText(app.getString(R.string.diagnostics_title))
         inspect.assertDoesNotExist()
         compose.runOnIdle { health = StartupHealth(emptyList(), 1000L, android.app.ApplicationExitInfo.REASON_ANR) }
         compose.onNodeWithText(app.getString(R.string.previous_crash)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.exit_anr)).assertIsDisplayed()
         inspect.performClick()
         inspect.assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, inspections) }
@@ -81,10 +85,14 @@ class HomeInteractionTest {
 
     @Test
     fun missingCoreNoticeCanBeDismissed() {
-        val health = StartupHealth(listOf("libmihomo.so"), null, null)
-        compose.setContent { MoonveilTheme { StartupNotice(health) { error("Unexpected navigation") } } }
+        var health by mutableStateOf(StartupHealth(listOf("libmihomo.so"), null, null))
+        compose.setContent { MoonveilTheme { StartupNotice(health) {
+            check(!it)
+            health = StartupHealth(emptyList(), null, null)
+        } } }
         compose.onNodeWithText("libmihomo.so").assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.profile_editor_close)).performClick()
+        compose.onNodeWithText(app.getString(R.string.install_builds)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.continue_to_app)).performClick()
         compose.onNodeWithText("libmihomo.so").assertDoesNotExist()
     }
 
