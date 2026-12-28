@@ -4,6 +4,12 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.tikara.moonveil.core.access.AppAccessStore
+import com.tikara.moonveil.core.access.AppSort
+import com.tikara.moonveil.core.access.InstalledApp
+import com.tikara.moonveil.core.access.importPackages
+import com.tikara.moonveil.core.access.visibleApps
+import com.tikara.moonveil.core.settings.AppSettingsStore
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigLibrary
 import com.tikara.moonveil.core.config.ConfigSource
@@ -27,6 +33,27 @@ class ProfileStoreTest {
         override val data = MutableStateFlow<Preferences>(mutablePreferencesOf())
         override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
             transform(data.value).also { data.value = it }
+    }
+
+    @Test
+    fun routingEditsUseCurrentSelectionAndRejectInvalidImports() = runBlocking {
+        val apps = listOf(InstalledApp("Browser", "example.b", 2, 1, false),
+            InstalledApp("Reader", "example.r", 1, 2, false), InstalledApp("System", "android", 0, 3, true))
+        val store = AppAccessStore(preferences)
+        store.set(AppAccessStore.sortKey, AppSort.Installed.name)
+        assertEquals(listOf(apps[1], apps[0]), store.settings.first().visibleApps(apps, "EXAMPLE"))
+        store.select { it + "android" }
+        store.select { it + "example.r" }
+        store.set(AppAccessStore.systemKey, true)
+        store.set(AppAccessStore.reverseKey, true)
+        val settings = store.settings.first()
+        assertEquals(listOf(apps[1], apps[2], apps[0]), settings.visibleApps(apps, ""))
+        assertEquals(setOf("android", "example.r"), "android\r\nexample.r\nandroid".importPackages(settings.packages))
+        assertNull("android\nmissing".importPackages(settings.packages))
+        assertNull("".importPackages(settings.packages))
+        val backup = AppSettingsStore(preferences)
+        assertTrue(runCatching { backup.restore(backup.snapshot().put("access_mode", "invalid")) }.isFailure)
+        assertEquals(settings, store.settings.first())
     }
 
     @Test

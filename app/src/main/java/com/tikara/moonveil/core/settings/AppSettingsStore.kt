@@ -5,6 +5,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.tikara.moonveil.core.access.AccessMode
+import com.tikara.moonveil.core.access.AppAccessStore
+import com.tikara.moonveil.core.access.AppSort
 import com.tikara.moonveil.core.config.mihomoFields
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -120,9 +123,9 @@ class AppSettingsStore(
 
     private val flags = listOf(tunKey, notificationsKey, autoStartKey, autoBackupKey, dnsEnabledKey,
         ipv4Key, ipv6Key, bypassLanKey, colorKey, restartKey, hideIconKey, hideRecentsKey, trafficKey,
-        hijackKey, bypassKey, systemProxyKey)
+        hijackKey, bypassKey, systemProxyKey, AppAccessStore.reverseKey, AppAccessStore.systemKey)
     private val strings = listOf(controllerAddressKey, dnsModeKey, dnsNameserverKey, globalMergeKey, globalScriptKey,
-        themeKey, stackKey, stringPreferencesKey("access_mode"), stringPreferencesKey("access_packages")) +
+        themeKey, stackKey, AppAccessStore.modeKey, AppAccessStore.packagesKey, AppAccessStore.sortKey) +
         overrides.filterKeys { !mihomoFields.getValue(it).sensitive && !it.startsWith("external-controller") }.values
 
     suspend fun snapshot(): JSONObject {
@@ -136,6 +139,8 @@ class AppSettingsStore(
     fun validateSnapshot(json: JSONObject) {
         flags.forEach { if (json.has(it.name)) require(json.get(it.name) is Boolean) }
         strings.forEach { if (json.has(it.name)) require(json.get(it.name) is String) }
+        if (json.has(AppAccessStore.modeKey.name)) AccessMode.valueOf(json.getString(AppAccessStore.modeKey.name))
+        if (json.has(AppAccessStore.sortKey.name)) AppSort.valueOf(json.getString(AppAccessStore.sortKey.name))
         AppSettings(controllerAddress = json.optString(controllerAddressKey.name, AppSettings().controllerAddress)).localController()
         require(json.optBoolean(ipv4Key.name, true) || json.optBoolean(ipv6Key.name, true))
         require(json.optString(stackKey.name, "gvisor") in setOf("system", "gvisor", "mixed", "mips"))

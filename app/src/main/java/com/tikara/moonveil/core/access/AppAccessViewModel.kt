@@ -1,24 +1,20 @@
 package com.tikara.moonveil.core.access
 
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class AppAccessViewModel(private val store: AppAccessStore) : ViewModel() {
-    val settings: StateFlow<AppAccessSettings> = store.settings.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = AppAccessSettings(),
-    )
+    val settings = store.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppAccessSettings())
 
-    fun setMode(mode: AccessMode) {
-        viewModelScope.launch { store.setMode(mode) }
+    fun <T> set(key: Preferences.Key<T>, value: T) {
+        viewModelScope.launch { store.set(key, value) }
     }
 
-    fun setPackages(packages: Set<String>) {
-        viewModelScope.launch { store.setPackages(packages) }
+    fun select(change: (Set<String>) -> Set<String>) {
+        viewModelScope.launch { store.select(change) }
     }
 }
