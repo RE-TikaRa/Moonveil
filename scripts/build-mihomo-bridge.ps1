@@ -42,6 +42,23 @@ if ($HostChecks) {
 
 go -C $buildDirectory mod tidy
 if ($LASTEXITCODE -ne 0) { throw "Mihomo module resolution failed" }
+
+# Localize controller timestamps without changing the clock used for elapsed time.
+$overlay = Join-Path $buildDirectory "clock.json"
+$files = @{
+    (Join-Path $sourceDirectory "common/utils/clock.go") = Join-Path $projectRoot "native/bridge/utils/clock.go"
+}
+foreach ($path in "adapter/adapter.go", "hub/route/server.go", "tunnel/statistic/tracker.go") {
+    $source = Join-Path $sourceDirectory $path
+    $target = Join-Path $buildDirectory (Split-Path $path -Leaf).Replace(".go", ".overlay")
+    $content = Get-Content -Raw $source
+    $patched = $content -creplace '((?:Time|Start):\s*)time\.Now\(\)', '$1utils.LocalTime()'
+    if ($content -ceq $patched) { throw "Missing timestamp in $path" }
+    Set-Content $target $patched -NoNewline
+    $files[$source] = $target
+}
+@{ Replace = $files } | ConvertTo-Json | Set-Content $overlay
+
 $env:GOOS = "android"
 $env:CGO_ENABLED = "1"
 foreach ($target in $Targets) {
@@ -54,7 +71,7 @@ foreach ($target in $Targets) {
 
     go -C $sourceDirectory build -tags with_gvisor -trimpath -ldflags $ldflags -o (Join-Path $output "libmihomo.so") ./main.go
     if ($LASTEXITCODE -ne 0) { throw "Mihomo build failed for $($target.Abi)" }
-    go -C $buildDirectory build -tags with_gvisor,cmfa -buildmode=c-shared -trimpath -ldflags "$ldflags -extldflags=-Wl,-z,max-page-size=16384" -o (Join-Path $work "libmoonveil_core.so") .
+    go -C $buildDirectory build -overlay $overlay -tags with_gvisor,cmfa -buildmode=c-shared -trimpath -ldflags "$ldflags -extldflags=-Wl,-z,max-page-size=16384" -o (Join-Path $work "libmoonveil_core.so") .
     if ($LASTEXITCODE -ne 0) { throw "Mihomo bridge build failed for $($target.Abi)" }
     & $target.Clang -shared -fPIC -I $work -L $work "-Wl,-soname,libmoonveil_jni.so" "-Wl,-z,max-page-size=16384" -o (Join-Path $output "libmoonveil_jni.so") (Join-Path $projectRoot "native\bridge\jni_bridge.c") -lmoonveil_core -llog
     if ($LASTEXITCODE -ne 0) { throw "Mihomo JNI build failed for $($target.Abi)" }

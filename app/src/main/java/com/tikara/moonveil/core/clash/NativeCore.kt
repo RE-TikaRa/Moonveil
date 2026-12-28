@@ -1,5 +1,6 @@
 package com.tikara.moonveil.core.clash
 
+import java.util.TimeZone
 import java.util.concurrent.Executors
 
 object NativeCore {
@@ -17,6 +18,9 @@ object NativeCore {
     fun convert(links: ByteArray) = call { nativeConvert(links) }
     fun verifyGeo(path: String, kind: String) = call { nativeVerifyGeo(path, kind) }
     fun systemDns(servers: String) = worker.execute { nativeSystemDns(servers) }
+    fun timeZone(zone: TimeZone = TimeZone.getDefault()) = worker.submit {
+        nativeTimeZone(zone.id, zone.getOffset(System.currentTimeMillis()) / 1000)
+    }
     fun systemProxy(enabled: Boolean) = call { nativeSystemProxy(enabled) }
     fun setMode(mode: String) = call { nativeSetMode(mode) }
     fun stop() = call { nativeStop() }
@@ -29,6 +33,8 @@ object NativeCore {
     private external fun nativeVerifyGeo(path: String, kind: String): Boolean
 
     private external fun nativeSystemDns(servers: String)
+
+    private external fun nativeTimeZone(zone: String, offset: Int)
 
     private external fun nativeSystemProxy(enabled: Boolean): Int
 

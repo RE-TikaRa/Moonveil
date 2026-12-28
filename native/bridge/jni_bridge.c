@@ -74,6 +74,14 @@ JNIEXPORT jboolean JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_native
     return valid != 0;
 }
 
+JNIEXPORT void JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeTimeZone(
+    JNIEnv *env, jobject self, jstring zone, jint offset) {
+    const char *name = (*env)->GetStringUTFChars(env, zone, NULL);
+    if (!name) return;
+    moonveilTimeZone((char *)name, offset);
+    (*env)->ReleaseStringUTFChars(env, zone, name);
+}
+
 JNIEXPORT void JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeSystemDns(
     JNIEnv *env, jobject self, jstring servers) {
     const char *addresses = (*env)->GetStringUTFChars(env, servers, NULL);

@@ -34,6 +34,9 @@ import java.net.ConnectException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.util.TimeZone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -125,6 +128,7 @@ class AndroidIntegrationTest {
             val runtime = MihomoRuntime(app.cacheDir)
             runtime.start(config.absolutePath)
             try {
+                NativeCore.timeZone(TimeZone.getTimeZone("Asia/Kathmandu")).get()
                 server.soTimeout = 5000
                 Socket(host, mixed).use { client ->
                     client.soTimeout = 5000
@@ -137,12 +141,14 @@ class AndroidIntegrationTest {
                         peer.soTimeout = 5000
                         assertEquals(42, peer.getInputStream().read())
                         val api = MihomoControllerClient("http://127.0.0.1:$controller", "", CoreType.Mihomo)
-                        assertTrue(api.connections().any { "Route" in it.chains })
+                        val connection = api.connections().single { "Route" in it.chains }
+                        assertEquals(ZoneOffset.ofHoursMinutes(5, 45), OffsetDateTime.parse(connection.startedAt).offset)
                         api.selectProxy("Route", "REJECT")
                         assertEquals(-1, peer.getInputStream().read())
                     }
                 }
             } finally {
+                NativeCore.timeZone()
                 runtime.stop()
             }
         }

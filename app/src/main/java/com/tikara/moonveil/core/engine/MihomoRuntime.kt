@@ -1,5 +1,9 @@
 package com.tikara.moonveil.core.engine
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -76,6 +80,7 @@ internal class MihomoRuntime(
 
     private val connectivity = service?.getSystemService(ConnectivityManager::class.java)
     @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var timeZoneReceiver: BroadcastReceiver? = null
 
     private fun observeDns(manager: ConnectivityManager) {
         val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -139,6 +144,16 @@ internal class MihomoRuntime(
         current.value = CoreState.Starting
         try {
             if (tun != null) protector = SocketProtector(requireNotNull(service))
+            if (service != null) {
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        NativeCore.timeZone()
+                    }
+                }
+                service.registerReceiver(receiver, IntentFilter(Intent.ACTION_TIMEZONE_CHANGED))
+                timeZoneReceiver = receiver
+            }
+            NativeCore.timeZone()
             connectivity?.let(::observeDns)
             applyConfig(configurationPath, providerIdentity)
             started = true
@@ -157,6 +172,10 @@ internal class MihomoRuntime(
     }
 
     override fun stop() {
+        timeZoneReceiver?.let {
+            service?.unregisterReceiver(it)
+            timeZoneReceiver = null
+        }
         networkCallback?.let {
             networkCallback = null
             connectivity?.unregisterNetworkCallback(it)

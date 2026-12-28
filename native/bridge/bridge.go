@@ -23,6 +23,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/metacubex/mihomo/common/convert"
+	"github.com/metacubex/mihomo/common/utils"
 	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/component/geodata"
 	_ "github.com/metacubex/mihomo/component/geodata/standard"
@@ -195,6 +196,11 @@ func moonveilVerifyGeo(path, kind *C.char) C.int {
 		}
 	}
 	return 0
+}
+
+//export moonveilTimeZone
+func moonveilTimeZone(name *C.char, offset C.int) {
+	utils.SetTimeZone(cstring(name), int(offset))
 }
 
 //export moonveilSystemDNS
