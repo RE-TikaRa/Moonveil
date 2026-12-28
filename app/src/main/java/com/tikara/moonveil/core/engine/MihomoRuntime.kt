@@ -5,15 +5,64 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.tikara.moonveil.BuildConfig
 import com.tikara.moonveil.core.clash.NativeCore
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.runtime.LocalProxy
 import java.io.File
+import java.net.InetAddress
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+internal class DnsNetworks(private val publish: (String) -> Unit) {
+    private class Link {
+        var priority = Int.MAX_VALUE
+        var validated = false
+        var losingUntil = 0L
+        var servers = ""
+    }
+
+    private val links = mutableMapOf<Long, Link>()
+    private var current: Pair<Long, String>? = null
+
+    fun capabilities(id: Long, priority: Int, validated: Boolean, now: Long) {
+        val link = links.getOrPut(id, ::Link)
+        link.priority = priority
+        link.validated = validated
+        refresh(now)
+    }
+
+    fun addresses(id: Long, servers: List<InetAddress>, now: Long) {
+        links.getOrPut(id, ::Link).servers = servers.joinToString(",") {
+            if (it.address.size == 16) "[${it.hostAddress}]:53" else "${it.hostAddress}:53"
+        }
+        refresh(now)
+    }
+
+    fun losing(id: Long, ttl: Int, now: Long) {
+        links[id]?.losingUntil = now + ttl
+        refresh(now)
+    }
+
+    fun lost(id: Long, now: Long) {
+        links.remove(id)
+        refresh(now)
+    }
+
+    private fun refresh(now: Long) {
+        val next = links.entries.filter { it.value.servers.isNotEmpty() }
+            .minWithOrNull(compareBy({ it.value.losingUntil > now }, { !it.value.validated }, { it.value.priority }))
+            ?.let { it.key to it.value.servers }
+        if (next != current) {
+            current = next
+            publish(next?.second.orEmpty())
+        }
+    }
+}
 
 internal class MihomoRuntime(private val service: android.net.VpnService? = null) : CoreRuntime {
     private val current = MutableStateFlow<CoreState>(CoreState.Stopped)
@@ -26,29 +75,40 @@ internal class MihomoRuntime(private val service: android.net.VpnService? = null
 
     private fun observeDns(manager: ConnectivityManager) {
         val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_FOREGROUND)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
         val callback = object : ConnectivityManager.NetworkCallback() {
-            private var currentNetwork: Network? = null
-            private var addresses = ""
+            private val networks = DnsNetworks { if (networkCallback === this) NativeCore.systemDns(it) }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                val priority = when {
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 0
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 1
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_USB) -> 2
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> 3
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 4
+                    Build.VERSION.SDK_INT >= 35 && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE) -> 5
+                    else -> 6
+                }
+                networks.capabilities(network.networkHandle, priority,
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED), SystemClock.elapsedRealtime())
+            }
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                if (networkCallback !== this) return
-                currentNetwork = network
-                val servers = linkProperties.dnsServers.joinToString(",") {
-                    if (it.address.size == 16) "[${it.hostAddress}]:53" else "${it.hostAddress}:53"
-                }
-                if (servers != addresses) NativeCore.systemDns(servers)
-                addresses = servers
+                networks.addresses(network.networkHandle, linkProperties.dnsServers, SystemClock.elapsedRealtime())
+            }
+
+            override fun onLosing(network: Network, maxMsToLive: Int) {
+                networks.losing(network.networkHandle, maxMsToLive, SystemClock.elapsedRealtime())
             }
 
             override fun onLost(network: Network) {
-                if (networkCallback !== this || network != currentNetwork) return
-                addresses = ""
-                NativeCore.systemDns("")
+                networks.lost(network.networkHandle, SystemClock.elapsedRealtime())
             }
         }
         networkCallback = callback
-        manager.registerBestMatchingNetworkCallback(request, callback, Handler(Looper.getMainLooper()))
+        manager.registerNetworkCallback(request, callback, Handler(Looper.getMainLooper()))
     }
 
     fun openSystemProxy(): LocalProxy {

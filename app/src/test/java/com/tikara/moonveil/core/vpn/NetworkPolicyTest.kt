@@ -3,6 +3,7 @@ package com.tikara.moonveil.core.vpn
 import com.tikara.moonveil.core.access.AccessMode
 import com.tikara.moonveil.core.access.AppAccessSettings
 import com.tikara.moonveil.core.config.PlatformNetworkPolicy
+import com.tikara.moonveil.core.engine.DnsNetworks
 import com.tikara.moonveil.core.pipeline.forSession
 import com.tikara.moonveil.core.settings.AppSettings
 import java.net.InetAddress
@@ -12,6 +13,37 @@ import org.junit.Test
 
 class NetworkPolicyTest {
     private val app = "com.tikara.moonveil"
+
+    @Test
+    fun dnsMovesOffALosingNetworkAndDiscardsStaleServers() {
+        val updates = mutableListOf<String>()
+        val networks = DnsNetworks { updates += it }
+        val cellular = InetAddress.getByName("192.0.2.1")
+        val wifi = InetAddress.getByName("2001:db8::2")
+        networks.capabilities(1, 4, true, 1)
+        networks.addresses(1, listOf(cellular), 2)
+        networks.capabilities(2, 0, false, 3)
+        networks.addresses(2, listOf(wifi), 4)
+        networks.capabilities(2, 0, true, 5)
+        networks.losing(2, 100, 6)
+        networks.lost(2, 7)
+        networks.lost(1, 8)
+        assertEquals(listOf("192.0.2.1:53", "[${wifi.hostAddress}]:53", "192.0.2.1:53", ""), updates)
+    }
+
+    @Test
+    fun handoverRefreshesIdenticalResolversButDuplicateEventsDoNot() {
+        val updates = mutableListOf<String>()
+        val networks = DnsNetworks { updates += it }
+        val dns = listOf(InetAddress.getByName("192.0.2.1"))
+        networks.capabilities(1, 0, true, 1)
+        networks.addresses(1, dns, 2)
+        networks.addresses(1, dns, 3)
+        networks.capabilities(2, 4, true, 4)
+        networks.addresses(2, dns, 5)
+        networks.addresses(1, emptyList(), 6)
+        assertEquals(listOf("192.0.2.1:53", "192.0.2.1:53"), updates)
+    }
 
     @Test
     fun protectedMihomoSocketsAllowKernelStacksWithApplicationRouting() {
