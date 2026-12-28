@@ -2,6 +2,7 @@ package com.tikara.moonveil.core
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tikara.moonveil.core.clash.clash
@@ -26,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,6 +39,42 @@ class SubscriptionIntegrationTest {
     private val subscriptions = ProfileRepository(app)
     private val configs = ConfigRepository(app)
     @get:Rule val files = TemporaryFolder(app.cacheDir)
+
+    @Test
+    fun systemDocumentsCommitExternalEditsAndKeepRemoteSourcesReadOnly() = runBlocking(Dispatchers.IO) {
+        val original = "rules: ['MATCH,DIRECT']"
+        val local = configs.saveNative(ConfigDocument(name = "External", targetCore = CoreType.Mihomo), original, "import")
+        val authority = "${app.packageName}.files"
+        val resolver = app.contentResolver
+        fun uri(name: String) = DocumentsContract.buildDocumentUri(authority, "profiles/${local.id}/$name")
+        fun read(file: Uri) = requireNotNull(resolver.openInputStream(file)).bufferedReader().use { it.readText() }
+        try {
+            val attached = configs.putFile(local, "rules/local.yaml", "payload: []".encodeToByteArray())
+            val main = uri("config.yaml")
+            val children = DocumentsContract.buildChildDocumentsUri(authority, "profiles/${local.id}")
+            val names = requireNotNull(resolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                null, null, null)).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+            assertEquals(setOf("rules", "config.yaml"), names)
+            assertEquals(original, read(main))
+            val edited = "rules: ['MATCH,REJECT']"
+            requireNotNull(resolver.openOutputStream(main, "wt")).use { it.write(edited.encodeToByteArray()) }
+            val latest = withTimeout(15000) {
+                configs.library.first { it.documents.any { doc -> doc.id == local.id && doc.revision > attached.revision } }
+            }.documents.single { it.id == local.id }
+            assertEquals(edited, configs.raw(latest))
+            assertEquals(original, configs.raw(local))
+            val moved = requireNotNull(DocumentsContract.renameDocument(resolver, uri("rules/local.yaml"), "renamed.yaml"))
+            assertEquals("payload: []", read(moved))
+            assertTrue(DocumentsContract.deleteDocument(resolver, moved))
+            val saved = requireNotNull(configs.find(local.id))
+            assertTrue(saved.files.isEmpty())
+            configs.save(saved.copy(source = ConfigSource("https://example.org/config")))
+            assertTrue(runCatching { resolver.openOutputStream(main, "wt")?.close() }.isFailure)
+            assertEquals(edited, read(main))
+        } finally {
+            configs.delete(local.id)
+        }
+    }
 
     @Test
     fun encryptedSubscriptionsUpdateUsageWithoutReplacingIdenticalContent() = runBlocking(Dispatchers.IO) {

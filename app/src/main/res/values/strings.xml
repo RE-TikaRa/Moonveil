@@ -541,6 +541,7 @@
     <string name="interval_invalid">更新间隔需填写有效的非负整数。</string>
     <string name="interval_minimum">Android 的最短更新间隔为 %1$d 分钟。</string>
     <string name="profile_files">关联文件</string>
+    <string name="external_edit_failed">外部编辑未保存 · %1$s</string>
     <string name="files_hint">路径须与配置中的引用一致。文件随配置保留，重新连接或重载后生效。</string>
     <string name="file_add">导入文件</string>
     <string name="file_parent">上级目录</string>

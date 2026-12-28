@@ -541,6 +541,7 @@
     <string name="interval_invalid">Enter a valid non-negative whole number of minutes.</string>
     <string name="interval_minimum">Minimum Android interval · %1$d min</string>
     <string name="profile_files">Profile files</string>
+    <string name="external_edit_failed">External edits could not be saved · %1$s</string>
     <string name="files_hint">Use the path referenced by the profile. Reload or reconnect to apply changes.</string>
     <string name="file_add">Import file</string>
     <string name="file_parent">Parent folder</string>
