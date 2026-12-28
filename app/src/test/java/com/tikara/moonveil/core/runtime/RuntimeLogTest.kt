@@ -1,5 +1,6 @@
 package com.tikara.moonveil.core.runtime
 
+import com.tikara.moonveil.core.model.CoreStatistics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
@@ -8,6 +9,15 @@ import org.junit.rules.TemporaryFolder
 
 class RuntimeLogTest {
     @get:Rule val temp = TemporaryFolder()
+
+    @Test
+    fun ratesUseElapsedTimeAndRestartAfterACounterReset() {
+        val first = TrafficSample(CoreStatistics(upload = 20, download = 10), 500)
+        val second = first.next(CoreStatistics(upload = 50, download = 70), 2000)
+        assertEquals(20L, second.uploadRate)
+        assertEquals(40L, second.downloadRate)
+        assertEquals(TrafficSample(CoreStatistics(), 3000), second.next(CoreStatistics(), 3000))
+    }
 
     @Test
     fun recordingsOnlyContainRedactedEventsWithinTheCaptureWindow() {

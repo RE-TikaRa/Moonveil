@@ -97,12 +97,15 @@ class MihomoControllerClient(
 
     override suspend fun connections(): List<ConnectionInfo> = connectionSnapshot().second
 
+    suspend fun statistics() = JSONObject(request("GET", "/connections")).statistics()
+
+    private fun JSONObject.statistics() = CoreStatistics(
+        optLong("uploadTotal"), optLong("downloadTotal"), optLong("memory").takeIf { it > 0 },
+    )
+
     suspend fun connectionSnapshot(): Pair<CoreStatistics, List<ConnectionInfo>> {
         val root = JSONObject(request(method = "GET", path = "/connections"))
-        val stats = CoreStatistics(
-            root.optLong("uploadTotal"), root.optLong("downloadTotal"),
-            root.optLong("memory").takeIf { it > 0 },
-        )
+        val stats = root.statistics()
         val values = root.optJSONArray("connections") ?: return stats to emptyList()
         return stats to buildList(values.length()) {
             repeat(values.length()) { index ->

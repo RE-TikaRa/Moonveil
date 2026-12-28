@@ -1,6 +1,7 @@
 package com.tikara.moonveil.core.runtime
 
 import com.tikara.moonveil.core.model.CoreState
+import com.tikara.moonveil.core.model.CoreStatistics
 import com.tikara.moonveil.core.model.LogEntry
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -47,12 +48,30 @@ internal sealed interface RuntimeUpdate {
     }
 }
 
+internal data class TrafficSample(
+    val totals: CoreStatistics,
+    val at: Long,
+    val uploadRate: Long? = null,
+    val downloadRate: Long? = null,
+) {
+    fun next(current: CoreStatistics, now: Long): TrafficSample {
+        val elapsed = now - at
+        if (elapsed <= 0 || current.upload < totals.upload || current.download < totals.download) {
+            return TrafficSample(current, now)
+        }
+        return TrafficSample(current, now, (current.upload - totals.upload) * 1000 / elapsed,
+            (current.download - totals.download) * 1000 / elapsed)
+    }
+}
+
 object RuntimeMonitor {
+    internal val traffic = MutableStateFlow<TrafficSample?>(null)
     internal val updates = MutableSharedFlow<RuntimeUpdate>()
     private val current = MutableStateFlow(RuntimeStatus())
     val status = current.asStateFlow()
 
     fun publish(value: RuntimeStatus) {
+        if (current.value.session !== value.session) traffic.value = null
         current.value = value
     }
 }

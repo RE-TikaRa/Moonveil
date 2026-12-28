@@ -53,7 +53,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tikara.moonveil.R
+import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.runtime.LocalProxy
@@ -159,6 +161,17 @@ internal fun HomeScreen(
                         Text(session.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(stringResource(if (session.tunEnabled) R.string.home_mode_vpn else R.string.home_mode_proxy) +
                             " · " + session.coreType.title(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val traffic by RuntimeMonitor.traffic.collectAsStateWithLifecycle()
+                        traffic?.let { sample ->
+                            val context = LocalContext.current
+                            fun format(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
+                            Text("↑ ${format(sample.totals.upload)}   ↓ ${format(sample.totals.download)}",
+                                style = MaterialTheme.typography.titleMedium)
+                            if (sample.uploadRate != null && sample.downloadRate != null) {
+                                Text("↑ ${format(sample.uploadRate)}/s   ↓ ${format(sample.downloadRate)}/s",
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
                     }
                     status.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (starting) LinearProgressIndicator(Modifier.fillMaxWidth())

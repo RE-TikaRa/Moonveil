@@ -28,6 +28,7 @@ import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.RuntimeStatus
 import com.tikara.moonveil.core.runtime.RuntimeUpdate
 import com.tikara.moonveil.core.runtime.StartRequest
+import com.tikara.moonveil.core.runtime.TrafficSample
 import com.tikara.moonveil.core.settings.AppSettingsStore
 import com.tikara.moonveil.core.xray.XrayCommandController
 import java.io.File
@@ -110,30 +111,31 @@ class MoonveilVpnService : VpnService() {
         super.onCreate()
         createNotificationChannel()
         serviceScope.launch {
-            combine(RuntimeMonitor.status, AppSettingsStore(moonveilDataStore).settings) { status, settings ->
+            combine(RuntimeMonitor.status, AppSettingsStore(moonveilDataStore).settings,
+                RuntimeMonitor.traffic.subscriptionCount) { status, settings, viewers ->
                 autoRestart = settings.autoRestart
                 val session = status.session ?: return@combine null
                 val state = status.state as? CoreState.Running ?: return@combine null
                 val text = if (settings.notificationsEnabled) "${session.name} · ${state.version}"
                 else getString(if (session.tunEnabled) R.string.home_runtime_tun else R.string.home_runtime_proxy)
-                Triple(session, text, settings.dynamicNotification)
+                Triple(session, text, settings.dynamicNotification to (viewers > 0))
             }.distinctUntilChanged().collectLatest { value ->
                 if (value == null) return@collectLatest
                 val (session, text, traffic) = value
                 updateNotification(text)
-                if (traffic) {
-                    var previousUpload = 0L
-                    var previousDownload = 0L
-                    var previousTime = android.os.SystemClock.elapsedRealtime()
+                val (dynamic, visible) = traffic
+                if (dynamic || visible) {
+                    var previous: TrafficSample? = null
                     while (true) {
                         if (!getSystemService(android.os.PowerManager::class.java).isInteractive) {
+                            previous = null
                             delay(1000)
                             continue
                         }
                         val statistics = try {
                             if (session.coreType == CoreType.Xray) XrayCommandController(File(applicationInfo.nativeLibraryDir),
                                 File(session.configurationPath)).dashboard(session.selectors).stats
-                            else session.clash().connectionSnapshot().first
+                            else session.clash().statistics()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: java.io.IOException) {
@@ -141,17 +143,14 @@ class MoonveilVpnService : VpnService() {
                         }
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (statistics != null) {
-                            val elapsed = (now - previousTime).coerceAtLeast(1)
-                            val upload = ((statistics.upload - previousUpload).coerceAtLeast(0) * 1000 / elapsed)
-                            val download = ((statistics.download - previousDownload).coerceAtLeast(0) * 1000 / elapsed)
-                            if (previousUpload != 0L || previousDownload != 0L) updateNotification(
-                                "$text · ↑ ${android.text.format.Formatter.formatFileSize(this@MoonveilVpnService, upload)}/s" +
-                                    " ↓ ${android.text.format.Formatter.formatFileSize(this@MoonveilVpnService, download)}/s",
+                            val sample = previous?.next(statistics, now) ?: TrafficSample(statistics, now)
+                            previous = sample
+                            RuntimeMonitor.traffic.value = sample
+                            if (dynamic && sample.uploadRate != null && sample.downloadRate != null) updateNotification(
+                                "$text · ↑ ${android.text.format.Formatter.formatFileSize(this@MoonveilVpnService, sample.uploadRate)}/s" +
+                                    " ↓ ${android.text.format.Formatter.formatFileSize(this@MoonveilVpnService, sample.downloadRate)}/s",
                                 "↑ ${android.text.format.Formatter.formatFileSize(this@MoonveilVpnService, statistics.upload)}" +
                                     " ↓ ${android.text.format.Formatter.formatFileSize(this@MoonveilVpnService, statistics.download)}")
-                            previousUpload = statistics.upload
-                            previousDownload = statistics.download
-                            previousTime = now
                         }
                         delay(1000)
                     }
