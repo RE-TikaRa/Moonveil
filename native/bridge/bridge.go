@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,10 +37,22 @@ import (
 	LC "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	"github.com/metacubex/mihomo/tunnel"
+	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
 var tunLock sync.Mutex
 var tunCloser io.Closer
+
+func init() {
+	route.SwitchProxiesCallback = func(group, _ string) {
+		statistic.DefaultManager.Range(func(conn statistic.Tracker) bool {
+			if slices.Contains(conn.Chains(), group) {
+				_ = conn.Close()
+			}
+			return true
+		})
+	}
+}
 
 func cstring(value *C.char) string {
 	if value == nil {

@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tikara.moonveil.core.clash.NativeCore
+import com.tikara.moonveil.core.clash.MihomoControllerClient
 import com.tikara.moonveil.core.config.Age
 import com.tikara.moonveil.core.config.ConfigCodec
 import com.tikara.moonveil.core.config.ConfigDocument
@@ -96,6 +97,47 @@ class AndroidIntegrationTest {
             val file = generator.generate(ConfigDocument(name = "Local", targetCore = CoreType.Mihomo),
                 GenerationContext(directory, mihomo = options)).mainFile
             NativeConfigValidator(app).validate(CoreType.Mihomo, file)
+        }
+    }
+
+    @Test
+    fun switchingASelectorOnlyDisconnectsItsOwnStreams() = runBlocking {
+        val host = InetAddress.getByName("127.0.0.1")
+        ServerSocket(0, 2, host).use { server ->
+            val (mixed, controller) = ServerSocket(0, 1, host).use { a ->
+                ServerSocket(0, 1, host).use { b -> a.localPort to b.localPort }
+            }
+            val config = files.newFolder().resolve("config.yaml")
+            config.writeText("""
+                mixed-port: $mixed
+                external-controller: 127.0.0.1:$controller
+                proxy-groups:
+                  - {name: Route, type: select, proxies: [DIRECT, REJECT]}
+                rules: ['MATCH,Route']
+            """.trimIndent())
+            val runtime = MihomoRuntime()
+            runtime.start(config.absolutePath)
+            try {
+                server.soTimeout = 5000
+                Socket(host, mixed).use { client ->
+                    client.soTimeout = 5000
+                    client.getOutputStream().write("CONNECT 127.0.0.1:${server.localPort} HTTP/1.1\r\nHost: 127.0.0.1:${server.localPort}\r\n\r\n".encodeToByteArray())
+                    val input = client.getInputStream().bufferedReader()
+                    assertTrue(input.readLine().contains("200"))
+                    while (!input.readLine().isNullOrEmpty()) {}
+                    client.getOutputStream().write(42)
+                    server.accept().use { peer ->
+                        peer.soTimeout = 5000
+                        assertEquals(42, peer.getInputStream().read())
+                        val api = MihomoControllerClient("http://127.0.0.1:$controller", "", CoreType.Mihomo)
+                        assertTrue(api.connections().any { "Route" in it.chains })
+                        api.selectProxy("Route", "REJECT")
+                        assertEquals(-1, peer.getInputStream().read())
+                    }
+                }
+            } finally {
+                runtime.stop()
+            }
         }
     }
 

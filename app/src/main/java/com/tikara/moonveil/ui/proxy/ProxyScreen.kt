@@ -223,7 +223,7 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                 val colors = MaterialTheme.colorScheme
                 Surface(
                     modifier = Modifier.fillMaxWidth().selectable(checked, enabled = selectable,
-                        role = Role.RadioButton, onClick = { viewModel.selectProxy(group.name, tag) }),
+                        role = Role.RadioButton, onClick = { if (!checked) viewModel.selectProxy(group.name, tag) }),
                     shape = MaterialTheme.shapes.medium,
                     color = if (checked) colors.primaryContainer else colors.surfaceContainer,
                 ) {
