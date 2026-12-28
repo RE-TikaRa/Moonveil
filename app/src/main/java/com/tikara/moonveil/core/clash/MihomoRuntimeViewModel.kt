@@ -154,21 +154,28 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
         if (RuntimeMonitor.status.value.session === session) sessions.select(session, group, proxy)
     }
 
-    fun testDelays(proxies: List<String>) {
+    fun testDelays(proxies: List<String>, group: ProxyGroup? = null) {
         if (delayJob?.isActive == true) return
         val session = RuntimeMonitor.status.value.session ?: return
         val targets = proxies.distinct()
         if (targets.isEmpty() || session.coreType == CoreType.Xray) return
         current.update { it.copy(testing = targets.toSet(), tested = emptyMap(), error = null) }
-        delayJob = viewModelScope.launch {
+        val client = session.clash()
+        val owners = current.value.groups.flatMap { it.providers.entries }.associate { it.toPair() }
+        delayJob = perform {
             try {
-                measureDelays(targets, session.clash()::delay) { proxy, delay ->
+                fun record(proxy: String, delay: Long) {
                     if (RuntimeMonitor.status.value.session === session) current.update { state ->
                         state.copy(testing = state.testing - proxy, tested = state.tested + (proxy to delay),
                             groups = state.groups.map { group ->
                                 if (proxy in group.proxies) group.copy(delays = group.delays + (proxy to delay)) else group
                             })
                     }
+                }
+                if (group != null && session.coreType == CoreType.Mihomo && group.proxies.toSet() == targets.toSet()) {
+                    client.checkGroup(group).forEach { (name, ms) -> record(name, ms) }
+                } else {
+                    measureDelays(targets, { client.delay(it, owners[it], group) }, ::record)
                 }
             } finally {
                 if (RuntimeMonitor.status.value.session === session) current.update { it.copy(testing = emptySet()) }
@@ -249,5 +256,5 @@ internal suspend fun measureDelays(
 
 internal fun CoreSession.clash(): MihomoControllerClient {
     check(coreType != CoreType.Xray) { "Xray 使用 gRPC 控制接口" }
-    return MihomoControllerClient("http://$controllerAddress", controllerSecret, coreType)
+    return MihomoControllerClient("http://$controllerAddress", controllerSecret, coreType, expectedStatus = expectedStatus)
 }

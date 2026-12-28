@@ -2,6 +2,8 @@ package com.tikara.moonveil.core.clash
 
 import android.net.Uri
 import com.tikara.moonveil.core.config.string
+import com.tikara.moonveil.core.config.objects
+import com.tikara.moonveil.core.generator.PROBE_URL
 import com.tikara.moonveil.core.model.ConnectionInfo
 import com.tikara.moonveil.core.model.CoreStatistics
 import com.tikara.moonveil.core.model.CoreType
@@ -24,13 +26,35 @@ class MihomoControllerClient(
     private val core: CoreType,
     private val connectTimeoutMillis: Int = 10_000,
     private val readTimeoutMillis: Int = 10_000,
+    private val expectedStatus: Map<String, String> = emptyMap(),
 ) : MihomoController {
     suspend fun version(): String = JSONObject(request("GET", "/version")).getString("version")
 
-    suspend fun delay(name: String): Long {
-        val target = Uri.encode("https://www.gstatic.com/generate_204")
-        return JSONObject(request("GET", "/proxies/${Uri.encode(name)}/delay?timeout=5000&url=$target"))
-            .getLong("delay")
+    suspend fun delay(name: String, provider: String? = null, group: ProxyGroup? = null): Long {
+        val path = if (provider == null) "/proxies/${Uri.encode(name)}/delay"
+            else "/providers/proxies/${Uri.encode(provider)}/${Uri.encode(name)}/healthcheck"
+        val url = Uri.encode(group?.testUrl ?: PROBE_URL)
+        val expected = Uri.encode(group?.expectedStatus.orEmpty())
+        return JSONObject(request("GET", "$path?timeout=5000&url=$url&expected=$expected")).getLong("delay")
+    }
+
+    suspend fun checkGroup(group: ProxyGroup): Map<String, Long> {
+        val url = Uri.encode(group.testUrl ?: PROBE_URL)
+        val expected = Uri.encode(group.expectedStatus.orEmpty())
+        val path = "/group/${Uri.encode(group.name)}/delay?timeout=5000&keep-fixed=true&url=$url&expected=$expected"
+        val result = try {
+            JSONObject(request("GET", path))
+        } catch (error: ControllerError) {
+            if (error.status != 504) throw error
+            return group.testable.associateWith { -1L }
+        }
+        // The controller reports round-trip time even when the HTTP status did not match.
+        val history = if (group.expectedStatus != null && group.expectedStatus != "*") {
+            proxyGroups().first { it.name == group.name }.delays
+        } else null
+        return group.testable.associateWith { name ->
+            if (history != null) history[name] ?: -1L else result.optLong(name, -1L)
+        }
     }
 
     suspend fun closeAll() {
@@ -53,12 +77,28 @@ class MihomoControllerClient(
         )
     }
 
-    override suspend fun proxyGroups(): List<ProxyGroup> =
-        decodeProxyGroups(JSONObject(request(method = "GET", path = "/proxies")))
+    override suspend fun proxyGroups(): List<ProxyGroup> {
+        val root = JSONObject(request("GET", "/proxies"))
+        val proxies = root.getJSONObject("proxies")
+        val missing = core == CoreType.Mihomo && proxies.keys().asSequence().any { name ->
+            proxies.getJSONObject(name).optJSONArray("all")?.toStringList()?.any { !proxies.has(it) } == true
+        }
+        val providers = if (missing) JSONObject(request("GET", "/providers/proxies")).getJSONObject("providers") else null
+        return decodeProxyGroups(root, providers)
+    }
 
-    internal fun decodeProxyGroups(root: JSONObject): List<ProxyGroup> {
+    internal fun decodeProxyGroups(root: JSONObject, providers: JSONObject? = null): List<ProxyGroup> {
         val proxies = root.optJSONObject("proxies") ?: return emptyList()
-        val entries = proxies.keys().asSequence().associateWith { proxies.getJSONObject(it) }
+        val entries = proxies.keys().asSequence().associateWithTo(mutableMapOf()) { proxies.getJSONObject(it) }
+        val owners = mutableMapOf<String, String>()
+        if (providers != null) for (name in providers.keys()) {
+            val provider = providers.getJSONObject(name)
+            if (provider.optString("vehicleType") == "Compatible") continue
+            for (proxy in provider.objects("proxies")) {
+                val tag = proxy.getString("name")
+                if (entries.putIfAbsent(tag, proxy) == null) owners[tag] = name
+            }
+        }
         val nodes = entries.filterValues {
             !it.has("all") && it.optString("type") !in setOf("Direct", "Reject", "RejectDrop", "Compatible", "Pass")
         }.keys
@@ -67,19 +107,27 @@ class MihomoControllerClient(
             if (name in nodes) return listOf(name)
             return entries[name]?.optJSONArray("all")?.toStringList().orEmpty().flatMap { members(it, visited) }
         }
-        val delays = entries.mapNotNull { (name, proxy) ->
-            val history = proxy.optJSONArray("history")
-            history?.optJSONObject(history.length() - 1)?.optLong("delay")?.let { name to if (it > 0) it else -1L }
-        }.toMap()
-        return entries.map { (name, item) ->
+        return entries.filterValues { it.has("all") }.map { (name, item) ->
             val proxies = item.optJSONArray("all")?.toStringList().orEmpty()
+            val testUrl = item.string("testUrl")
+            val testable = members(name, mutableSetOf())
+            val delays = proxies.mapNotNull { tag ->
+                val proxy = entries[tag] ?: return@mapNotNull null
+                val extra = proxy.optJSONObject("extra")?.optJSONObject(testUrl ?: PROBE_URL)
+                val history = (extra ?: proxy).optJSONArray("history")
+                history?.optJSONObject(history.length() - 1)?.optLong("delay")?.let { tag to if (it > 0) it else -1L }
+            }.toMap()
             ProxyGroup(
                 name = name,
                 type = item.optString("type"),
                 now = item.optString("now").ifBlank { null },
                 proxies = proxies,
-                delays = delays.filterKeys { it in proxies },
-                testable = members(name, mutableSetOf()),
+                delays = delays,
+                testable = testable,
+                providers = testable.mapNotNull { tag -> owners[tag]?.let { tag to it } }.toMap(),
+                protocols = proxies.filter { it in nodes }.associateWith { entries.getValue(it).optString("type") },
+                testUrl = testUrl,
+                expectedStatus = expectedStatus[name] ?: item.string("expectedStatus"),
                 hidden = item.optBoolean("hidden"),
             )
         }.filter { it.name.isNotBlank() && it.proxies.isNotEmpty() }
@@ -211,6 +259,9 @@ class MihomoControllerClient(
             }
         }
 
+    private class ControllerError(val status: Int, response: String) :
+        IOException("Mihomo controller returned HTTP $status: $response")
+
     private suspend fun request(
         method: String,
         path: String,
@@ -239,7 +290,7 @@ class MihomoControllerClient(
             }
 
             if (responseCode !in 200..299) {
-                throw IOException("Mihomo controller returned HTTP $responseCode: $response")
+                throw ControllerError(responseCode, response)
             }
 
             response

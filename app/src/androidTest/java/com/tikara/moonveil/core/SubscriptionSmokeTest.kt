@@ -99,7 +99,8 @@ class SubscriptionSmokeTest {
             report("active=${active.size} targets=${targets.size}")
             check(targets.containsAll(nodes.map { it.getString("name") }))
             val delays = ConcurrentHashMap<String, Long>()
-            measureDelays(targets, controller::delay) { name, ms -> delays[name] = ms }
+            val owners = active.flatMap { it.providers.entries }.associate { it.toPair() }
+            measureDelays(targets, { controller.delay(it, owners[it]) }) { name, ms -> delays[name] = ms }
             val reachable = delays.filterValues { it > 0 }
             report("tested=${delays.size} reachable=${reachable.size} minMs=${reachable.values.minOrNull() ?: 0}")
             val group = active.filter { it.type == "Selector" && it.name != "GLOBAL" }

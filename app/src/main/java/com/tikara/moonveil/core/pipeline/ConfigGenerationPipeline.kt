@@ -20,6 +20,8 @@ import com.tikara.moonveil.core.config.RawConfigImporter
 import com.tikara.moonveil.core.config.ScriptDefinition
 import com.tikara.moonveil.core.config.ScriptStage
 import com.tikara.moonveil.core.config.parseNativeConfig
+import com.tikara.moonveil.core.config.objects
+import com.tikara.moonveil.core.config.string
 import com.tikara.moonveil.core.config.values
 import com.tikara.moonveil.core.diagnostics.OperationReport
 import com.tikara.moonveil.core.generator.CompiledGraph
@@ -278,6 +280,9 @@ class ConfigGenerationPipeline(context: Context) {
             document.name, effective, address, secret, labels, localProxies(config, core),
             outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors,
             resourceIds = context.resourceFiles.keys, defaultMode = config.optString("mode", "rule"),
+            expectedStatus = config.objects("proxy-groups").mapNotNull { group ->
+                group.string("expected-status")?.let { group.getString("name") to it }
+            }.toMap(),
             providerIdentity = identity?.let { uri -> { repository.openFile(uri.toUri()).use { it.readBytes() } } })
         Artifact(session, context.resourceFiles)
     }

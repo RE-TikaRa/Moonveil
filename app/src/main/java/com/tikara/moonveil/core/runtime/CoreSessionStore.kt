@@ -41,6 +41,7 @@ data class CoreSession(
     val resourceIds: Set<String> = emptySet(),
     val defaultMode: String = "rule",
     val providerIdentity: (() -> ByteArray)? = null,
+    val expectedStatus: Map<String, String> = emptyMap(),
 ) {
     val profileId get() = request.profileId
     val tunEnabled get() = request.tunEnabled

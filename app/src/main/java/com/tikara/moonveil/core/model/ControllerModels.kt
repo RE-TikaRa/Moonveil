@@ -8,6 +8,10 @@ data class ProxyGroup(
     val delays: Map<String, Long> = emptyMap(),
     val testable: List<String> = emptyList(),
     val hidden: Boolean = false,
+    val providers: Map<String, String> = emptyMap(),
+    val protocols: Map<String, String> = emptyMap(),
+    val testUrl: String? = null,
+    val expectedStatus: String? = null,
 )
 
 data class RuleInfo(

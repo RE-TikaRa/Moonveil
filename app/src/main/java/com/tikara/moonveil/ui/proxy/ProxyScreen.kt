@@ -210,7 +210,7 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                     Text(label(group.name), style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f),
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (group.testable.isNotEmpty()) TextButton(onClick = { viewModel.testDelays(group.testable) },
+                    if (group.testable.isNotEmpty()) TextButton(onClick = { viewModel.testDelays(group.testable, group) },
                         enabled = state.testing.isEmpty()) { Text(stringResource(R.string.proxy_test_group)) }
                 }
                 val current = group.now

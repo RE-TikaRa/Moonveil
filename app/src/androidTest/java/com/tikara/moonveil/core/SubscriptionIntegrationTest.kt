@@ -139,6 +139,56 @@ class SubscriptionIntegrationTest {
     }
 
     @Test
+    fun groupChecksUseTheProfileUrlAndExpectedStatus() = runBlocking(Dispatchers.IO) {
+        val host = InetAddress.getByName("127.0.0.1")
+        ServerSocket(0, 4, host).use { server ->
+            val source = files.newFile()
+            val endpoint = "http://example.invalid/health"
+            source.writeText("""
+                proxies:
+                  - {type: http, name: Node, server: 127.0.0.1, port: ${server.localPort}}
+                proxy-groups:
+                  - {name: Group, type: select, proxies: [Node], url: $endpoint, expected-status: 204}
+                rules: ['MATCH,Group']
+            """.trimIndent())
+            val document = requireNotNull(configs.import(Uri.fromFile(source), CoreType.Mihomo))
+            val pipeline = ConfigGenerationPipeline(app)
+            val session = pipeline.generate(StartRequest(document.id, false), emptyMap())
+            val runtime = MihomoRuntime(app.cacheDir)
+            try {
+                runtime.start(session.configurationPath)
+                val controller = session.clash()
+                val group = controller.proxyGroups().single { it.name == "Group" }
+                assertEquals(endpoint, group.testUrl)
+                assertEquals("204", group.expectedStatus)
+                server.soTimeout = 10000
+                val response = launch {
+                    repeat(2) {
+                        server.accept().use { client ->
+                            client.soTimeout = 5000
+                            val reader = client.getInputStream().bufferedReader()
+                            val request = reader.readLine()
+                            assertTrue(request.startsWith("CONNECT example.invalid:80"))
+                            while (!reader.readLine().isNullOrEmpty()) {}
+                            client.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n".encodeToByteArray())
+                            assertTrue(reader.readLine().startsWith("HEAD /health "))
+                            while (!reader.readLine().isNullOrEmpty()) {}
+                            client.getOutputStream().write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".encodeToByteArray())
+                        }
+                    }
+                }
+                assertTrue(controller.checkGroup(group).getValue("Node") > 0)
+                assertEquals(-1L, controller.checkGroup(group.copy(expectedStatus = "200")).getValue("Node"))
+                response.join()
+            } finally {
+                runtime.stop()
+                pipeline.release(session)
+                configs.delete(document.id)
+            }
+        }
+    }
+
+    @Test
     fun remoteProvidersSurviveAnOfflineStartAndReload() = runBlocking(Dispatchers.IO) {
         val source = files.newFile()
         val (identity, recipient) = Age.generateKeyPair(false)
@@ -191,6 +241,8 @@ class SubscriptionIntegrationTest {
                     val controller = session.clash()
                     val group = controller.proxyGroups().single { it.name == "Select" }
                     assertEquals(listOf("Local"), group.proxies)
+                    assertEquals(listOf("Local"), group.testable)
+                    assertEquals("local", group.providers["Local"])
                     val providers = controller.providers().filter { it.name == "local" }
                     assertEquals(setOf("proxies", "rules"), providers.map { it.type }.toSet())
                     assertTrue(providers.all { (it.updatedAt?.epochSecond ?: 0) > 0 })
