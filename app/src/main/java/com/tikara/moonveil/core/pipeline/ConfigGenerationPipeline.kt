@@ -262,7 +262,7 @@ class ConfigGenerationPipeline(context: Context) {
         val session = CoreSession(StartRequest(original.id, tun), file.absolutePath, core, document.revision,
             document.name, effective, address, secret, labels, localProxies(config, core),
             outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors,
-            resourceIds = context.resourceFiles.keys)
+            resourceIds = context.resourceFiles.keys, defaultMode = config.optString("mode", "rule"))
         Artifact(session, context.resourceFiles)
     }
 

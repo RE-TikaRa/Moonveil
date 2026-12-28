@@ -304,6 +304,10 @@
     <string name="rule_name">规则名称（选填）</string>
     <string name="rule_target">转发到</string>
     <string name="proxy_search">搜索代理组或节点</string>
+    <string name="proxy_single">单列</string>
+    <string name="proxy_double">双列</string>
+    <string name="proxy_triple">三列</string>
+    <string name="proxy_reset_mode">恢复配置模式</string>
     <string name="proxy_order_default">默认</string>
     <string name="proxy_order_name">名称</string>
     <string name="proxy_order_latency">延迟</string>

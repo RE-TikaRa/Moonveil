@@ -10,6 +10,7 @@ import com.tikara.moonveil.core.model.ProxyGroup
 import com.tikara.moonveil.core.model.RuleInfo
 import com.tikara.moonveil.core.runtime.CoreSession
 import com.tikara.moonveil.core.runtime.CoreSessionStore
+import com.tikara.moonveil.core.runtime.ProxyLayout
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.xray.XrayCommandController
@@ -63,6 +64,7 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
     val state = current.asStateFlow()
     val logs = RuntimeLog.entries
     val status = RuntimeMonitor.status
+    val layout = sessions.layout.distinctUntilChanged()
     private var page: RuntimePage? = null
     private var refreshJob: Job? = null
     private var delayJob: Job? = null
@@ -76,6 +78,11 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
                 if (session != null) refresh()
             }
         }
+    }
+
+    fun setLayout(layout: ProxyLayout) {
+        val session = status.value.session ?: return
+        viewModelScope.launch { sessions.setLayout(session.profileId, layout) }
     }
 
     fun show(section: RuntimePage) {

@@ -304,6 +304,10 @@
     <string name="rule_name">Rule name (optional)</string>
     <string name="rule_target">Route to</string>
     <string name="proxy_search">Search groups or nodes</string>
+    <string name="proxy_single">1 column</string>
+    <string name="proxy_double">2 columns</string>
+    <string name="proxy_triple">3 columns</string>
+    <string name="proxy_reset_mode">Use profile mode</string>
     <string name="proxy_order_default">Default</string>
     <string name="proxy_order_name">Name</string>
     <string name="proxy_order_latency">Latency</string>

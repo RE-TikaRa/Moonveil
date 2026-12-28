@@ -18,6 +18,8 @@ import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.model.ProxyGroup
 import com.tikara.moonveil.core.runtime.CoreSession
 import com.tikara.moonveil.core.runtime.CoreSessionStore
+import com.tikara.moonveil.core.runtime.ProxyLayout
+import com.tikara.moonveil.core.runtime.ProxyOrder
 import com.tikara.moonveil.core.runtime.StartRequest
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,6 +99,21 @@ class ProfileStoreTest {
         store.migrated(ids.last())
         assertTrue(ProfileStore(preferences).previousProfiles.first().isEmpty())
         assertTrue(original.asMap().all { (key, value) -> preferences.data.value.asMap()[key] == value })
+    }
+
+    @Test
+    fun proxyLayoutRemembersTheGroupPerProfile() = runBlocking {
+        val store = CoreSessionStore(preferences)
+        val layout = ProxyLayout(3, ProxyOrder.Latency, true, "Main")
+        store.save(StartRequest("one", false))
+        store.setLayout("one", layout)
+        store.save(StartRequest("two", true))
+        assertEquals(layout.copy(group = null), store.layout.first())
+        store.save(StartRequest("one", true))
+        assertEquals(layout, CoreSessionStore(preferences).layout.first())
+        store.forget("one")
+        store.save(StartRequest("one", false))
+        assertNull(store.layout.first().group)
     }
 
     @Test
