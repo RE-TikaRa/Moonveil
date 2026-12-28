@@ -4,7 +4,7 @@
 
 Moonveil 的视觉基准是 Google Material 3 和 Material 3 Expressive。界面实现使用 AndroidX Jetpack Compose Material 3、Material 3 Adaptive 和 Android 官方组件。
 
-官方设计系统负责以下内容：
+官方设计系统管理下列视觉与交互属性。
 
 - Color Scheme 和 Dynamic Color
 - Typography
@@ -16,7 +16,7 @@ Moonveil 的视觉基准是 Google Material 3 和 Material 3 Expressive。界面
 - 手机、平板、折叠屏的自适应布局
 - 无障碍语义和触摸目标
 
-参考资料放在这些官方页面中：
+### 官方参考
 
 - [Material Design 3](https://m3.material.io/)
 - [Material 3 Compose](https://developer.android.com/develop/ui/compose/designsystems/material3)
@@ -34,7 +34,7 @@ Moonveil 的视觉基准是 Google Material 3 和 Material 3 Expressive。界面
 
 ## 绘制和图标
 
-以下实现方式禁止用于界面组件或装饰效果：
+界面组件和装饰效果禁用下列实现。
 
 - Canvas
 - Path
@@ -55,14 +55,14 @@ Moonveil 的视觉基准是 Google Material 3 和 Material 3 Expressive。界面
 
 ## 自适应布局
 
-- 手机使用 NavigationBar
-- 中等宽度使用 NavigationRail
-- 大屏使用 NavigationDrawer 或 NavigationSuiteScaffold
-- 代理组和连接列表使用官方自适应布局组件组织
-- 不通过固定宽度、手工屏幕判断或自定义动画模拟大屏布局
+- [主界面](../app/src/main/java/com/tikara/moonveil/MainActivity.kt)统一使用 `NavigationSuiteScaffold`。由官方套件根据窗口宽度和折叠姿态选择导航栏或导航轨。套件选择导航轨且宽度达到 Large 断点时，使用常驻导航抽屉。
+- 「配置 → 全部配置」采用官方自适应列表详情布局。原文、JSON 和关联文件文本编辑器独占窗口，关闭后返回来源页面。
+- 节点页用 `LazyVerticalGrid` 展示用户选择的一至三列。连接页用 `LazyColumn` 展示记录，在对话框中查看详情。窗口变化和大字号下均需保留操作入口。
+- 相机取景使用 CameraX `PreviewView`，全屏按 `FIT_CENTER` 保持画面比例，允许留白。分享二维码使用编码器生成的位图。取景和二维码属于内容展示，周围的操作使用 Material 3 组件。
+- 启动故障页只依赖系统退出记录、核心文件信息与本机日志。缺少核心或配置库尚未加载时，继续使用官方主题和可滚动布局。
 
-## 主题
+## 主题和可访问性
 
-主题修改集中在 `ui/theme`，使用官方 `ColorScheme`、`Typography`、`Shapes` 和 `MotionScheme`。页面代码不得散落品牌色、任意圆角、任意阴影和任意动画参数。
+[主题入口](../app/src/main/java/com/tikara/moonveil/ui/theme/Theme.kt)使用 `MaterialExpressiveTheme`。动态配色默认开启，可在应用设置中关闭。关闭后，浅色使用 Expressive 默认颜色，深色使用 `darkColorScheme()`。组件共用主题的颜色、排版、形状和动效。
 
-Android 12+ 使用 Dynamic Color。Moonveil 的品牌色只作为官方主题系统的种子或角色值使用。
+可点击图标需要本地化的操作说明。装饰图标避免重复朗读。错误、运行状态和测速结果须提供文字信息。键盘、遥控器和读屏操作的验收见[测试策略](design/testing-strategy.md)。

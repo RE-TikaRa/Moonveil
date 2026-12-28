@@ -8,13 +8,39 @@ Run the root Gradle wrapper in the Android build environment described in the [p
 .\gradlew.bat testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
 ```
 
-Use a dedicated device with the APK matching its primary ABI. ARM translation on x86_64 can reject Go instructions even when installation succeeds. Before running `.\gradlew.bat connectedDebugAndroidTest`, grant Moonveil VPN access and disconnect any active VPN. [VpnStackTest](../../app/src/androidTest/java/com/tikara/moonveil/core/VpnStackTest.kt) starts a temporary VPN for each stack and restores the previous connection preference.
+The [manual Android workflow](../../.github/workflows/android.yml) builds both ABI packages, compiles the instrumentation APK and runs JVM tests and lint. Windows host traffic checks and device tests run separately. Check the workflow’s commit before comparing artifacts. A local debug build and a CI build can have different signing certificates. Preserve the original signing key when testing an in-place upgrade.
 
-[SubscriptionSmokeTest](../../app/src/androidTest/java/com/tikara/moonveil/core/SubscriptionSmokeTest.kt) runs only when the instrumentation argument `subscription` names a file in the app’s private cache containing a subscription URL. Pass only the file name to the runner. This test saves the subscription and node selection on the device. It probes nodes against Google’s HTTP 204 endpoint, refreshes the subscription and checks the selected node after switching to VPN. Wait for Android’s VPN network callback before testing traffic through the default network.
+Use a dedicated device with the APK matching its primary ABI. ARM translation on x86_64 can reject Go instructions even when installation succeeds. Before running `.\gradlew.bat connectedDebugAndroidTest`, connect only the dedicated test device, grant Moonveil VPN access and disconnect any active VPN. [VpnStackTest](../../app/src/androidTest/java/com/tikara/moonveil/core/VpnStackTest.kt) starts a temporary VPN for each stack and restores the previous connection preference.
+
+For a selected device, use the serial from `adb devices -l` and the correct ABI. The following example runs the regular suite on an x86_64 emulator with VPN consent already granted. The optional live-subscription test skips when no cache filename is supplied. Run only on a dedicated test installation. The tests exercise configuration writes, grants and live service transitions.
+
+```powershell
+$serial = 'emulator-5554'
+adb -s $serial install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+adb -s $serial install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s $serial shell am instrument -w com.tikara.moonveil.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Check the runner’s final result and skipped cases. The ADB process exit code alone cannot confirm successful assertions.
+
+[SubscriptionSmokeTest](../../app/src/androidTest/java/com/tikara/moonveil/core/SubscriptionSmokeTest.kt) runs only when the instrumentation argument `subscription` names a file in the app’s private cache containing a subscription URL. Pass only the file name to the runner. Keep the URL out of shell history, screenshots and logs. This test expects the app-wide routing mode to be All. It saves a dedicated profile with an allow list containing the Android shell. The Mihomo runtime also admits Moonveil. The saved profile and node selection remain on the device. A successful probe establishes connectivity for those clients only. It probes nodes against Google’s HTTP 204 endpoint, refreshes the subscription and checks the selected node after switching to VPN. Wait for Android’s VPN network callback before testing traffic through the default network.
 
 For Windows [host integration tests](../../app/src/hostTest/kotlin/com/tikara/moonveil/core/CoreTrafficTest.kt), add `-PhostChecks` to the root build command. The native build prepares the three Windows executables in the JVM temporary directory alongside the Android build. The tests allocate loopback ports, generate and check each configuration, start the real core, observe local proxy requests and query the controller. The same traffic sequence runs after native reimport. The tests stop their processes before returning.
 
 Record the build revision, pinned core versions, ABI, API, mode, network family and observed outcome. Distinguish compilation, parser success, controller readiness, actual traffic and system VPN routing. Absence of a device or a compatible server leaves the corresponding result unverified.
+
+## Android regression coverage
+
+| Suite | What the assertions establish |
+| --- | --- |
+| [AndroidIntegrationTest](../../app/src/androidTest/java/com/tikara/moonveil/core/AndroidIntegrationTest.kt) | Installed cores, recognized launcher actions, caller identity and revocation, Geo verification, selector stream closure, time zones, Fake-IP persistence, listener release, age, QuickJS and Room migrations |
+| [SubscriptionIntegrationTest](../../app/src/androidTest/java/com/tikara/moonveil/core/SubscriptionIntegrationTest.kt) | Source changes, identical payloads, age metadata, QR and link decoding, offline resources, mixed group checks, external edits, directory operations and snapshot recovery |
+| [VpnStackTest](../../app/src/androidTest/java/com/tikara/moonveil/core/VpnStackTest.kt) | One test exercises gVisor, System, Mixed and Mips by default. It verifies TCP routing, reload, system proxy behavior and recording across connection changes. |
+| [HomeInteractionTest](../../app/src/androidTest/java/com/tikara/moonveil/ui/home/HomeInteractionTest.kt) | Profile choice, mode changes, error recovery, editable subscription forms, an external source activity and simulated startup faults |
+| [EditorInteractionTest](../../app/src/androidTest/java/com/tikara/moonveil/ui/config/EditorInteractionTest.kt) | Draft retention, disabled saves, redacted errors and rule creation from connections |
+| [OverrideInteractionTest](../../app/src/androidTest/java/com/tikara/moonveil/ui/settings/OverrideInteractionTest.kt) | Mihomo field editing and separation of the shared DNS page from Mihomo overrides |
+
+The offline fixture uses unavailable loopback download URLs with fresh profiles. Verify both GeoIP modes, domain and ASN rules, and extraction of `geo/geosite/cn.mrs` into the profile cache. The mixed-group fixture uses local HTTP proxies with different expected statuses. Check the nested exit, individual provider URLs, `include-all` and the refreshed per-URL histories.
 
 ## Model and persistence
 
@@ -43,13 +69,16 @@ Use one graph containing a loopback mixed listener, two local HTTP test proxies 
 | Android 13–14, API 33–34 | Excluded routes, notification permission, foreground service | Denial leaves VPN consent independent, notification action stops the active session |
 | Android 15–17, API 35–37 | Boot policy, background limits, 16 KiB pages, process recreation | Native libraries load, explicit stop persists, only authorized sessions resume |
 | Arm64 and x86_64 phones, tablets and foldables | Compact and expanded windows, tabletop, rotation, split screen | Navigation and selected document survive resizing, controls remain accessible |
+| TV and launcher integration | D-pad navigation, launcher action limits, hidden icon, tile long press and a compatible dialer | Verify focus, back behavior and actual settings launch in addition to package resolution |
 | IPv4, IPv6, dual stack | Wi-Fi and cellular transitions, UDP, TCP, DNS, LAN exclusions | Traffic uses the expected family and owner, loopback services remain reachable |
 
 For each core, grant and deny VPN permission, revoke it while running, then repeat start, reload, switch and stop. Validate the TUN descriptor under the actual Android process model. Verify traffic from one allowed and one excluded app with controlled endpoint receipts. Check for leaked descriptors, stale controllers and duplicate interfaces. Force a startup failure after the old runtime has stopped, verify that the old session can be reopened and that a failed recovery is visible.
 
 To exercise external control from a separate UID, select a local proxy profile and launch `com.tikara.moonveil.test/com.tikara.moonveil.ControlCallerActivity` with the `com.tikara.moonveil.action.START_VPN` action from ADB. Grant persistent access, then send `com.tikara.moonveil.action.STOP_VPN` through the same activity. On Android 15 and later the second request should stop the session without a prompt. Revoke access in application settings and verify that the next request asks again. A request from the shell to MainActivity must still require confirmation.
 
-[Editor interaction tests](../../app/src/androidTest/java/com/tikara/moonveil/ui/config/EditorInteractionTest.kt) cover disabled saves, preservation of rejected drafts, redacted errors and connection-based routing actions. On each device, exercise deep links, shortcuts, quick settings, search, nested rule editing, file pickers, QR round trips, dark mode, dynamic colors, large fonts, TalkBack and keyboard focus. Review diagnostics for sensitive text before export.
+Exercise both QR formats with a physical camera. Verify framing after rotation, permission denial, successful decoding, cancellation and camera release on backgrounding. Test the external source activity separately from install-link handling. A decoded image fixture does not exercise the camera.
+
+Check long-running sessions with the screen off and through Wi-Fi and cellular transitions. Record network changes, session continuity, DNS and traffic observations separately. Verify notification actions with and without notification permission. Test large fonts, TalkBack, keyboard focus, file pickers, dynamic color and theme changes. Review diagnostics for sensitive text before export.
 
 ## Backup and failure injection
 

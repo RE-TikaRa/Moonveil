@@ -8,18 +8,18 @@
 | --- | --- |
 | `config_documents` | Document ID, schema, revision, name, target, current JSON and update time |
 | `config_revisions` | Document ID and revision, immutable JSON, source and creation time |
-| `raw_config_snapshots` | Snapshot ID, document ID, core, private file path, digest, source and creation time |
+| `raw_config_snapshots` | Main or attached file snapshot ID, document ID, core, private file path, digest, source and creation time |
 | `managed_resources` | Resource ID, source, HTTP metadata, current content and status |
 | `managed_resource_revisions` | Resource ID and revision, file, digest, creation time and error |
 | `pending_preferences` | Singleton preference snapshot committed with a restored library |
 
-DataStore contains settings, WebDAV credentials, Android package policy, the last request, resume state and proxy selections. Runtime logs are bounded JSON Lines. Generated session files live in the no-backup directory. See [ADR-004](../decisions/ADR-004-room-revision-storage.md).
+DataStore contains settings, WebDAV credentials, package policy, selected profile ID, connection mode, resume flag, proxy selections and layout preferences. External control grants use separate private preferences. The bounded runtime journal lives under the app files directory. Optional recordings use the cache directory. Session artifacts, native provider caches and the persistent Mihomo cache use no-backup storage. See [ADR-004](../decisions/ADR-004-room-revision-storage.md).
 
 ## Upgrade paths
 
 The legacy preferences store contains ordered IDs and per-profile keys. Read the name, source, core, interval, update time and original file reference. Migrate one profile at a time under a mutex. Preserve original bytes even if a native parser cannot normalize them. Store an explicit migration flag after Room commits. Existing source records and files remain available to the preceding application version. If interrupted after the commit, the next pass recognizes the existing subscription. A conflicting local document retains its identity. Failed records remain eligible for another migration attempt.
 
-Document schema and Room database versions are independent. [ConfigMigration](../../app/src/main/java/com/tikara/moonveil/core/config/ConfigMigration.kt) adds merge and acknowledgement collections to schema 1. Schema 2 upgrades Shadowsocks cipher and HTTP or SOCKS username fields. Future schemas fail decoding. The library isolates records with an unreadable payload, mismatched ID or mismatched revision. Their revision list is available independently. Restoring an older entry writes a new revision.
+Document schema and Room database versions are independent. [ConfigMigration](../../app/src/main/java/com/tikara/moonveil/core/config/ConfigMigration.kt) adds merge and acknowledgement collections to schema 1. The upgrade from schema 2 to 3 supplies `aes-256-gcm` for a missing Shadowsocks cipher and copies the credential to a missing HTTP or SOCKS username when available. Future schemas fail decoding. The library isolates records with an unreadable payload, mismatched ID or mismatched revision. Their revision list is available independently. Restoring an older entry writes a new revision.
 
 Room migrations add managed resource and snapshot tables, ensure the raw snapshot table exists and add the pending preferences table. Schema changes must be tested against databases created at each supported version, following [Room migration guidance](https://developer.android.com/training/data-storage/room/migrating-db-versions).
 
@@ -27,7 +27,9 @@ Room migrations add managed resource and snapshot tables, ensure the raw snapsho
 
 [BackupArchive](../../app/src/main/java/com/tikara/moonveil/core/backup/BackupArchive.kt) writes ZIP format 2. `manifest.json` holds the format version, creation time and SHA-256 of `library.json`. The index contains all document revisions, raw snapshot descriptors, managed resources, their history and a selected settings snapshot. `content/<sha256>` stores one binary entry per distinct digest. A new private folder supplies restored relative paths. The input archive cannot nominate destination paths.
 
-Backups contain subscription URLs, scripts, provider headers and endpoint credentials. The selected preference set excludes WebDAV credentials, controller secrets, runtime selections and age identity files. ZIP contents are unencrypted. A digest checks integrity against the index. It cannot authenticate the archive’s author. Only trusted archives should be restored.
+Backups include subscription URLs, scripts, provider headers, endpoint credentials, attached snapshots and the decrypted content of encrypted subscriptions. A source may retain an age identity URI. The identity file and Android permission grant stay on the device.
+
+The [preference snapshot](../../app/src/main/java/com/tikara/moonveil/core/settings/AppSettingsStore.kt) includes application routing, global transformations and eligible Mihomo overrides. It excludes WebDAV credentials, controller secrets, external controller overrides, proxy authentication overrides, control grants and per-profile selections. Generated sessions, provider caches, Fake-IP mappings and recordings stay outside the archive. ZIP contents are unencrypted. A digest checks integrity against the index. It cannot authenticate the archive’s author. Only trusted archives should be restored.
 
 The legacy directory ZIP lacks a revision manifest and is rejected. Individual native YAML and JSON files can be imported separately. A portable native configuration bundle is intended for a core and uses a different layout from the application backup.
 
@@ -58,9 +60,9 @@ sequenceDiagram
 
 1. Reject missing, duplicate or extra archive entries, unsupported versions, invalid digests, missing snapshot references and insufficient capacity. The archive must decode and validate before the database changes.
 2. Keep the staged files only after a successful transaction. A failed transaction leaves the previous library active. When settings are excluded, stage the current selection of local preferences.
-3. After commit, reapply pending preferences, reconcile profile and resource jobs, configure daily backup and clear the marker. Application launch, boot, scheduled work and service startup perform recovery. Interrupted work before the database commit cannot expose a partially imported library.
+3. After commit, reapply pending preferences, forget a selected profile that no longer exists, reconcile profile and resource jobs, configure daily backup and clear the marker. Application launch, boot, scheduled work and service startup perform recovery. Interrupted work before the database commit cannot expose a partially imported library.
 4. A running service receives the exact prior session and restored revision. A deleted active profile is stopped. A different active session rejects the stale request. The consumer waits up to 90 seconds for confirmation outside the restore mutex. A timeout leaves the final runtime state unconfirmed.
-5. A failed activation leaves the restored library in Room. The service tries to reopen the previous runtime. The UI identifies the pre-restore archive for an explicit data rollback. Database rollback and runtime rollback are separate operations. After a process death the saved request is evaluated against the committed library.
+5. A failed activation leaves the restored library in Room. Generation failure leaves the previous runtime in place. If activation fails after the switch begins, the service tries to reopen the previous runtime from its existing files. The UI identifies the pre-restore archive for an explicit data rollback. Database rollback and runtime rollback are separate operations. After a process death the saved request is evaluated against the committed library.
 
 ## Local and WebDAV history
 

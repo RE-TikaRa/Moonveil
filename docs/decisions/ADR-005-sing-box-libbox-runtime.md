@@ -14,6 +14,8 @@ Use the Android binding from [singbox-libbox/libbox-android 1.14.11](https://git
 
 The [Android reference client](https://github.com/SagerNet/sing-box-for-android/blob/7c8204b4ae8dcb27b58c549ab5c37984d7703682/app/src/main/java/io/nekohasekai/sfa/bg/VPNService.kt) retains the descriptor returned by Android. Moonveil creates that descriptor in the common VPN service. Its platform callback returns the descriptor number. [libbox](https://github.com/SagerNet/sing-box/blob/v1.14.11/experimental/libbox/service.go) duplicates it for the core. The Android service closes its original after the command server closes the service.
 
+[SingBoxLibboxRuntime](../../app/src/main/java/com/tikara/moonveil/core/engine/SingBoxLibboxRuntime.kt) starts the command server with the effective Android package lists. A command client receives logs. The authenticated Clash API supplies groups, modes, rules and connections. The platform checks the 9000-byte MTU, protects outbound sockets for VPN sessions, looks up connection owners and tracks changes to the underlying network.
+
 ## Rationale and alternatives
 
 A desktop command can validate native JSON in host tests. The platform interface is needed for Android network changes, socket protection, app identities and VPN handoff. The released AAR supplies those bindings and requires a separate provenance check from the upstream Go tag.

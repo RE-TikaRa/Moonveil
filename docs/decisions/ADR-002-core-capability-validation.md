@@ -8,6 +8,8 @@ Accepted
 
 Validate references and graph invariants first. The target generator then classifies native mappings as `Full`, `Partial` or `Unsupported`. A partial mapping needs a reason, an acknowledgement in the document and a behavioral test. Unsupported settings prevent generation. The document can still be saved for editing or another target.
 
+The [target validator](../../app/src/main/java/com/tikara/moonveil/core/generator/TargetGenerator.kt) classifies group mappings. Xray manual selectors, latency groups and load balancing require acknowledgement. Incompatible listeners, routing conditions, DNS options and resource formats produce field-specific errors. Native profiles go through their own core validator. Conversion to the shared graph has additional field checks.
+
 Use the path and core to identify the offending field. Store the accepted capability keys in `acknowledgedCapabilities`. The target picker clears them when the core changes. Reassess the keys and fixtures when a core changes semantics.
 
 ## Rationale
