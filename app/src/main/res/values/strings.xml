@@ -429,7 +429,7 @@
     <string name="auto_restart">自动重启服务</string>
     <string name="auto_restart_description">系统回收服务或应用更新后恢复上次连接。手动断开不会自动重连。</string>
     <string name="hide_app_icon">隐藏桌面图标</string>
-    <string name="hide_app_icon_description">隐藏后，长按快捷设置中的 Moonveil 磁贴可重新打开设置。</string>
+    <string name="hide_app_icon_description">隐藏后可长按快捷设置中的 Moonveil 磁贴，或在支持的拨号器输入 *#*#66668345#*#* 打开设置。</string>
     <string name="hide_from_recents">不显示在最近任务中</string>
     <string name="traffic_notification">通知显示实时速率</string>
     <string name="traffic_notification_description">运行时每秒更新上传和下载速率。</string>
