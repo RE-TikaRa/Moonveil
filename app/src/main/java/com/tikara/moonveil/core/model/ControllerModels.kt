@@ -1,5 +1,7 @@
 package com.tikara.moonveil.core.model
 
+data class GroupHealthCheck(val expectedStatus: String?, val timeoutMillis: Int, val inlineCount: Int)
+
 data class ProxyGroup(
     val name: String,
     val type: String,

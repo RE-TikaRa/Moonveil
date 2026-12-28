@@ -227,6 +227,8 @@ class SubscriptionIntegrationTest {
                   - {type: http, name: Node, server: 127.0.0.1, port: ${server.localPort}}
                 proxy-groups:
                   - {name: Group, type: select, proxies: [Node], url: $endpoint, expected-status: 204}
+                  - {name: Strict, type: select, proxies: [Node], url: $endpoint, expected-status: 200}
+                  - {name: Short, type: select, proxies: [Node], url: $endpoint, timeout: 500}
                 rules: ['MATCH,Group']
             """.trimIndent())
             val document = requireNotNull(configs.import(Uri.fromFile(source), CoreType.Mihomo))
@@ -236,12 +238,13 @@ class SubscriptionIntegrationTest {
             try {
                 runtime.start(session.configurationPath)
                 val controller = session.clash()
-                val group = controller.proxyGroups().single { it.name == "Group" }
+                val groups = controller.proxyGroups().associateBy { it.name }
+                val group = groups.getValue("Group")
                 assertEquals(endpoint, group.testUrl)
                 assertEquals("204", group.expectedStatus)
                 server.soTimeout = 10000
                 val response = launch {
-                    repeat(2) {
+                    repeat(3) { index ->
                         server.accept().use { client ->
                             client.soTimeout = 5000
                             val reader = client.getInputStream().bufferedReader()
@@ -251,12 +254,16 @@ class SubscriptionIntegrationTest {
                             client.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n".encodeToByteArray())
                             assertTrue(reader.readLine().startsWith("HEAD /health "))
                             while (!reader.readLine().isNullOrEmpty()) {}
-                            client.getOutputStream().write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".encodeToByteArray())
+                            if (index == 2) {
+                                client.soTimeout = 3000
+                                assertEquals(-1, reader.read())
+                            } else client.getOutputStream().write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".encodeToByteArray())
                         }
                     }
                 }
                 assertTrue(controller.checkGroup(group).getValue("Node") > 0)
-                assertEquals(-1L, controller.checkGroup(group.copy(expectedStatus = "200")).getValue("Node"))
+                assertEquals(-1L, controller.checkGroup(groups.getValue("Strict")).getValue("Node"))
+                assertEquals(-1L, controller.checkGroup(groups.getValue("Short")).getValue("Node"))
                 response.join()
             } finally {
                 runtime.stop()

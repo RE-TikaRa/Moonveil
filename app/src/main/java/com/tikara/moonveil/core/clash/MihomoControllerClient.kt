@@ -7,6 +7,7 @@ import com.tikara.moonveil.core.generator.PROBE_URL
 import com.tikara.moonveil.core.model.ConnectionInfo
 import com.tikara.moonveil.core.model.CoreStatistics
 import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.model.GroupHealthCheck
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.model.LogEntry
 import com.tikara.moonveil.core.model.ProxyGroup
@@ -26,7 +27,7 @@ class MihomoControllerClient(
     private val core: CoreType,
     private val connectTimeoutMillis: Int = 10_000,
     private val readTimeoutMillis: Int = 10_000,
-    private val expectedStatus: Map<String, String> = emptyMap(),
+    private val healthChecks: Map<String, GroupHealthCheck> = emptyMap(),
     private val subtitlePattern: Regex? = null,
 ) : MihomoController {
     suspend fun version(): String = JSONObject(request("GET", "/version")).getString("version")
@@ -40,11 +41,21 @@ class MihomoControllerClient(
     }
 
     suspend fun checkGroup(group: ProxyGroup): Map<String, Long> {
+        val check = healthChecks[group.name]
+        val encoded = Uri.encode(group.name)
+        // Mihomo creates a same-named provider for inline members. Its ten workers time each probe independently.
+        if (check != null && check.inlineCount == group.proxies.size && group.providers.isEmpty()) {
+            val batches = (check.inlineCount + 9L) / 10
+            request("GET", "/providers/proxies/$encoded/healthcheck", probeMillis = batches * check.timeoutMillis)
+            val delays = proxyGroups().first { it.name == group.name }.delays
+            return group.testable.associateWith { delays[it] ?: -1L }
+        }
         val url = Uri.encode(group.testUrl ?: PROBE_URL)
         val expected = Uri.encode(group.expectedStatus.orEmpty())
-        val path = "/group/${Uri.encode(group.name)}/delay?timeout=5000&keep-fixed=true&url=$url&expected=$expected"
+        val timeout = check?.timeoutMillis ?: 5000
+        val path = "/group/$encoded/delay?timeout=$timeout&keep-fixed=true&url=$url&expected=$expected"
         val result = try {
-            JSONObject(request("GET", path))
+            JSONObject(request("GET", path, probeMillis = timeout.toLong()))
         } catch (error: ControllerError) {
             if (error.status != 504) throw error
             return group.testable.associateWith { -1L }
@@ -138,7 +149,7 @@ class MihomoControllerClient(
                 titles = titles,
                 subtitles = subtitles,
                 testUrl = testUrl,
-                expectedStatus = expectedStatus[name] ?: item.string("expectedStatus"),
+                expectedStatus = healthChecks[name]?.expectedStatus ?: item.string("expectedStatus"),
                 hidden = item.optBoolean("hidden"),
             )
         }.filter { it.name.isNotBlank() && it.proxies.isNotEmpty() }
@@ -261,7 +272,6 @@ class MihomoControllerClient(
     private fun open(path: String) =
         (URL(baseUrl.trimEnd('/') + path).openConnection(Proxy.NO_PROXY) as HttpURLConnection).apply {
             connectTimeout = connectTimeoutMillis
-            readTimeout = readTimeoutMillis
             useCaches = false
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
@@ -277,9 +287,11 @@ class MihomoControllerClient(
         method: String,
         path: String,
         body: String? = null,
+        probeMillis: Long = 0,
     ): String = withContext(Dispatchers.IO) {
         val connection = open(path).apply {
             requestMethod = method
+            readTimeout = (readTimeoutMillis + probeMillis).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             if (body != null) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")

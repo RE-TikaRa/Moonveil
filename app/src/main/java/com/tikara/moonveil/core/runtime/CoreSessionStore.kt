@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.tikara.moonveil.core.config.PlatformNetworkPolicy
 import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.model.GroupHealthCheck
 import com.tikara.moonveil.core.model.ProxyGroup
 import com.tikara.moonveil.core.settings.tunKey
 import kotlinx.coroutines.flow.first
@@ -43,7 +44,7 @@ data class CoreSession(
     val resourceIds: Set<String> = emptySet(),
     val defaultMode: String = "rule",
     val providerIdentity: (() -> ByteArray)? = null,
-    val expectedStatus: Map<String, String> = emptyMap(),
+    val healthChecks: Map<String, GroupHealthCheck> = emptyMap(),
     val dns: DnsSummary? = null,
     val subtitlePattern: Regex? = null,
 ) {

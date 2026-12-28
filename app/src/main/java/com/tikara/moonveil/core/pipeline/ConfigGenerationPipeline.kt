@@ -37,6 +37,7 @@ import com.tikara.moonveil.core.generator.controllerClientAddress
 import com.tikara.moonveil.core.generator.dnsSummary
 import com.tikara.moonveil.core.generator.tag
 import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.model.GroupHealthCheck
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.profile.openSubscription
 import com.tikara.moonveil.core.resource.ResourceKind
@@ -290,9 +291,10 @@ class ConfigGenerationPipeline(context: Context) {
                     throw IllegalArgumentException("clash-for-android.ui-subtitle-pattern · ${error.description}")
                 }
             },
-            expectedStatus = config.objects("proxy-groups").mapNotNull { group ->
-                group.string("expected-status")?.let { group.getString("name") to it }
-            }.toMap(),
+            healthChecks = config.objects("proxy-groups").associate { group ->
+                group.getString("name") to GroupHealthCheck(group.string("expected-status"),
+                    group.optInt("timeout").takeIf { it > 0 } ?: 5000, group.optJSONArray("proxies")?.length() ?: 0)
+            },
             providerIdentity = identity?.let { uri -> { repository.openFile(uri.toUri()).use { it.readBytes() } } })
         Artifact(session, context.resourceFiles)
     }
