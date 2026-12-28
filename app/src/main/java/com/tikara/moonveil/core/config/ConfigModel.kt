@@ -37,6 +37,12 @@ data class ConfigSource(
     val userAgent: String = "",
     val throughProxy: Boolean = false,
     val lastUpdatedAt: Long? = null,
+    val identity: String? = null,
+    val upload: Long? = null,
+    val download: Long? = null,
+    val total: Long? = null,
+    val expiresAt: Long? = null,
+    val useServerInterval: Boolean = true,
 ) {
     val remote get() = location.startsWith("https://") || location.startsWith("http://")
 }

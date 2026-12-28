@@ -38,6 +38,16 @@ class ProfileStoreTest {
     }
 
     @Test
+    fun providerIntervalRespectsManualAndExistingSchedules() {
+        val source = ConfigSource("https://example.org/test")
+        assertEquals(180L, source.withHeaders(null, "3", true).intervalMinutes)
+        assertEquals(0L, source.copy(useServerInterval = false).withHeaders(null, "3", true).intervalMinutes)
+        assertEquals(15L, source.copy(intervalMinutes = 15).withHeaders(null, "3", true).intervalMinutes)
+        assertEquals(0L, source.withHeaders(null, "3", false).intervalMinutes)
+        assertEquals(source, source.withHeaders("total=0; expire=-1", Long.MAX_VALUE.toString(), true))
+    }
+
+    @Test
     fun routingEditsUseCurrentSelectionAndRejectInvalidImports() = runBlocking {
         val apps = listOf(InstalledApp("Browser", "example.b", 2, 1, false),
             InstalledApp("Reader", "example.r", 1, 2, false), InstalledApp("System", "android", 0, 3, true))

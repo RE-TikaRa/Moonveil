@@ -143,7 +143,7 @@ class ConfigRepository(context: Context) {
     }
 
     internal suspend fun importFile(document: ConfigDocument, path: String, uri: Uri) =
-        storeFiles(document, "file", listOf(path)) { app.contentResolver.openInputStream(uri) ?: error("无法读取文件") }
+        storeFiles(document, "file", listOf(path)) { openFile(uri) }
 
     internal suspend fun putFile(document: ConfigDocument, path: String, bytes: ByteArray) =
         storeFiles(document, "file", listOf(path)) { bytes.inputStream() }
@@ -183,8 +183,9 @@ class ConfigRepository(context: Context) {
         paths.forEach { File(app.filesDir, it).delete() }
     }
 
-    private fun readFile(uri: Uri) = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        ?: error("无法读取文件")
+    internal fun openFile(uri: Uri) = app.contentResolver.openInputStream(uri) ?: error("无法读取文件")
+
+    private fun readFile(uri: Uri) = openFile(uri).use { it.readBytes() }
 
     private fun output(uri: Uri) = app.contentResolver.openOutputStream(uri, "wt") ?: error("无法写入文件")
 

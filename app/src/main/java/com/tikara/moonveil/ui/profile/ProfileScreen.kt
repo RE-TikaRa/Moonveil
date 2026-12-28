@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.DropdownMenu
@@ -260,6 +261,24 @@ private fun ProfileCard(
                     }
                 }
             }
+            val context = LocalContext.current
+            if (source.download != null || source.upload != null) {
+                val used = (source.download ?: 0) + (source.upload ?: 0)
+                val value = android.text.format.Formatter.formatShortFileSize(context, used)
+                val total = source.total
+                if (total != null) {
+                    Text(stringResource(R.string.subscription_quota, value,
+                        android.text.format.Formatter.formatShortFileSize(context, total)))
+                    LinearProgressIndicator(progress = { (used.toFloat() / total).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                } else Text(stringResource(R.string.subscription_used, value))
+            }
+            source.expiresAt?.let { time ->
+                Text(stringResource(R.string.subscription_expires,
+                    java.text.DateFormat.getDateInstance().format(java.util.Date(time))),
+                    color = if (time <= System.currentTimeMillis()) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             source.lastUpdatedAt?.let { time ->
                 Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time)),
                     style = MaterialTheme.typography.bodySmall)
@@ -316,6 +335,19 @@ internal fun AddProfileSheet(
     var userAgent by rememberSaveable { mutableStateOf(previous?.userAgent.orEmpty()) }
     var throughProxy by rememberSaveable { mutableStateOf(previous?.throughProxy == true) }
     var advanced by rememberSaveable { mutableStateOf(previous?.remote == false) }
+    var identity by rememberSaveable { mutableStateOf(previous?.identity) }
+    var permissionDenied by rememberSaveable { mutableStateOf(false) }
+    fun persist(uri: android.net.Uri): Boolean = try {
+        context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        permissionDenied = false
+        true
+    } catch (_: SecurityException) {
+        permissionDenied = true
+        false
+    }
+    val identityPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && persist(uri)) identity = uri.toString()
+    }
     val interval = updateInterval.minutesOrNull()
     val canSave = sourceValue.isNotBlank() && (if (sourceType == ProfileSourceType.File) {
         sourceValue.startsWith("content://") || sourceValue.startsWith('/')
@@ -323,14 +355,7 @@ internal fun AddProfileSheet(
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            } catch (_: SecurityException) {
-            }
+        if (uri != null && persist(uri)) {
             sourceType = ProfileSourceType.File
             sourceValue = uri.toString()
         }
@@ -401,6 +426,17 @@ internal fun AddProfileSheet(
                             { Text(stringResource(R.string.profile_source_file)) })
                     }
                     UpdateIntervalField(updateInterval) { updateInterval = it }
+                    if (existing == null && sourceType == ProfileSourceType.Url && updateInterval.isEmpty()) {
+                        Text(stringResource(R.string.subscription_interval), style = MaterialTheme.typography.bodySmall)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { identityPicker.launch(arrayOf("*/*")) }) {
+                            Text(stringResource(if (identity == null) R.string.age_select else R.string.age_change))
+                        }
+                        if (identity != null) TextButton(onClick = { identity = null }) { Text(stringResource(R.string.age_clear)) }
+                    }
+                    if (identity != null) Text(stringResource(R.string.age_import_info), style = MaterialTheme.typography.bodySmall)
+                    if (permissionDenied) Text(stringResource(R.string.profile_permission), color = MaterialTheme.colorScheme.error)
                     if (sourceType == ProfileSourceType.Url) {
                         OutlinedTextField(userAgent, { userAgent = it }, modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.user_agent)) }, singleLine = true)
@@ -418,8 +454,11 @@ internal fun AddProfileSheet(
             Button(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
                 onClick = {
-                    val source = ConfigSource(sourceValue.trim(), requireNotNull(interval), userAgent.trim(),
-                        throughProxy, previous?.lastUpdatedAt)
+                    val location = sourceValue.trim()
+                    val source = (previous?.takeIf { it.location == location } ?: ConfigSource(location)).copy(
+                        intervalMinutes = requireNotNull(interval), userAgent = userAgent.trim(), throughProxy = throughProxy,
+                        identity = identity, useServerInterval = previous?.useServerInterval ?: updateInterval.isEmpty(),
+                    )
                     val title = name.trim().ifBlank { if (source.remote) source.location.toUri().host.orEmpty() else fileName }
                     onSave(existing?.copy(name = title, targetCore = coreType, source = source)
                         ?: ConfigDocument(name = title, targetCore = coreType, source = source))

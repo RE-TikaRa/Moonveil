@@ -58,6 +58,14 @@
     <string name="profile_core_xray">Xray</string>
     <string name="profile_core_sing_box">sing-box</string>
     <string name="profile_core_summary">Core: %s</string>
+    <string name="subscription_quota">Used %1$s of %2$s</string>
+    <string name="subscription_used">Used %1$s</string>
+    <string name="subscription_expires">Expires %1$s</string>
+    <string name="subscription_interval">Leave blank to use the provider’s interval on the first download.</string>
+    <string name="age_select">Choose age identity</string>
+    <string name="age_change">Change age identity</string>
+    <string name="age_clear">Unlink identity</string>
+    <string name="profile_permission">Persistent access unavailable. Choose another location.</string>
     <string name="profile_update_interval">Update interval in minutes</string>
     <string name="profile_update_interval_hint">Enter 0 for manual updates</string>
     <string name="profile_update_interval_summary">Update interval: %d min</string>

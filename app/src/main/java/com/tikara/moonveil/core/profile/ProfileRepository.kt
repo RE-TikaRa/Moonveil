@@ -2,6 +2,8 @@ package com.tikara.moonveil.core.profile
 
 import android.content.Context
 import androidx.core.net.toUri
+import com.tikara.moonveil.core.config.Age
+import com.tikara.moonveil.core.config.isAgeConfig
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.ConfigSource
@@ -23,6 +25,20 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+internal fun ConfigSource.withHeaders(usage: String?, interval: String?, first: Boolean): ConfigSource {
+    val info = usage.orEmpty().split(';').associate { entry ->
+        entry.substringBefore('=').trim().lowercase() to entry.substringAfter('=', "").trim().toLongOrNull()?.takeIf { it >= 0 }
+    }
+    val hours = interval?.trim()?.toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 3_600_000 }
+    return copy(
+        intervalMinutes = if (first && useServerInterval && intervalMinutes == 0L && hours != null) hours * 60 else intervalMinutes,
+        upload = info["upload"],
+        download = info["download"],
+        total = info["total"]?.takeIf { it > 0 },
+        expiresAt = info["expire"]?.takeIf { it in 1..Long.MAX_VALUE / 1000 }?.times(1000),
+    )
+}
 
 class ProfileRepository(context: Context) {
     private val app = context.applicationContext
@@ -83,18 +99,21 @@ class ProfileRepository(context: Context) {
 
     suspend fun update(document: ConfigDocument) = withContext(Dispatchers.IO) {
         val source = requireNotNull(document.source)
-        val raw = readSource(source)
-        val updated = document.copy(source = source.copy(lastUpdatedAt = System.currentTimeMillis()))
-        saveContent(updated, raw, "update")
-    }
-
-    private fun readSource(source: ConfigSource): String =
-        if (source.remote) download(source) else {
+        val (bytes, metadata) = if (source.remote) download(source, document.nativeSnapshotId == null) else {
             val input = if (source.location.startsWith("content://")) {
-                app.contentResolver.openInputStream(source.location.toUri()) ?: error("无法读取配置文件")
+                configs.openFile(source.location.toUri())
             } else File(source.location).inputStream()
-            input.bufferedReader().use { it.readText() }
+            input.use { it.readBytes() } to source
         }
+        val raw = if (bytes.decodeToString(0, minOf(bytes.size, 40)).isAgeConfig()) {
+            val key = requireNotNull(source.identity) { "请在订阅高级选项中选择 age 身份文件" }
+            val input = configs.openFile(key.toUri())
+            Age.decrypt(bytes, input.use { it.readBytes() })
+        } else bytes.decodeToString(throwOnInvalidSequence = true)
+        val updated = document.copy(source = metadata)
+        saveContent(updated, raw, "update", source != metadata)
+        if (source.intervalMinutes != metadata.intervalMinutes) scheduler.schedule(updated)
+    }
 
     suspend fun scheduleAll() {
         migrate()
@@ -103,17 +122,28 @@ class ProfileRepository(context: Context) {
 
     suspend fun readContent(document: ConfigDocument): String = configs.raw(document)
 
-    internal suspend fun saveContent(document: ConfigDocument, raw: String, source: String) = withContext(Dispatchers.IO) {
+    internal suspend fun saveContent(
+        document: ConfigDocument,
+        raw: String,
+        source: String,
+        metadataChanged: Boolean = false,
+    ) = withContext(Dispatchers.IO) {
         val bytes = raw.encodeToByteArray()
-        if (configs.matchesSnapshot(document, bytes)) return@withContext
+        if (configs.matchesSnapshot(document, bytes)) {
+            if (metadataChanged) configs.save(document, "subscription")
+            return@withContext
+        }
         val running = RuntimeMonitor.status.value.session
         val tun = running?.profileId == document.id && running.tunEnabled
         ConfigGenerationPipeline(app).validateNative(document, raw, tun)
-        val saved = configs.saveSnapshot(document, bytes, source)
+        val next = if (source == "update") document.copy(
+            source = requireNotNull(document.source).copy(lastUpdatedAt = System.currentTimeMillis())
+        ) else document
+        val saved = configs.saveSnapshot(next, bytes, source)
         RuntimeMonitor.updates.emit(RuntimeUpdate.Profile(saved.id, saved.revision))
     }
 
-    private fun download(source: ConfigSource): String {
+    private fun download(source: ConfigSource, first: Boolean): Pair<ByteArray, ConfigSource> {
         val url = URL(source.location)
         require(url.protocol == "https" || url.protocol == "http")
         val connection = if (source.throughProxy) {
@@ -129,7 +159,9 @@ class ProfileRepository(context: Context) {
             connection.setRequestProperty("Accept", "application/json, text/yaml, text/plain, application/octet-stream")
             if (source.userAgent.isNotBlank()) connection.setRequestProperty("User-Agent", source.userAgent)
             if (connection.responseCode !in 200..299) throw IOException("订阅下载失败 · HTTP ${connection.responseCode}")
-            connection.inputStream.bufferedReader().use { it.readText() }
+            val metadata = source.withHeaders(connection.getHeaderField("subscription-userinfo"),
+                connection.getHeaderField("profile-update-interval"), first)
+            connection.inputStream.use { it.readBytes() } to metadata
         } finally {
             connection.disconnect()
         }

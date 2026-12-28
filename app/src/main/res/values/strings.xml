@@ -58,6 +58,14 @@
     <string name="profile_core_xray">Xray</string>
     <string name="profile_core_sing_box">sing-box</string>
     <string name="profile_core_summary">核心：%s</string>
+    <string name="subscription_quota">已用 %1$s / %2$s</string>
+    <string name="subscription_used">已用 %1$s</string>
+    <string name="subscription_expires">到期日 %1$s</string>
+    <string name="subscription_interval">留空时首次下载采用服务端建议的更新周期。</string>
+    <string name="age_select">选择 age 身份文件</string>
+    <string name="age_change">更换 age 身份文件</string>
+    <string name="age_clear">移除授权关联</string>
+    <string name="profile_permission">无法保留文件读取权限，请从其他位置选择。</string>
     <string name="profile_update_interval">更新间隔（分钟）</string>
     <string name="profile_update_interval_hint">0 表示手动更新</string>
     <string name="profile_update_interval_summary">自动更新：每 %d 分钟</string>

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
+import com.tikara.moonveil.core.config.Age
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigRepository
 import com.tikara.moonveil.core.config.ConfigSource
@@ -16,9 +17,12 @@ import com.tikara.moonveil.ui.profile.decodeCode
 import com.tikara.moonveil.ui.profile.subscription
 import com.tikara.moonveil.ui.profile.subscriptionCode
 import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -31,6 +35,47 @@ class SubscriptionIntegrationTest {
     private val subscriptions = ProfileRepository(app)
     private val configs = ConfigRepository(app)
     @get:Rule val files = TemporaryFolder(app.cacheDir)
+
+    @Test
+    fun encryptedSubscriptionsUpdateUsageWithoutReplacingIdenticalContent() = runBlocking(Dispatchers.IO) {
+        val (identity, recipient) = Age.generateKeyPair(false)
+        val key = files.newFile().apply { writeText(identity) }
+        val raw = "rules: ['MATCH,DIRECT']"
+        val data = Age.encrypt(raw.encodeToByteArray(), recipient.encodeToByteArray())
+        ServerSocket(0, 2, InetAddress.getByName("127.0.0.1")).use { server ->
+            val source = ConfigSource("http://127.0.0.1:${server.localPort}", identity = Uri.fromFile(key).toString())
+            val initial = subscriptions.save(ConfigDocument(name = "Encrypted", targetCore = CoreType.Mihomo, source = source))
+            val response = launch {
+                server.soTimeout = 30000
+                for (used in listOf(100, 200)) server.accept().use { client ->
+                    val reader = client.getInputStream().bufferedReader()
+                    while (!reader.readLine().isNullOrEmpty()) {}
+                    val header = "HTTP/1.1 200 OK\r\nContent-Length: ${data.size}\r\nConnection: close\r\n" +
+                        "Subscription-Userinfo: upload=10; download=$used; total=500; expire=2000000000\r\n" +
+                        "Profile-Update-Interval: 2\r\n\r\n"
+                    client.getOutputStream().apply { write(header.encodeToByteArray()); write(data) }
+                }
+            }
+            try {
+                subscriptions.update(initial)
+                val saved = requireNotNull(configs.find(initial.id))
+                assertEquals(raw, configs.raw(saved))
+                assertEquals(100L, saved.source?.download)
+                assertEquals(120L, saved.source?.intervalMinutes)
+                val manual = subscriptions.save(saved.copy(source = requireNotNull(saved.source).copy(intervalMinutes = 0)))
+                subscriptions.update(manual)
+                val refreshed = requireNotNull(configs.find(initial.id))
+                assertEquals(saved.nativeSnapshotId, refreshed.nativeSnapshotId)
+                assertEquals(0L, refreshed.source?.intervalMinutes)
+                assertEquals(200L, refreshed.source?.download)
+                assertEquals(2000000000000L, refreshed.source?.expiresAt)
+            } finally {
+                server.close()
+                response.cancel()
+                subscriptions.delete(initial)
+            }
+        }
+    }
 
     @Test
     fun subscriptionImagesAndExternalSourcesKeepTheOriginalUrl() {

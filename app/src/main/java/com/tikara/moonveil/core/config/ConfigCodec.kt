@@ -15,6 +15,8 @@ object ConfigCodec {
             JSONObject().put("location", it.location).put("core", document.targetCore.name)
                 .put("intervalMinutes", it.intervalMinutes).put("userAgent", it.userAgent)
                 .put("throughProxy", it.throughProxy).put("lastUpdatedAt", it.lastUpdatedAt)
+                .put("identity", it.identity).put("upload", it.upload).put("download", it.download)
+                .put("total", it.total).put("expiresAt", it.expiresAt).put("useServerInterval", it.useServerInterval)
         })
         .put("nativeSnapshotId", document.nativeSnapshotId)
         .put("files", JSONObject(document.files))
@@ -54,6 +56,12 @@ object ConfigCodec {
                     it.getString("location"),
                     it.optLong("intervalMinutes"), it.optString("userAgent"), it.optBoolean("throughProxy"),
                     it.optLong("lastUpdatedAt").takeIf { time -> time > 0 },
+                    identity = it.string("identity"),
+                    upload = it.optLong("upload", -1).takeIf { bytes -> bytes >= 0 },
+                    download = it.optLong("download", -1).takeIf { bytes -> bytes >= 0 },
+                    total = it.optLong("total").takeIf { bytes -> bytes > 0 },
+                    expiresAt = it.optLong("expiresAt").takeIf { time -> time > 0 },
+                    useServerInterval = it.optBoolean("useServerInterval", true),
                 )
             },
             nativeSnapshotId = root.optString("nativeSnapshotId").ifBlank { null },
