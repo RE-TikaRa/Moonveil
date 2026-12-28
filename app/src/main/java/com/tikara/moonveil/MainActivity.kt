@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Bundle
+import android.service.quicksettings.TileService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -110,7 +111,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val preferences = viewModel { AppSettingsViewModel(AppSettingsStore(applicationContext.moonveilDataStore)) }
-            val settings by preferences.settings.collectAsStateWithLifecycle()
+            val settings = preferences.settings.collectAsStateWithLifecycle().value ?: return@setContent
             LaunchedEffect(settings.hideAppIcon, settings.hideFromRecents) {
                 packageManager.setComponentEnabledSetting(ComponentName(this@MainActivity, "$packageName.Launcher"),
                     if (settings.hideAppIcon) PackageManager.COMPONENT_ENABLED_STATE_DISABLED else PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
@@ -155,6 +156,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent) {
         if (intent.action != Intent.ACTION_VIEW) {
             action = when (val request = intent.action) {
+                Intent.ACTION_APPLICATION_PREFERENCES, TileService.ACTION_QS_TILE_PREFERENCES -> Intent.ACTION_APPLICATION_PREFERENCES
                 ACTION_PROXY, ACTION_SUBSCRIPTIONS, ACTION_CONNECTIONS,
                 MoonveilVpnService.ACTION_START, MoonveilVpnService.ACTION_STOP, MoonveilVpnService.ACTION_RELOAD -> request
                 "com.github.metacubex.clash.meta.action.START_CLASH" -> MoonveilVpnService.ACTION_START
@@ -210,6 +212,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
     var tools by rememberSaveable { mutableIntStateOf(R.string.nav_connections) }
     LaunchedEffect(action) {
         when (action) {
+            Intent.ACTION_APPLICATION_PREFERENCES -> selectedDestination = MoonveilDestination.Settings
             ACTION_PROXY -> {
                 selectedDestination = MoonveilDestination.Proxies
             }

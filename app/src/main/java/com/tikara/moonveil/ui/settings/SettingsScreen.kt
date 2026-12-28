@@ -142,7 +142,7 @@ private val references = listOf(
 fun SettingsScreen(innerPadding: PaddingValues, viewModel: AppSettingsViewModel) {
     val context = LocalContext.current
     val backup = viewModel { BackupViewModel(BackupRepository(context)) }
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val settings = viewModel.settings.collectAsStateWithLifecycle().value ?: return
     var query by rememberSaveable { mutableStateOf("") }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()

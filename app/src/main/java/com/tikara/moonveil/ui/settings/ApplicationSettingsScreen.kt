@@ -14,7 +14,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -24,7 +23,7 @@ import com.tikara.moonveil.core.settings.AppSettingsViewModel
 
 @Composable
 internal fun ApplicationSettingsScreen(padding: PaddingValues, model: AppSettingsViewModel, back: () -> Unit) {
-    val settings by model.settings.collectAsStateWithLifecycle()
+    val settings = model.settings.collectAsStateWithLifecycle().value ?: return
     BackHandler(onBack = back)
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {

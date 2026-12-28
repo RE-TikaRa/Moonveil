@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 internal fun MihomoOverrideScreen(
     padding: PaddingValues, model: AppSettingsViewModel, meta: Boolean, search: String, back: () -> Unit,
 ) {
-    val settings by model.settings.collectAsStateWithLifecycle()
+    val settings = model.settings.collectAsStateWithLifecycle().value ?: return
     val error by model.error.collectAsStateWithLifecycle()
     val values = settings.mihomo
     val sections = if (meta) metaSections else overrideSections

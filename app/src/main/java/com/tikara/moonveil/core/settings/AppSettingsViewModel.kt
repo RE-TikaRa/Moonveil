@@ -3,7 +3,6 @@ package com.tikara.moonveil.core.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,10 +10,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class AppSettingsViewModel(
     private val store: AppSettingsStore,
 ) : ViewModel() {
-    val settings: StateFlow<AppSettings> = store.settings.stateIn(
+    val settings = store.settings.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = AppSettings(),
+        initialValue = null,
     )
 
     val error = MutableStateFlow<String?>(null)

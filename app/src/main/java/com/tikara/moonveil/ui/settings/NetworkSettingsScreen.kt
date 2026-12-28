@@ -31,7 +31,7 @@ import com.tikara.moonveil.ui.access.AppAccessScreen
 
 @Composable
 internal fun NetworkSettingsScreen(padding: PaddingValues, model: AppSettingsViewModel, back: () -> Unit) {
-    val settings by model.settings.collectAsStateWithLifecycle()
+    val settings = model.settings.collectAsStateWithLifecycle().value ?: return
     val runtime by RuntimeMonitor.status.collectAsStateWithLifecycle()
     var applications by rememberSaveable { mutableStateOf(false) }
     val editable = runtime.session == null && runtime.state != com.tikara.moonveil.core.model.CoreState.Starting

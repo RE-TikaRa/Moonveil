@@ -422,7 +422,7 @@
     <string name="auto_restart">Restart service automatically</string>
     <string name="auto_restart_description">Restore the last connection after Android reclaims the service or the app is updated. Manual disconnection does not reconnect.</string>
     <string name="hide_app_icon">Hide launcher icon</string>
-    <string name="hide_app_icon_description">Hide the launcher entry. Keep a running notification or another shortcut available. The icon can be restored here.</string>
+    <string name="hide_app_icon_description">To reopen settings, press and hold the Moonveil tile in Quick Settings.</string>
     <string name="hide_from_recents">Hide from recent tasks</string>
     <string name="traffic_notification">Show live traffic speed</string>
     <string name="traffic_notification_description">Update upload and download speed every second while running.</string>

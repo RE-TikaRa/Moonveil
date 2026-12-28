@@ -37,6 +37,11 @@
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask">
             <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
                 <action android:name="com.tikara.moonveil.action.START_VPN" />
                 <action android:name="com.tikara.moonveil.action.STOP_VPN" />
                 <action android:name="com.tikara.moonveil.action.RELOAD_VPN" />
