@@ -77,6 +77,7 @@ import com.tikara.moonveil.ui.access.AppAccessScreen
 import com.tikara.moonveil.ui.provider.ProviderScreen
 import com.tikara.moonveil.ui.config.ConfigStudioScreen
 import com.tikara.moonveil.ui.config.ConfigStudioViewModel
+import com.tikara.moonveil.ui.config.ConfigTextEditor
 import com.tikara.moonveil.ui.home.HomeScreen
 import com.tikara.moonveil.ui.profile.AddProfileSheet
 import com.tikara.moonveil.ui.diagnostics.DiagnosticsScreen
@@ -317,6 +318,11 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
         )
     }
 
+    configurations.draft?.let {
+        ConfigTextEditor(it, configurations::closeEditor)
+        return
+    }
+
     val window = currentWindowAdaptiveInfoV2()
     val navigation = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(window)
     NavigationSuiteScaffold(
@@ -396,6 +402,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
                         },
                     ) { start(StartRequest(it, defaultTun)) }
                     R.string.nav_subscriptions -> ProfilesScreen(padding, defaultTun, profiles, library.profiles,
+                        onEdit = { configurations.edit(it) },
                         onImported = {
                             selectedProfileId = it
                             selectedDestination = MoonveilDestination.Home

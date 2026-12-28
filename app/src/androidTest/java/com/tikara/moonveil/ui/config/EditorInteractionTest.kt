@@ -1,5 +1,9 @@
 package com.tikara.moonveil.ui.config
 
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -33,12 +37,17 @@ class EditorInteractionTest {
     fun invalidTextStaysEditableAndDoesNotExposeSensitiveErrorDetails() {
         var closed = false
         var saved: String? = null
+        val dark = mutableStateOf(false)
         compose.setContent {
-            MoonveilTheme {
-                ConfigTextEditor("Source", "{}", onDismiss = { closed = true }) {
-                    require(it == "valid") { "Invalid field · password=example" }
-                    saved = it
+            MoonveilTheme(darkTheme = dark.value) {
+                val scope = rememberCoroutineScope()
+                val draft = remember {
+                    ConfigDraft("Source", scope, read = { "{}" }) {
+                        require(it == "valid") { "Invalid field · password=example" }
+                        saved = it
+                    }.also { it.load() }
                 }
+                key(dark.value) { ConfigTextEditor(draft) { closed = true } }
             }
         }
         val field = compose.onNode(hasSetTextAction())
@@ -47,6 +56,7 @@ class EditorInteractionTest {
         save.assertIsNotEnabled()
         field.performTextReplacement("invalid")
         save.performClick()
+        compose.runOnIdle { dark.value = true }
         compose.onNodeWithText("Invalid field · password=[…]").assertIsDisplayed()
         compose.onNodeWithText("invalid").assertExists()
         compose.runOnIdle { assertFalse(closed) }

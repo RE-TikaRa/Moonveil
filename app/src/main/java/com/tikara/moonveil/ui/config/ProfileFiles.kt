@@ -52,7 +52,6 @@ internal fun ProfileFiles(document: ConfigDocument, model: ConfigStudioViewModel
     var source by rememberSaveable { mutableStateOf<Uri?>(null) }
     var export by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf<String?>(null) }
-    var editor by remember { mutableStateOf<Pair<String, String>?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.perform {
             path = withContext(Dispatchers.IO) {
@@ -67,9 +66,6 @@ internal fun ProfileFiles(document: ConfigDocument, model: ConfigStudioViewModel
         val name = export
         export = null
         if (uri != null && name != null) model.perform { repository.exportFile(document, name, uri) }
-    }
-    editor?.let { (name, text) ->
-        ConfigTextEditor(name, text, { editor = null }) { repository.putFile(document, name, it.encodeToByteArray()) }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -105,19 +101,14 @@ internal fun ProfileFiles(document: ConfigDocument, model: ConfigStudioViewModel
             Text(stringResource(R.string.files_hint), style = MaterialTheme.typography.bodySmall)
             Button(onClick = { pick.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.import_file)) }
         }
-        for ((name, id) in files.toSortedMap()) {
+        for (name in files.keys.sorted()) {
             ListItem(trailingContent = {
                 Box {
                     IconButton(onClick = { menu = name }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
                     DropdownMenu(menu == name, { menu = null }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.file_edit)) }, onClick = {
                             menu = null
-                            model.perform {
-                                val text = withContext(Dispatchers.IO) {
-                                    repository.snapshotFile(document, id).readBytes().decodeToString(throwOnInvalidSequence = true)
-                                }
-                                editor = name to text
-                            }
+                            model.edit(document, name)
                         })
                         DropdownMenuItem(text = { Text(stringResource(R.string.file_rename)) }, onClick = {
                             menu = null

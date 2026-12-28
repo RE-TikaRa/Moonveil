@@ -45,8 +45,8 @@
     <string name="profile_edit">编辑配置</string>
     <string name="profile_editor_title">编辑配置原文</string>
     <string name="profile_active">运行中</string>
-    <string name="profile_save_failed">无法保存配置</string>
     <string name="profile_editor_save">保存配置</string>
+    <string name="retry">重试</string>
     <string name="profile_editor_close">关闭</string>
     <string name="profile_updated">配置更新完成</string>
     <string name="profile_update_failed">配置更新失败，请检查来源地址和网络。</string>

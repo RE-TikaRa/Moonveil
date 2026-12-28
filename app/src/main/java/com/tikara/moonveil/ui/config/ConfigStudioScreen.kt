@@ -116,12 +116,29 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
 
     suspend fun normalize(document: ConfigDocument) = repository.save(pipeline.normalize(document), "normalize")
 
-    suspend fun read(document: ConfigDocument) = withContext(Dispatchers.IO) {
+    var draft by mutableStateOf<ConfigDraft?>(null)
+        private set
+
+    fun closeEditor() { draft = null }
+
+    fun edit(document: ConfigDocument, path: String? = null) {
+        draft = ConfigDraft(path ?: document.name, viewModelScope, read = {
+            if (path == null) read(document) else withContext(Dispatchers.IO) {
+                repository.snapshotFile(document, document.files.getValue(path)).readBytes()
+                    .decodeToString(throwOnInvalidSequence = true)
+            }
+        }, write = { text ->
+            if (path == null) write(document, text)
+            else repository.putFile(document, path, text.encodeToByteArray())
+        }).also { it.load() }
+    }
+
+    private suspend fun read(document: ConfigDocument) = withContext(Dispatchers.IO) {
         if (document.nativeSnapshotId != null) repository.raw(document)
         else JSONObject(ConfigCodec.encode(document)).toString(2)
     }
 
-    suspend fun write(document: ConfigDocument, text: String) = withContext(Dispatchers.IO) {
+    private suspend fun write(document: ConfigDocument, text: String) = withContext(Dispatchers.IO) {
         if (document.nativeSnapshotId != null) {
             profiles.saveContent(document, text, "editor")
         } else {
@@ -421,7 +438,6 @@ private fun ConfigDetails(
     val sections = if (native || document.source != null) listOf(Section.Files, Section.Transforms, Section.History)
         else Section.entries - Section.Files
     var section by rememberSaveable { mutableStateOf(sections.first()) }
-    var editing by remember { mutableStateOf<Pair<ConfigDocument, String>?>(null) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     var more by rememberSaveable { mutableStateOf(false) }
     val resources by model.resources.collectAsStateWithLifecycle(emptyList())
@@ -432,9 +448,6 @@ private fun ConfigDetails(
         if (native) null else CoreGeneratorFactory().create(document.targetCore).validate(document,
             GenerationContext(context.cacheDir, tunEnabled = tun, platformPolicy = document.platformPolicy,
                 resourceFiles = resources.filter { it.localPath != null }.associate { it.id to File(context.filesDir, it.localPath!!) }))
-    }
-    editing?.let { (original, content) ->
-        ConfigTextEditor(original.name, content, onDismiss = { editing = null }) { model.write(original, it) }
     }
     if (deleting) {
         AlertDialog(onDismissRequest = { deleting = false },
@@ -477,7 +490,7 @@ private fun ConfigDetails(
                 Button(onClick = onStart, enabled = available && validation?.isValid != false) {
                     Text(stringResource(R.string.home_connect))
                 }
-                TextButton(enabled = available, onClick = { model.perform { editing = document to model.read(document) } }) {
+                TextButton(enabled = available, onClick = { model.edit(document) }) {
                     Text(stringResource(if (native) R.string.profile_editor_title else R.string.edit_json))
                 }
                 androidx.compose.foundation.layout.Box {

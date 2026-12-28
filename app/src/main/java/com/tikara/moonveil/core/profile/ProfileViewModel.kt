@@ -38,8 +38,6 @@ class ProfileViewModel(
     private val refreshLock = Mutex()
     private val _failures = MutableStateFlow<Map<String, String>>(emptyMap())
     val failures: StateFlow<Map<String, String>> = _failures
-    private val _editingContent = MutableStateFlow<Pair<ConfigDocument, String>?>(null)
-    val editingContent: StateFlow<Pair<ConfigDocument, String>?> = _editingContent
     private val _operation = MutableStateFlow<ProfileOperation?>(null)
     val operation: StateFlow<ProfileOperation?> = _operation
 
@@ -84,17 +82,5 @@ class ProfileViewModel(
 
     fun clearOperation() {
         _operation.value = null
-    }
-
-    fun readContent(profile: ConfigDocument) = perform {
-        _editingContent.value = profile to repository.readContent(profile)
-    }
-
-    suspend fun writeContent(content: String) {
-        repository.saveContent(requireNotNull(_editingContent.value).first, content, "editor")
-    }
-
-    fun closeEditor() {
-        _editingContent.value = null
     }
 }

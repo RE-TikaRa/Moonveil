@@ -45,8 +45,8 @@
     <string name="profile_edit">Edit configuration</string>
     <string name="profile_editor_title">Edit source text</string>
     <string name="profile_active">Running</string>
-    <string name="profile_save_failed">Could not save the configuration</string>
     <string name="profile_editor_save">Save changes</string>
+    <string name="retry">Retry</string>
     <string name="profile_editor_close">Close</string>
     <string name="profile_updated">Configuration updated</string>
     <string name="profile_update_failed">Update failed. Check the source and network connection.</string>

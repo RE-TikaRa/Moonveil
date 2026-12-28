@@ -71,7 +71,6 @@ import com.tikara.moonveil.core.profile.ProfileOperation
 import com.tikara.moonveil.core.profile.ProfileViewModel
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.StartRequest
-import com.tikara.moonveil.ui.config.ConfigTextEditor
 import com.tikara.moonveil.ui.config.title
 
 private enum class ProfileSourceType {
@@ -85,6 +84,7 @@ fun ProfilesScreen(
     tun: Boolean,
     profileViewModel: ProfileViewModel,
     profiles: List<ConfigDocument>,
+    onEdit: (ConfigDocument) -> Unit,
     onImported: (String) -> Unit,
     onStart: (StartRequest) -> Unit,
 ) {
@@ -102,7 +102,6 @@ fun ProfilesScreen(
     val updating = operation as? ProfileOperation.Updating
     val failures by profileViewModel.failures.collectAsStateWithLifecycle()
     val failedMessage = stringResource(R.string.profiles_failed, (operation as? ProfileOperation.Finished)?.failed ?: 0)
-    val editingContent by profileViewModel.editingContent.collectAsStateWithLifecycle()
     LaunchedEffect(operation) {
         val message = when (val event = operation) {
             is ProfileOperation.Finished -> if (event.failed == 0) updatedMessage else failedMessage
@@ -134,14 +133,6 @@ fun ProfilesScreen(
                 showAddDialog = false
                 sourceProfile = null
             },
-        )
-    }
-    editingContent?.let { (_, content) ->
-        ConfigTextEditor(
-            title = stringResource(R.string.profile_editor_title),
-            content = content,
-            onDismiss = profileViewModel::closeEditor,
-            onSave = profileViewModel::writeContent,
         )
     }
 
@@ -202,7 +193,7 @@ fun ProfilesScreen(
                             onDelete = { deleting = profile },
                             onSource = { sourceProfile = profile },
                             onShare = { sharing = profile },
-                            onEdit = { profileViewModel.readContent(profile) },
+                            onEdit = { onEdit(profile) },
                             onStart = { onStart(StartRequest(profile.id, tun)) },
                         )
                     }

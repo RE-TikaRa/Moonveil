@@ -120,8 +120,6 @@ class ProfileRepository(context: Context) {
         scheduler.reconcile(profiles.first(), com.tikara.moonveil.core.resource.ResourceRepository(app).resources.first())
     }
 
-    suspend fun readContent(document: ConfigDocument): String = configs.raw(document)
-
     internal suspend fun saveContent(
         document: ConfigDocument,
         raw: String,
