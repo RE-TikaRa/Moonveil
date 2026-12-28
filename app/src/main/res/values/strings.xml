@@ -7,6 +7,7 @@
     <string name="vpn_service_notification_stop">停止</string>
     <string name="vpn_service_notification_error">核心启动失败</string>
     <string name="quick_tile_label">Moonveil</string>
+    <string name="shortcut_toggle">切换连接</string>
     <string name="control_request">外部控制请求</string>
     <string name="control_always">始终允许 %s 启动、停止和重载连接</string>
     <string name="control_trusted">可控制连接的应用</string>

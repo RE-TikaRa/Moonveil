@@ -58,6 +58,19 @@ class AndroidIntegrationTest {
     @get:Rule val files = TemporaryFolder(app.cacheDir)
 
     @Test
+    fun launcherPublishesControlsAndPageShortcuts() {
+        val manager = app.getSystemService(android.content.pm.ShortcutManager::class.java)
+        val shortcuts = manager.manifestShortcuts.associateBy { it.id }
+        val actions = mapOf("toggle" to "TOGGLE_VPN", "start" to "START_VPN", "stop" to "STOP_VPN",
+            "proxy" to "PROXY", "subscriptions" to "SUBSCRIPTIONS", "connections" to "CONNECTIONS")
+        for ((id, action) in actions.entries.take(manager.maxShortcutCountPerActivity)) {
+            val intent = requireNotNull(shortcuts.getValue(id).intent)
+            assertEquals("${app.packageName}.action.$action", intent.action)
+            assertEquals("${app.packageName}.MainActivity", intent.component?.className)
+        }
+    }
+
+    @Test
     fun controlGrantsRequireTheInstalledCallerAndCurrentSignatures() = runBlocking {
         val caller = InstrumentationRegistry.getInstrumentation().context.packageName
         val uid = app.packageManager.getApplicationInfo(caller, 0).uid

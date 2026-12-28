@@ -53,7 +53,7 @@ Mihomo and sing-box use gVisor to handle TCP inside the tunnel. The system stack
 | Readiness | Controller version | Binding version and controller version | gRPC stats and process version |
 | Proxy selection | Clash API | Selector through Clash API | RoutingService override |
 | Mode | JNI with Rule, Global or Direct | PATCH using the advertised mode list | Configuration routing |
-| Delay | Individual probe | Individual probe | Observatory report when configured |
+| Delay | Individual probe or native health checks across the group’s providers | Individual probe | Observatory report when configured |
 | Rules | Controller rule list | Controller rule list | RoutingService rule list |
 | Traffic | Active connections and totals | Active connections and totals | Aggregate inbound counters |
 | Close connection | One or all | One or all | Unavailable through this adapter |
@@ -64,8 +64,10 @@ Clash clients connect locally without an external proxy, use the session secret 
 
 ## Android entry points
 
-The service is private. The launcher exposes three page shortcuts. An external activity intent may request `com.tikara.moonveil.action.START_VPN`, `STOP_VPN` or `RELOAD_VPN` with the same prefix. Moonveil uses the selected profile and asks Android for VPN consent when required.
+The service is private. The launcher offers start, stop and toggle actions alongside shortcuts to proxies, subscriptions and connections. An external activity intent can use the `com.tikara.moonveil.action.` prefix with `START_VPN`, `STOP_VPN`, `TOGGLE_VPN` or `RELOAD_VPN`. Moonveil uses the selected profile and asks Android for VPN consent when required.
 
 Control requests require confirmation by default. On Android 14 and later, callers can opt into identity sharing with [ActivityOptions.setShareIdentityEnabled](https://developer.android.com/reference/android/app/ActivityOptions#setShareIdentityEnabled(boolean)). Moonveil offers persistent authorization when Android identifies the caller and its UID matches the installed package. A new intent delivered to a running activity requires Android 15 or later to identify its sender. Each grant covers one package and its current signing certificates. Unidentified requests still require confirmation. Grants stay on the device and can be revoked in application settings.
 
 Notification permission uses the [Android 13 permission flow](https://developer.android.com/develop/ui/compose/notifications/notification-permission). The detail switch controls whether the foreground notification includes the configuration and core version. The system decides visibility. The notification action stops the service.
+
+The [log recorder](../../app/src/main/java/com/tikara/moonveil/core/runtime/LogRecordingService.kt) has a separate foreground notification. Recording starts from the logs page and continues across connection changes. The notification opens the logs page and provides a stop action.

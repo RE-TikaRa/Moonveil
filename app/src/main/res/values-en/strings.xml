@@ -7,6 +7,7 @@
     <string name="vpn_service_notification_stop">Stop</string>
     <string name="vpn_service_notification_error">Could not start the core</string>
     <string name="quick_tile_label">Moonveil</string>
+    <string name="shortcut_toggle">Toggle connection</string>
     <string name="control_request">External control request</string>
     <string name="control_always">Always allow %s to start, stop, and reload connections</string>
     <string name="control_trusted">Apps allowed to control connections</string>

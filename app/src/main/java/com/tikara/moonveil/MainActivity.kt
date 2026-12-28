@@ -206,6 +206,7 @@ class MainActivity : ComponentActivity() {
                 MoonveilVpnService.ACTION_START, MoonveilVpnService.ACTION_STOP, MoonveilVpnService.ACTION_RELOAD -> request
                 "com.github.metacubex.clash.meta.action.START_CLASH" -> MoonveilVpnService.ACTION_START
                 "com.github.metacubex.clash.meta.action.STOP_CLASH" -> MoonveilVpnService.ACTION_STOP
+                "com.tikara.moonveil.action.TOGGLE_VPN",
                 "com.github.metacubex.clash.meta.action.TOGGLE_CLASH" -> if (RuntimeMonitor.status.value.session == null)
                     MoonveilVpnService.ACTION_START else MoonveilVpnService.ACTION_STOP
                 else -> return

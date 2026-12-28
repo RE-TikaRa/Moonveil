@@ -1,6 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
+        android:shortcutId="toggle"
+        android:icon="@android:drawable/ic_menu_rotate"
+        android:shortcutShortLabel="@string/shortcut_toggle">
+        <intent
+            android:action="com.tikara.moonveil.action.TOGGLE_VPN"
+            android:targetPackage="com.tikara.moonveil"
+            android:targetClass="com.tikara.moonveil.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="start"
+        android:icon="@android:drawable/ic_media_play"
+        android:shortcutShortLabel="@string/home_connect">
+        <intent
+            android:action="com.tikara.moonveil.action.START_VPN"
+            android:targetPackage="com.tikara.moonveil"
+            android:targetClass="com.tikara.moonveil.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="stop"
+        android:icon="@android:drawable/ic_menu_close_clear_cancel"
+        android:shortcutShortLabel="@string/home_runtime_stop">
+        <intent
+            android:action="com.tikara.moonveil.action.STOP_VPN"
+            android:targetPackage="com.tikara.moonveil"
+            android:targetClass="com.tikara.moonveil.MainActivity" />
+    </shortcut>
+    <shortcut
         android:shortcutId="proxy"
         android:icon="@android:drawable/ic_menu_manage"
         android:shortcutShortLabel="@string/nav_proxy">
