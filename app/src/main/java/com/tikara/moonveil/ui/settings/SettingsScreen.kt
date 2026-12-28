@@ -123,6 +123,20 @@ internal fun LocalNetworkPermission() {
     ) { Text(stringResource(R.string.local_network_access)) }
 }
 
+private const val PROJECT = "https://github.com/RE-TikaRa/Moonveil"
+private val references = listOf(
+    R.string.help_moonveil to "$PROJECT#readme",
+    R.string.help_mihomo to "https://wiki.metacubex.one/",
+    R.string.help_source to PROJECT,
+    R.string.help_mihomo_source to "https://github.com/MetaCubeX/mihomo",
+    R.string.help_privacy to "$PROJECT/blob/main/PRIVACY.md",
+    R.string.help_terms to "$PROJECT/blob/main/TERMS.md",
+    R.string.help_eula to "$PROJECT/blob/main/EULA.md",
+    R.string.help_disclaimer to "$PROJECT/blob/main/DISCLAIMER.md",
+    R.string.help_license to "$PROJECT/blob/main/LICENSE",
+    R.string.help_components to "$PROJECT/blob/main/THIRD_PARTY_LICENSES.md",
+)
+
 @Composable
 fun SettingsScreen(innerPadding: PaddingValues, viewModel: AppSettingsViewModel) {
     val context = LocalContext.current
@@ -349,11 +363,26 @@ fun SettingsScreen(innerPadding: PaddingValues, viewModel: AppSettingsViewModel)
                 }) { Text(file) }
             }
         }
-        if (matches(R.string.settings_about_title, R.string.settings_about_description)) {
+        val about = matches(R.string.settings_about_title, R.string.settings_about_description)
+        if (about) {
             item {
                 ListItem(supportingContent = {
                     Text("Mihomo ${BuildConfig.MIHOMO_VERSION}\nXray ${BuildConfig.XRAY_VERSION}\nsing-box ${BuildConfig.SINGBOX_VERSION}")
                 }) { Text("${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}") }
+            }
+        }
+        val links = references.filter { about || matches(it.first) }
+        if (links.isNotEmpty()) item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                links.forEach { (title, url) ->
+                    TextButton(onClick = {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            android.widget.Toast.makeText(context, R.string.help_no_browser, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text(stringResource(title)) }
+                }
             }
         }
     }

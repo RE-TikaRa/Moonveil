@@ -128,6 +128,17 @@
     <string name="settings_webdav_upload">Upload to WebDAV</string>
     <string name="settings_webdav_download">Restore from WebDAV</string>
     <string name="settings_webdav_synced">WebDAV sync complete</string>
+    <string name="help_moonveil">Moonveil help</string>
+    <string name="help_mihomo">Mihomo documentation</string>
+    <string name="help_source">Moonveil source</string>
+    <string name="help_mihomo_source">Mihomo source</string>
+    <string name="help_privacy">Privacy policy</string>
+    <string name="help_terms">Terms of service</string>
+    <string name="help_eula">User license</string>
+    <string name="help_disclaimer">Disclaimer</string>
+    <string name="help_license">Open source license</string>
+    <string name="help_components">Third-party components</string>
+    <string name="help_no_browser">No browser is available to open this link.</string>
     <string name="settings_about_title">About Moonveil</string>
     <string name="settings_about_description">Versions, licenses and third-party components.</string>
     <string name="settings_controller_title">Clash controller</string>
