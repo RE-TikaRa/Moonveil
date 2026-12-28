@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.ImageDecoder
 import android.net.Uri
-import android.provider.MediaStore
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
@@ -34,7 +33,6 @@ import com.tikara.moonveil.R
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigSource
 import com.tikara.moonveil.core.model.CoreType
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -77,7 +75,8 @@ internal fun Context.decodeCode(uri: Uri): ConfigDocument? {
 internal fun SubscriptionImport(onResult: (ConfigDocument) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var picture by rememberSaveable { mutableStateOf<File?>(null) }
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<Int?>(null) }
     var reading by remember { mutableStateOf(false) }
     var invalid by rememberSaveable { mutableStateOf(false) }
 
@@ -86,7 +85,7 @@ internal fun SubscriptionImport(onResult: (ConfigDocument) -> Unit) {
         if (document != null) onResult(document)
     }
 
-    fun read(uri: Uri, temporary: File? = null) {
+    fun read(uri: Uri) {
         reading = true
         invalid = false
         scope.launch {
@@ -97,15 +96,14 @@ internal fun SubscriptionImport(onResult: (ConfigDocument) -> Unit) {
             } catch (_: Exception) {
                 invalid = true
             } finally {
-                temporary?.delete()
                 reading = false
             }
         }
     }
 
-    val photo = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        picture?.let { file -> if (taken) read(Uri.fromFile(file), file) else file.delete() }
-        picture = null
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        scanning = allowed
+        if (!allowed) cameraError = R.string.qr_denied
     }
     val image = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) read(uri)
@@ -116,7 +114,7 @@ internal fun SubscriptionImport(onResult: (ConfigDocument) -> Unit) {
         }
     }
     val pm = context.packageManager
-    val camera = remember(pm) { Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(pm) != null }
+    val camera = remember(pm) { pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     val providers = remember(pm) {
         providerActions.flatMap { action ->
             pm.queryIntentActivities(Intent(action), 0).filter { it.activityInfo.exported }.map { entry ->
@@ -125,20 +123,24 @@ internal fun SubscriptionImport(onResult: (ConfigDocument) -> Unit) {
             }
         }.distinctBy { it.second.component }
     }
+    if (scanning) {
+        SubscriptionScanner(onError = {
+            scanning = false
+            cameraError = R.string.qr_camera_error
+        }) { text ->
+            scanning = false
+            accept(text.trim().toUri().subscription())
+        }
+        TextButton(onClick = { scanning = false }) { Text(stringResource(R.string.profile_cancel)) }
+        return
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (camera) TextButton(enabled = !reading, onClick = {
-            val directory = File(context.cacheDir, "qr").apply { mkdirs() }
-            try {
-                val file = File.createTempFile("capture-", ".jpg", directory)
-                picture = file
-                photo.launch(FileProvider.getUriForFile(context, "${context.packageName}.qr", file))
-            } catch (_: Exception) {
-                picture?.delete()
-                picture = null
-                invalid = true
-            }
+            cameraError = null
+            invalid = false
+            permission.launch(android.Manifest.permission.CAMERA)
         }) { Text(stringResource(R.string.qr_camera)) }
-        TextButton(enabled = !reading, onClick = { image.launch(arrayOf("image/*")) }) {
+        TextButton(enabled = !reading, onClick = { cameraError = null; image.launch(arrayOf("image/*")) }) {
             Text(stringResource(R.string.qr_image))
         }
         for ((title, intent) in providers) TextButton(enabled = !reading, onClick = {
@@ -152,5 +154,6 @@ internal fun SubscriptionImport(onResult: (ConfigDocument) -> Unit) {
         }) { Text(title) }
     }
     if (reading) LinearProgressIndicator()
+    cameraError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
     if (invalid) Text(stringResource(R.string.qr_invalid), color = MaterialTheme.colorScheme.error)
 }

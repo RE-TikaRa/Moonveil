@@ -17,6 +17,7 @@ import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
 import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.runtime.StartRequest
 import com.tikara.moonveil.ui.profile.decodeCode
+import com.tikara.moonveil.ui.profile.decodeFrame
 import com.tikara.moonveil.ui.profile.subscription
 import com.tikara.moonveil.ui.profile.subscriptionCode
 import java.io.File
@@ -121,6 +122,15 @@ class SubscriptionIntegrationTest {
     fun subscriptionImagesAndExternalSourcesKeepTheOriginalUrl() {
         val url = "https://example.org/config?x=a+b&v=a%26b"
         val matrix = subscriptionCode("组 A", url, "sing-box")
+        val stride = matrix.width + 16
+        val frame = ByteArray(stride * matrix.height) { -1 }
+        for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+            if (matrix[x, y]) frame[y * stride + x] = 0
+        }
+        val scanned = requireNotNull(decodeFrame(frame, matrix.width, matrix.height, stride))
+        assertEquals(url, scanned.toUri().subscription()?.source?.location)
+        frame.fill(0)
+        assertTrue(decodeFrame(frame, matrix.width, matrix.height, stride) == null)
         val pixels = IntArray(matrix.width * matrix.height) {
             if (matrix[it % matrix.width, it / matrix.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
         }

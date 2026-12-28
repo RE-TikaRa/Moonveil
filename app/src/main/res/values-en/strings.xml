@@ -364,6 +364,8 @@
     <string name="wg_keepalive">Keepalive interval in seconds</string>
     <string name="ech_config">ECH configuration (Base64)</string>
     <string name="qr_camera">Scan QR code</string>
+    <string name="qr_denied">Camera access was denied. Choose a QR image instead.</string>
+    <string name="qr_camera_error">Camera unavailable. Choose a QR image instead.</string>
     <string name="qr_image">Open QR image</string>
     <string name="qr_invalid">Could not read a subscription URL. Check the code or source app.</string>
     <string name="share_qr">Subscription QR code</string>
