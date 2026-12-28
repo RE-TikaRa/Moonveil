@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 class CoreRuntimeFactory(private val service: VpnService) {
     fun create(type: CoreType): CoreRuntime = when (type) {
-        CoreType.Mihomo -> MihomoRuntime(service)
+        CoreType.Mihomo -> MihomoRuntime(service.noBackupFilesDir, service)
         CoreType.Xray -> XrayRuntime(File(service.applicationInfo.nativeLibraryDir))
         CoreType.SingBox -> SingBoxLibboxRuntime(service)
     }

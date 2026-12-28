@@ -64,7 +64,7 @@ internal class DnsNetworks(private val publish: (String) -> Unit) {
     }
 }
 
-internal class MihomoRuntime(private val service: android.net.VpnService? = null) : CoreRuntime {
+internal class MihomoRuntime(private val storage: File, private val service: android.net.VpnService? = null) : CoreRuntime {
     private val current = MutableStateFlow<CoreState>(CoreState.Stopped)
     override val state = current.asStateFlow()
     private var started = false
@@ -118,8 +118,8 @@ internal class MihomoRuntime(private val service: android.net.VpnService? = null
     }
 
     fun applyConfig(configurationPath: String) {
-        val home = requireNotNull(File(configurationPath).parent)
-        val result = NativeCore.start(home, configurationPath, protector?.name.orEmpty())
+        val cache = File(storage, "mihomo").apply { mkdirs() }
+        val result = NativeCore.start(cache.absolutePath, configurationPath, protector?.name.orEmpty())
         check(result == 0) { "Mihomo 加载配置失败 · $result" }
     }
 

@@ -15,6 +15,17 @@ class MihomoSettingsTest {
     private val context = GenerationContext(File("."), controllerSecret = "local")
 
     @Test
+    fun runtimeCachesFakeAddressesButKeepsSelectorsScopedToTheProfile() {
+        val runtime = context.copy(runtime = true)
+        val profile = prepareMihomo(JSONObject(), runtime).getJSONObject("profile")
+        assertTrue(profile.getBoolean("store-fake-ip"))
+        assertFalse(profile.getBoolean("store-selected"))
+        val disabled = JSONObject("""{"profile":{"store-fake-ip":false}}""")
+        assertFalse(prepareMihomo(disabled, runtime).getJSONObject("profile").getBoolean("store-fake-ip"))
+        assertFalse(prepareMihomo(JSONObject(), context).has("profile"))
+    }
+
+    @Test
     fun nativeProfilesWithoutEnabledDnsUseTheAndroidResolversInBothModes() {
         for (tun in listOf(false, true)) {
             val mode = context.copy(tunEnabled = tun)

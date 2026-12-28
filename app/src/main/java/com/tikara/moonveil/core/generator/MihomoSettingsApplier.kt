@@ -11,6 +11,11 @@ internal fun prepareMihomo(config: JSONObject, context: GenerationContext, nativ
     remove("external-controller-unix")
     remove("external-controller-tls")
     remove("external-controller-pipe")
+    if (context.runtime) {
+        val profile = if (has("profile")) getJSONObject("profile") else objectAt("profile")
+        profile.put("store-selected", false)
+        if (!profile.has("store-fake-ip")) profile.put("store-fake-ip", true)
+    }
     val options = context.mihomo
     val dnsConfig = if (has("dns")) getJSONObject("dns") else null
     val forceBuiltIn = options["dns.enable"] == "false"

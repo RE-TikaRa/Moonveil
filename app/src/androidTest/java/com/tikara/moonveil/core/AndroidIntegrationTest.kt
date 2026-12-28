@@ -28,13 +28,18 @@ import com.tikara.moonveil.core.pipeline.NativeConfigValidator
 import com.tikara.moonveil.core.pipeline.QuickJsScriptEngine
 import com.tikara.moonveil.core.pipeline.ScriptExecutionContext
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.net.ConnectException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -115,7 +120,7 @@ class AndroidIntegrationTest {
                   - {name: Route, type: select, proxies: [DIRECT, REJECT]}
                 rules: ['MATCH,Route']
             """.trimIndent())
-            val runtime = MihomoRuntime()
+            val runtime = MihomoRuntime(app.cacheDir)
             runtime.start(config.absolutePath)
             try {
                 server.soTimeout = 5000
@@ -142,6 +147,59 @@ class AndroidIntegrationTest {
     }
 
     @Test
+    fun fakeIpMappingSurvivesChangingTheRuntimeDirectory() = runBlocking {
+        val host = InetAddress.getByName("127.0.0.1")
+        val port = ServerSocket(0, 1, host).use { it.localPort }
+        suspend fun query(label: String): String {
+            val request = byteArrayOf(0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, label.length.toByte()) +
+                label.encodeToByteArray() + byteArrayOf(7) + "invalid".encodeToByteArray() + byteArrayOf(0, 0, 1, 0, 1)
+            val connection = withTimeout(5000) {
+                var socket: Socket? = null
+                while (socket == null) {
+                    try {
+                        socket = Socket(host, port)
+                    } catch (_: ConnectException) {
+                        delay(50)
+                    }
+                }
+                socket
+            }
+            return connection.use { client ->
+                client.soTimeout = 5000
+                client.getOutputStream().write(byteArrayOf(0, request.size.toByte()) + request)
+                val input = DataInputStream(client.getInputStream())
+                val reply = ByteArray(input.readUnsignedShort()).also(input::readFully)
+                assertEquals(1, reply[7].toInt())
+                requireNotNull(InetAddress.getByAddress(reply.takeLast(4).toByteArray()).hostAddress)
+            }
+        }
+        val runtime = MihomoRuntime(app.cacheDir)
+        suspend fun runSession(first: String, second: String): String {
+            val config = files.newFolder().resolve("config.yaml")
+            config.writeText("""
+                profile: {store-fake-ip: true}
+                dns:
+                  enable: true
+                  listen: 127.0.0.1:$port
+                  enhanced-mode: fake-ip
+                  nameserver: [127.0.0.1]
+            """.trimIndent())
+            runtime.start(config.absolutePath)
+            try {
+                val address = query(first)
+                val other = query(second)
+                assertTrue(address != other)
+                assertTrue(app.cacheDir.resolve("mihomo/cache.db").isFile)
+                assertFalse(config.parentFile!!.resolve("cache.db").exists())
+                return if (first == "alpha") address else other
+            } finally {
+                runtime.stop()
+            }
+        }
+        assertEquals(runSession("alpha", "beta"), runSession("beta", "alpha"))
+    }
+
+    @Test
     fun stoppingMihomoReleasesNamedAndMixedListeners() = runBlocking {
         val host = InetAddress.getByName("127.0.0.1")
         val (mixed, named) = ServerSocket(0, 1, host).use { a ->
@@ -153,7 +211,7 @@ class AndroidIntegrationTest {
             listeners:
               - {name: local, type: http, listen: 127.0.0.1, port: $named}
         """.trimIndent())
-        val runtime = MihomoRuntime()
+        val runtime = MihomoRuntime(app.cacheDir)
         runtime.start(config.absolutePath)
         try {
             for (port in listOf(mixed, named)) Socket(host, port).use { assertTrue(it.isConnected) }

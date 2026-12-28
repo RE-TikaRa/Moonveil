@@ -17,6 +17,7 @@ data class GenerationContext(
     val resourceFiles: Map<String, File> = emptyMap(),
     val selections: Map<String, String> = emptyMap(),
     val mihomo: Map<String, String> = emptyMap(),
+    val runtime: Boolean = false,
 )
 
 data class GeneratedCoreConfig(

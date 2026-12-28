@@ -239,6 +239,7 @@ class ConfigGenerationPipeline(context: Context) {
             resourceFiles = resourceFiles(document, directory, !exporting && core == CoreType.Mihomo),
             selections = initial,
             mihomo = options,
+            runtime = selections != null,
         )
         report.data.put("resources", context.resourceFiles.size)
         report.stage = "compile"

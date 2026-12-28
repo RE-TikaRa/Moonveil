@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +28,8 @@ import (
 	_ "github.com/metacubex/mihomo/component/geodata/standard"
 	"github.com/metacubex/mihomo/component/mmdb"
 	"github.com/metacubex/mihomo/component/process"
+	"github.com/metacubex/mihomo/component/profile/cachefile"
+	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/config"
 	M "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/dns"
@@ -44,6 +47,7 @@ import (
 var tunLock sync.Mutex
 var tunCloser io.Closer
 var systemProxy *http.Listener
+var openCache sync.Once
 
 func init() {
 	route.SwitchProxiesCallback = func(group, _ string) {
@@ -64,7 +68,7 @@ func cstring(value *C.char) string {
 }
 
 //export moonveilStart
-func moonveilStart(home, configPath, protector *C.char) C.int {
+func moonveilStart(storage, configPath, protector *C.char) C.int {
 	if socket := cstring(protector); socket != "" {
 		dialer.DefaultSocketHook = protectSocket(socket)
 		process.DefaultPackageNameResolver = packageResolver(socket)
@@ -72,8 +76,13 @@ func moonveilStart(home, configPath, protector *C.char) C.int {
 		dialer.DefaultSocketHook = nil
 		process.DefaultPackageNameResolver = nil
 	}
-	homeDir := cstring(home)
+	// Mihomo opens one database per process. Session directories are disposable.
+	openCache.Do(func() {
+		M.SetHomeDir(cstring(storage))
+		cachefile.Cache()
+	})
 	path := cstring(configPath)
+	homeDir := filepath.Dir(path)
 	M.SetHomeDir(homeDir)
 	M.SetConfig(path)
 	geodata.ClearGeoIPCache()
@@ -87,6 +96,7 @@ func moonveilStart(home, configPath, protector *C.char) C.int {
 	if err != nil {
 		return 2
 	}
+	resolver.StoreFakePoolState()
 	if err := hub.Parse(content); err != nil {
 		return 3
 	}
