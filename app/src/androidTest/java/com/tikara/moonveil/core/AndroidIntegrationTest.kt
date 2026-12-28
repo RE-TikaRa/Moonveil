@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.tikara.moonveil.core.access.ControlAccess
 import com.tikara.moonveil.core.clash.NativeCore
 import com.tikara.moonveil.core.clash.MihomoControllerClient
 import com.tikara.moonveil.core.config.Age
@@ -55,6 +56,27 @@ import org.junit.runner.RunWith
 class AndroidIntegrationTest {
     private val app = InstrumentationRegistry.getInstrumentation().targetContext
     @get:Rule val files = TemporaryFolder(app.cacheDir)
+
+    @Test
+    fun controlGrantsRequireTheInstalledCallerAndCurrentSignatures() = runBlocking {
+        val caller = InstrumentationRegistry.getInstrumentation().context.packageName
+        val uid = app.packageManager.getApplicationInfo(caller, 0).uid
+        val access = ControlAccess(app)
+        assertNull(access.identify(null, uid))
+        assertNull(access.identify(caller, app.applicationInfo.uid))
+        val source = requireNotNull(access.identify(caller, uid))
+        assertFalse(access.trusted(source))
+        access.allow(source)
+        try {
+            val restored = ControlAccess(app)
+            assertTrue(restored.trusted(source))
+            assertFalse(restored.trusted(source.copy(packageName = app.packageName)))
+            assertFalse(restored.trusted(source.copy(signatures = setOf("other"))))
+        } finally {
+            access.revoke(caller)
+        }
+        assertFalse(access.trusted(source))
+    }
 
     @Test
     fun packagedCoresAcceptGeneratedConfigurations() = runBlocking {

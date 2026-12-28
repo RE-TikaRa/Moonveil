@@ -14,16 +14,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tikara.moonveil.R
+import com.tikara.moonveil.core.access.ControlAccess
 import com.tikara.moonveil.core.settings.AppSettingsViewModel
 
 @Composable
 internal fun ApplicationSettingsScreen(padding: PaddingValues, model: AppSettingsViewModel, back: () -> Unit) {
     val settings = model.settings.collectAsStateWithLifecycle().value ?: return
+    val context = LocalContext.current
+    val access = viewModel { ControlAccess(context.applicationContext) }
+    val packages by access.packages.collectAsStateWithLifecycle()
     BackHandler(onBack = back)
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -36,6 +43,12 @@ internal fun ApplicationSettingsScreen(padding: PaddingValues, model: AppSetting
             ListItem(trailingContent = {
                 Switch(settings.autoStartEnabled, model::setAutoStartEnabled)
             }) { Text(stringResource(R.string.settings_auto_start_title)) }
+        }
+        if (packages.isNotEmpty()) item {
+            Text(stringResource(R.string.control_trusted), style = MaterialTheme.typography.titleMedium)
+            for (name in packages) ListItem(trailingContent = {
+                TextButton(onClick = { access.revoke(name) }) { Text(stringResource(R.string.control_revoke)) }
+            }) { Text(name) }
         }
         item {
             Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium)

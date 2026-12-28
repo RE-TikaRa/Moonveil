@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import android.service.quicksettings.TileService
 import androidx.activity.ComponentActivity
@@ -23,6 +24,9 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.selection.toggleable
+import com.tikara.moonveil.core.access.ControlAccess
+import com.tikara.moonveil.core.access.ControlApp
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.backup.BackupRepository
 import com.tikara.moonveil.core.runtime.RuntimeLog
@@ -40,7 +44,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,12 +55,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -67,6 +75,7 @@ import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.diagnostics.StartupHealth
 import com.tikara.moonveil.core.diagnostics.startupHealth
 import com.tikara.moonveil.ui.profile.subscription
+import com.tikara.moonveil.core.runtime.CoreSessionStore
 import com.tikara.moonveil.core.runtime.CoreSessionViewModel
 import com.tikara.moonveil.core.vpn.MoonveilVpnService
 import com.tikara.moonveil.ui.theme.MoonveilTheme
@@ -87,18 +96,24 @@ import com.tikara.moonveil.ui.diagnostics.DiagnosticsScreen
 import com.tikara.moonveil.ui.diagnostics.StartupNotice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private class AppAction(val name: String, val packageName: String?, val uid: Int)
+
 class MainActivity : ComponentActivity() {
     private var subscription by mutableStateOf<ConfigDocument?>(null)
-    private var action by mutableStateOf<String?>(null)
+    private var action by mutableStateOf<AppAction?>(null)
     private var startupError by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null || savedInstanceState.getBoolean("pendingIntent")) handleIntent(intent)
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            if (Build.VERSION.SDK_INT >= 34) handleIntent(intent, launchedFromPackage, launchedFromUid)
+            else handleIntent(intent)
+        } else if (savedInstanceState?.getBoolean("pendingIntent") == true) handleIntent(intent)
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -155,12 +170,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIntent(intent)
+        if (Build.VERSION.SDK_INT >= 35) {
+            val sender = currentCaller
+            handleIntent(intent, sender.`package`, sender.uid)
+        } else handleIntent(intent)
     }
 
-    private fun handleIntent(intent: Intent) {
+    private fun handleIntent(intent: Intent, sender: String? = null, uid: Int = -1) {
         if (intent.action != Intent.ACTION_VIEW) {
-            action = when (val request = intent.action) {
+            val name = when (val request = intent.action) {
                 Intent.ACTION_APPLICATION_PREFERENCES, TileService.ACTION_QS_TILE_PREFERENCES -> Intent.ACTION_APPLICATION_PREFERENCES
                 ACTION_PROXY, ACTION_SUBSCRIPTIONS, ACTION_CONNECTIONS,
                 MoonveilVpnService.ACTION_START, MoonveilVpnService.ACTION_STOP, MoonveilVpnService.ACTION_RELOAD -> request
@@ -170,6 +188,7 @@ class MainActivity : ComponentActivity() {
                     MoonveilVpnService.ACTION_START else MoonveilVpnService.ACTION_STOP
                 else -> return
             }
+            action = AppAction(name, sender, uid)
             subscription = null
             return
         }
@@ -202,8 +221,9 @@ private enum class MoonveilDestination(
 }
 
 @Composable
-private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, action: String?, preferences: AppSettingsViewModel, dismiss: () -> Unit) {
+private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, request: AppAction?, preferences: AppSettingsViewModel, dismiss: () -> Unit) {
     val context = LocalContext.current
+    val action = request?.name
     val health by produceState<StartupHealth?>(null) {
         value = withContext(Dispatchers.IO) { context.startupHealth() }
     }
@@ -217,7 +237,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
     var importingFile by rememberSaveable { mutableStateOf(false) }
     var config by rememberSaveable { mutableIntStateOf(R.string.nav_config_studio) }
     var tools by rememberSaveable { mutableIntStateOf(R.string.nav_connections) }
-    LaunchedEffect(action) {
+    LaunchedEffect(request) {
         when (action) {
             Intent.ACTION_APPLICATION_PREFERENCES -> selectedDestination = MoonveilDestination.Settings
             ACTION_PROXY -> {
@@ -290,13 +310,43 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
         MoonveilVpnService.ACTION_RELOAD -> R.string.home_runtime_reload
         else -> null
     }
-    if (control != null) {
+    if (request != null && control != null) {
+        val access = viewModel { ControlAccess(context.applicationContext) }
+        var caller by remember(request) { mutableStateOf<ControlApp?>(null) }
+        var prompt by remember(request) { mutableStateOf(false) }
+        var always by remember(request) { mutableStateOf(false) }
         val active = status.session
         val available = status.state != CoreState.Starting && when (action) {
             MoonveilVpnService.ACTION_START -> lastRequest != null && selected?.id == lastRequest?.profileId && active == null
             else -> active != null
         }
-        AlertDialog(
+        fun execute(selection: StartRequest?) {
+            when (action) {
+                MoonveilVpnService.ACTION_START -> selection?.let(::start)
+                MoonveilVpnService.ACTION_STOP -> context.startService(MoonveilVpnService.stopIntent(context))
+                MoonveilVpnService.ACTION_RELOAD -> context.startService(MoonveilVpnService.reloadIntent(context))
+            }
+            dismiss()
+        }
+        LaunchedEffect(request) {
+            val source = access.identify(request.packageName, request.uid)
+            if (source != null && access.trusted(source)) {
+                val selection = if (action == MoonveilVpnService.ACTION_START)
+                    CoreSessionStore(context.moonveilDataStore).lastRequest.first() else null
+                val current = RuntimeMonitor.status.value
+                val ready = when (action) {
+                    MoonveilVpnService.ACTION_START -> current.session == null && selection != null
+                    else -> current.session != null
+                }
+                if (current.state != CoreState.Starting && ready) {
+                    execute(selection)
+                    return@LaunchedEffect
+                }
+            }
+            caller = source
+            prompt = true
+        }
+        if (prompt) AlertDialog(
             onDismissRequest = dismiss,
             title = { Text(stringResource(R.string.control_request)) },
             text = {
@@ -308,16 +358,21 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
                         selected?.name.orEmpty(), stringResource(if (defaultTun) R.string.home_mode_vpn else R.string.home_mode_proxy))
                     else -> stringResource(R.string.home_stopped)
                 }
-                Text(message)
+                Column {
+                    Text(message)
+                    caller?.let { app ->
+                        ListItem(
+                            modifier = Modifier.toggleable(always, role = Role.Checkbox) { always = it },
+                            supportingContent = { Text(app.packageName) },
+                            trailingContent = { Checkbox(always, onCheckedChange = null) },
+                        ) { Text(stringResource(R.string.control_always, app.label)) }
+                    }
+                }
             },
             confirmButton = {
                 Button(enabled = available, onClick = {
-                    when (action) {
-                        MoonveilVpnService.ACTION_START -> lastRequest?.let(::start)
-                        MoonveilVpnService.ACTION_STOP -> context.startService(MoonveilVpnService.stopIntent(context))
-                        MoonveilVpnService.ACTION_RELOAD -> context.startService(MoonveilVpnService.reloadIntent(context))
-                    }
-                    dismiss()
+                    if (always) caller?.let(access::allow)
+                    execute(lastRequest)
                 }) { Text(stringResource(control)) }
             },
             dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.profile_cancel)) } },

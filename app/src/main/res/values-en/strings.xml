@@ -8,6 +8,9 @@
     <string name="vpn_service_notification_error">Could not start the core</string>
     <string name="quick_tile_label">Moonveil</string>
     <string name="control_request">External control request</string>
+    <string name="control_always">Always allow %s to start, stop, and reload connections</string>
+    <string name="control_trusted">Apps allowed to control connections</string>
+    <string name="control_revoke">Revoke</string>
     <string name="control_active">Active profile: %s</string>
     <string name="control_no_profile">Choose a profile in Moonveil first.</string>
     <string name="control_resume">%1$s · %2$s</string>

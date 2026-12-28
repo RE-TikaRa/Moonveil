@@ -47,6 +47,8 @@ Use one graph containing a loopback mixed listener, two local HTTP test proxies 
 
 For each core, grant and deny VPN permission, revoke it while running, then repeat start, reload, switch and stop. Validate the TUN descriptor under the actual Android process model. Verify traffic from one allowed and one excluded app with controlled endpoint receipts. Check for leaked descriptors, stale controllers and duplicate interfaces. Force a startup failure after the old runtime has stopped, verify that the old session can be reopened and that a failed recovery is visible.
 
+To exercise external control from a separate UID, select a local proxy profile and launch `com.tikara.moonveil.test/com.tikara.moonveil.ControlCallerActivity` with the `com.tikara.moonveil.action.START_VPN` action from ADB. Grant persistent access, then send `com.tikara.moonveil.action.STOP_VPN` through the same activity. On Android 15 and later the second request should stop the session without a prompt. Revoke access in application settings and verify that the next request asks again. A request from the shell to MainActivity must still require confirmation.
+
 [Editor interaction tests](../../app/src/androidTest/java/com/tikara/moonveil/ui/config/EditorInteractionTest.kt) cover disabled saves, preservation of rejected drafts, redacted errors and connection-based routing actions. On each device, exercise deep links, shortcuts, quick settings, search, nested rule editing, file pickers, QR round trips, dark mode, dynamic colors, large fonts, TalkBack and keyboard focus. Review diagnostics for sensitive text before export.
 
 ## Backup and failure injection

@@ -8,6 +8,9 @@
     <string name="vpn_service_notification_error">核心启动失败</string>
     <string name="quick_tile_label">Moonveil</string>
     <string name="control_request">外部控制请求</string>
+    <string name="control_always">始终允许 %s 启动、停止和重载连接</string>
+    <string name="control_trusted">可控制连接的应用</string>
+    <string name="control_revoke">撤销授权</string>
     <string name="control_active">当前运行的配置为 %s。</string>
     <string name="control_no_profile">请先在 Moonveil 中选择配置。</string>
     <string name="control_resume">%1$s · %2$s</string>

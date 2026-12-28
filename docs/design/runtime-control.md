@@ -64,6 +64,8 @@ Clash clients connect locally without an external proxy, use the session secret 
 
 ## Android entry points
 
-The service is private. The launcher exposes three page shortcuts. An external activity intent may request `com.tikara.moonveil.action.START_VPN`, `STOP_VPN` or `RELOAD_VPN` with the same prefix. The activity requests explicit confirmation and takes the configuration from its own stored session. The external caller cannot supply a new profile or bypass VPN consent.
+The service is private. The launcher exposes three page shortcuts. An external activity intent may request `com.tikara.moonveil.action.START_VPN`, `STOP_VPN` or `RELOAD_VPN` with the same prefix. Moonveil uses the selected profile and asks Android for VPN consent when required.
+
+Control requests require confirmation by default. On Android 14 and later, callers can opt into identity sharing with [ActivityOptions.setShareIdentityEnabled](https://developer.android.com/reference/android/app/ActivityOptions#setShareIdentityEnabled(boolean)). Moonveil offers persistent authorization when Android identifies the caller and its UID matches the installed package. A new intent delivered to a running activity requires Android 15 or later to identify its sender. Each grant covers one package and its current signing certificates. Unidentified requests still require confirmation. Grants stay on the device and can be revoked in application settings.
 
 Notification permission uses the [Android 13 permission flow](https://developer.android.com/develop/ui/compose/notifications/notification-permission). The detail switch controls whether the foreground notification includes the configuration and core version. The system decides visibility. The notification action stops the service.
