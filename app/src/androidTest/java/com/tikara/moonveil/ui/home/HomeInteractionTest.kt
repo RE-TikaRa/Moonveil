@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -157,7 +159,8 @@ class HomeInteractionTest {
         compose.onNodeWithText(app.getString(R.string.profile_update_interval)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.profile_source_label_url))
             .performTextReplacement("https://example.org/subscription")
-        compose.onNodeWithText(app.getString(R.string.profile_add_download)).assertIsEnabled().performClick()
+        compose.onNodeWithText(app.getString(R.string.profile_add_download))
+            .assertIsDisplayed().assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle {
             assertEquals("example.org", saved?.name)
             assertEquals(ConfigSource("https://example.org/subscription"), saved?.source)
