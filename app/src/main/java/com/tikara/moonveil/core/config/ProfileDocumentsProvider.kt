@@ -47,15 +47,16 @@ class ProfileDocumentsProvider : DocumentsProvider() {
         val document: ConfigDocument? = null,
         val file: File? = null,
         val path: String? = null,
+        val cached: Boolean = false,
     ) {
         val writable get() = file != null && (path != null || document?.source?.remote != true)
     }
 
-    private suspend fun resolve(id: String): Entry {
+    private suspend fun resolve(id: String, parent: ConfigDocument? = null, cached: Map<String, File>? = null): Entry {
         if (id == root) return Entry(root, app.getString(R.string.app_name))
         if (!id.startsWith("$root/")) throw FileNotFoundException()
         val relative = id.removePrefix("$root/")
-        val document = configs.find(relative.substringBefore('/')) ?: throw FileNotFoundException()
+        val document = parent ?: configs.find(relative.substringBefore('/')) ?: throw FileNotFoundException()
         val name = relative.substringAfter('/', "")
         if (name.isEmpty()) return Entry(id, document.name, document)
         if (name == "config.${document.targetCore.configExtension}") {
@@ -64,6 +65,9 @@ class ProfileDocumentsProvider : DocumentsProvider() {
         }
         val label = name.substringAfterLast('/')
         document.files[name]?.let { return Entry(id, label, document, configs.snapshotFile(document, it), name) }
+        val downloads = cached ?: configs.cachedFiles(document)
+        downloads[name]?.let { return Entry(id, label, document, it, name, cached = true) }
+        if (downloads.keys.any { it.startsWith("$name/") }) return Entry(id, label, document, path = name, cached = true)
         if (document.files.keys.none { it.startsWith("$name/") }) throw FileNotFoundException()
         return Entry(id, label, document, path = name)
     }
@@ -77,6 +81,8 @@ class ProfileDocumentsProvider : DocumentsProvider() {
         }
         val flags = when {
             entry.id == root -> D.FLAG_DIR_BLOCKS_OPEN_DOCUMENT_TREE
+            entry.cached -> if (entry.writable) D.FLAG_SUPPORTS_WRITE else 0
+            entry.file == null && entry.path != null -> D.FLAG_SUPPORTS_RENAME or D.FLAG_SUPPORTS_DELETE
             !entry.writable -> 0
             entry.path == null -> D.FLAG_SUPPORTS_WRITE
             else -> D.FLAG_SUPPORTS_WRITE or D.FLAG_SUPPORTS_RENAME or D.FLAG_SUPPORTS_DELETE
@@ -105,9 +111,10 @@ class ProfileDocumentsProvider : DocumentsProvider() {
                     if (prefix.isEmpty() && document.nativeSnapshotId != null) {
                         add(resolve("$parentDocumentId/config.${document.targetCore.configExtension}"))
                     }
-                    val children = document.files.keys.filter { it.startsWith(prefix) }
+                    val downloads = configs.cachedFiles(document)
+                    val children = (document.files.keys + downloads.keys).filter { it.startsWith(prefix) }
                         .map { it.removePrefix(prefix).substringBefore('/') }.toSortedSet()
-                    for (name in children) add(resolve("$parentDocumentId/$name"))
+                    for (name in children) add(resolve("$parentDocumentId/$name", document, downloads))
                 }
                 setNotificationUri(app.contentResolver, DocumentsContract.buildChildDocumentsUri("${app.packageName}.files", parentDocumentId))
             }
@@ -157,19 +164,21 @@ class ProfileDocumentsProvider : DocumentsProvider() {
     override fun deleteDocument(documentId: String) = runBlocking(Dispatchers.IO) {
         val entry = resolve(documentId)
         val document = requireNotNull(entry.document)
-        if (entry.file == null || entry.path == null) throw FileNotFoundException()
-        configs.save(document.copy(files = document.files - entry.path), "remove")
+        if (entry.cached) throw FileNotFoundException()
+        configs.changePath(document, entry.path ?: throw FileNotFoundException())
         notifyParent(documentId)
     }
 
     override fun renameDocument(documentId: String, displayName: String): String = runBlocking(Dispatchers.IO) {
         val entry = resolve(documentId)
         val document = requireNotNull(entry.document)
-        if (entry.file == null || entry.path == null || '/' in displayName) throw FileNotFoundException()
+        if (entry.cached || entry.path == null || '/' in displayName) throw FileNotFoundException()
         val path = entry.path.removeSuffix(entry.name) + displayName
-        if (path in document.files) throw FileNotFoundException("File already exists")
-        val snapshot = document.files.getValue(entry.path)
-        configs.save(document.copy(files = document.files - entry.path + (path to snapshot)), "rename")
+        try {
+            configs.changePath(document, entry.path, path)
+        } catch (error: IllegalArgumentException) {
+            throw FileNotFoundException(error.message)
+        }
         notifyParent(documentId)
         "$root/${document.id}/$path"
     }

@@ -69,7 +69,22 @@ class SubscriptionIntegrationTest {
             assertTrue(DocumentsContract.deleteDocument(resolver, moved))
             val saved = requireNotNull(configs.find(local.id))
             assertTrue(saved.files.isEmpty())
-            configs.save(saved.copy(source = ConfigSource("https://example.org/config")))
+            val first = configs.putFile(saved, "rules/a.yaml", byteArrayOf(1))
+            val second = configs.putFile(first, "rules/deep/b.yaml", byteArrayOf(2))
+            val sibling = configs.putFile(second, "rules2/c.yaml", byteArrayOf(3))
+            assertTrue(runCatching { configs.changePath(sibling, "rules", "rules2") }.isFailure)
+            assertTrue(runCatching { configs.changePath(sibling, "rules", "rules/deep") }.isFailure)
+            val directory = requireNotNull(DocumentsContract.renameDocument(resolver, uri("rules"), "renamed"))
+            val renamed = requireNotNull(configs.find(local.id))
+            assertEquals(sibling.revision + 1, renamed.revision)
+            assertEquals(sibling.files["rules/deep/b.yaml"], renamed.files["renamed/deep/b.yaml"])
+            assertTrue(DocumentsContract.deleteDocument(resolver, directory))
+            val removed = requireNotNull(configs.find(local.id))
+            assertEquals(renamed.revision + 1, removed.revision)
+            assertEquals(setOf("rules2/c.yaml"), removed.files.keys)
+            val restored = configs.restore(local.id, removed.revision, sibling.revision)
+            assertEquals(sibling.files, restored.files)
+            configs.save(restored.copy(source = ConfigSource("https://example.org/config")))
             assertTrue(runCatching { resolver.openOutputStream(main, "wt")?.close() }.isFailure)
             assertEquals(edited, read(main))
         } finally {
@@ -415,6 +430,22 @@ class SubscriptionIntegrationTest {
                 response.join()
             }
             assertEquals(2, cache.listFiles()?.size)
+            val saved = requireNotNull(configs.find(initial.id))
+            val downloads = configs.cachedFiles(saved)
+            assertEquals(setOf("sources/nodes.yaml", "providers/rules/local.yaml"), downloads.keys)
+            val resolver = app.contentResolver
+            fun uri(path: String) = DocumentsContract.buildDocumentUri("${app.packageName}.files", "profiles/${initial.id}/$path")
+            val nodes = requireNotNull(resolver.openInputStream(uri("sources/nodes.yaml"))).bufferedReader().use { it.readText() }
+            assertTrue(nodes.contains(armor))
+            val rules = "providers/rules/local.yaml"
+            assertEquals("payload: ['example.org']", downloads.getValue(rules).readText())
+            requireNotNull(resolver.openOutputStream(uri(rules), "wt")).use { it.write("payload: ['example.net']".encodeToByteArray()) }
+            val edited = withTimeout(15000) {
+                configs.library.first { it.documents.any { doc -> doc.id == saved.id && rules in doc.files } }
+            }.documents.single { it.id == saved.id }
+            assertEquals("payload: ['example.net']", configs.profileFile(edited, rules).readText())
+            assertEquals("payload: ['example.org']", downloads.getValue(rules).readText())
+            assertEquals(setOf("sources/nodes.yaml"), configs.cachedFiles(edited).keys)
             repeat(2) {
                 val session = pipeline.generate(StartRequest(initial.id, false), emptyMap())
                 val runtime = MihomoRuntime(app.cacheDir, providerIdentity = session.providerIdentity)

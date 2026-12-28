@@ -124,7 +124,7 @@ internal class ConfigStudioViewModel(context: android.content.Context) : ViewMod
     fun edit(document: ConfigDocument, path: String? = null) {
         draft = ConfigDraft(path ?: document.name, viewModelScope, read = {
             if (path == null) read(document) else withContext(Dispatchers.IO) {
-                repository.snapshotFile(document, document.files.getValue(path)).readBytes()
+                repository.profileFile(document, path).readBytes()
                     .decodeToString(throwOnInvalidSequence = true)
             }
         }, write = { text ->

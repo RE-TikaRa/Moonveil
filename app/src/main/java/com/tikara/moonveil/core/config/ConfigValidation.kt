@@ -23,6 +23,12 @@ data class ConfigValidationResult(val issues: List<ConfigIssue>) {
     }
 }
 
+internal fun ConfigDocument.validFilePath(name: String): Boolean {
+    val parts = name.split('/')
+    return parts.none { it.isBlank() || it == "." || it == ".." } && '\\' !in name && '\u0000' !in name &&
+        parts.first() !in setOf("config.${targetCore.configExtension}", "cache.db")
+}
+
 object ConfigValidator {
     fun validate(document: ConfigDocument) = ConfigValidationResult(GraphValidation(document).inspect())
 
@@ -81,11 +87,9 @@ private class GraphValidation(private val document: ConfigDocument) {
         }
         for ((name, snapshot) in document.files) {
             id("files.$name", snapshot)
-            val parts = name.split('/')
-            if (parts.any { it.isBlank() || it == "." || it == ".." } || '\\' in name || '\u0000' in name ||
-                parts.first() in setOf("config.${document.targetCore.configExtension}", "cache.db") ||
-                document.files.keys.any { it.startsWith("$name/") }
-            ) issue("files.$name", "请输入有效的相对路径，文件名不能与目录或核心配置重名")
+            if (!document.validFilePath(name) || document.files.keys.any { it.startsWith("$name/") }) {
+                issue("files.$name", "请输入有效的相对路径，文件名不能与目录或核心配置重名")
+            }
         }
         val policy = document.platformPolicy
         if (policy.allowedApplications.isNotEmpty() && policy.disallowedApplications.isNotEmpty()) {

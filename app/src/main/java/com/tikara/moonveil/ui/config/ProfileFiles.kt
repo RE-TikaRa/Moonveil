@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -52,10 +53,11 @@ internal fun ProfileFiles(document: ConfigDocument, model: ConfigStudioViewModel
     val resolver = LocalContext.current.contentResolver
     val strings = LocalResources.current
     val repository = model.repository
-    val files = document.files
+    val cached by produceState(emptySet<String>(), document) { value = repository.cachedFiles(document).keys }
+    val files = document.files.keys + cached
     var folder by rememberSaveable { mutableStateOf("") }
     val entries = remember(folder, files) {
-        files.keys.filter { it.startsWith(folder) }
+        files.filter { it.startsWith(folder) }
             .map { folder + it.removePrefix(folder).substringBefore('/') }
             .distinct().sortedWith(compareBy({ it in files }, { it }))
     }
@@ -95,7 +97,7 @@ internal fun ProfileFiles(document: ConfigDocument, model: ConfigStudioViewModel
         val old = original
         val uri = source
         if (editing) {
-            val conflict = path != old && path in files
+            val conflict = path != old && path in files && (old == null || old in files)
             OutlinedTextField(path, { path = it }, Modifier.fillMaxWidth(), singleLine = true, readOnly = saving,
                 label = { Text(stringResource(R.string.file_path)) },
                 placeholder = { Text("rules/local.yaml") })
@@ -106,10 +108,7 @@ internal fun ProfileFiles(document: ConfigDocument, model: ConfigStudioViewModel
                     model.perform {
                         try {
                             if (uri != null) repository.importFile(document, target, uri)
-                            else {
-                                val id = files.getValue(requireNotNull(old))
-                                repository.save(document.copy(files = files - old + (target to id)), "rename")
-                            }
+                            else repository.changePath(document, requireNotNull(old), target, replace = conflict)
                             folder = parent(target)
                             cancel()
                         } finally {
@@ -138,45 +137,41 @@ internal fun ProfileFiles(document: ConfigDocument, model: ConfigStudioViewModel
         }
         for (name in entries) {
             val label = name.removePrefix(folder)
-            if (name !in files) {
-                ListItem(modifier = Modifier.clickable { folder = "$name/" },
-                    trailingContent = { Icon(Icons.AutoMirrored.Filled.ArrowForward, null) }
-                ) { Text("$label/", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                continue
-            }
-            ListItem(modifier = Modifier.clickable(onClickLabel = stringResource(R.string.file_edit)) {
-                model.edit(document, name)
+            val directory = name !in files
+            val downloaded = name in cached || cached.any { it.startsWith("$name/") }
+            ListItem(modifier = Modifier.clickable(onClickLabel = if (directory) null else stringResource(R.string.file_edit)) {
+                if (directory) folder = "$name/" else model.edit(document, name)
             }, trailingContent = {
-                Box {
+                if (directory && downloaded) Icon(Icons.AutoMirrored.Filled.ArrowForward, null) else Box {
                     IconButton(onClick = { menu = name }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options)) }
                     DropdownMenu(menu == name, { menu = null }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.file_replace)) }, onClick = {
+                        if (!directory) DropdownMenuItem(text = { Text(stringResource(R.string.file_replace)) }, onClick = {
                             menu = null
                             path = name
                             pick.launch(arrayOf("*/*"))
                         })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.file_rename)) }, onClick = {
+                        if (!downloaded) DropdownMenuItem(text = { Text(stringResource(R.string.file_rename)) }, onClick = {
                             menu = null
                             path = name
                             original = name
                         })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.config_studio_export)) }, onClick = {
+                        if (!directory) DropdownMenuItem(text = { Text(stringResource(R.string.config_studio_export)) }, onClick = {
                             menu = null
                             export = name
                             save.launch(name.substringAfterLast('/'))
                         })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.profile_delete)) }, onClick = {
+                        if (!downloaded) DropdownMenuItem(text = { Text(stringResource(R.string.profile_delete)) }, onClick = {
                             menu = null
                             model.perform {
-                                val saved = repository.save(document.copy(files = files - name), "remove")
+                                val saved = repository.changePath(document, name)
                                 val result = snackbar.showSnackbar(strings.getString(R.string.file_removed, name),
                                     strings.getString(R.string.undo), duration = SnackbarDuration.Short)
-                                if (result == SnackbarResult.ActionPerformed) repository.save(saved.copy(files = files), "undo")
+                                if (result == SnackbarResult.ActionPerformed) repository.save(saved.copy(files = document.files), "undo")
                             }
                         })
                     }
                 }
-            }) { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }) { Text(if (directory) "$label/" else label, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }
 }

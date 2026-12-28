@@ -64,6 +64,43 @@ class ConfigRepository(context: Context) {
 
     internal fun providerDirectory(id: String) = File(app.noBackupFilesDir, "providers/${UUID.fromString(id)}")
 
+    internal data class RemoteFile(val name: String, val provider: JSONObject, val path: String, val cache: File)
+
+    internal fun remoteFiles(document: ConfigDocument, config: JSONObject) = buildList {
+        val directory = providerDirectory(document.id)
+        for (section in listOf("proxy-providers", "rule-providers")) {
+            val providers = config.optJSONObject(section) ?: continue
+            for (name in providers.keys()) {
+                val provider = providers.getJSONObject(name)
+                if (provider.optString("type") != "http") continue
+                val category = if (section == "proxy-providers") "proxies" else "rules"
+                val extension = if (category == "rules") provider.string("format") ?: "yaml" else "yaml"
+                val path = provider.string("path")?.removePrefix("./") ?: "providers/$category/${Uri.encode(name)}.$extension"
+                val key = listOf(section, name, provider.getString("url"), provider.optString("header"), document.files[path])
+                val hash = MessageDigest.getInstance("SHA-256").digest(org.json.JSONArray(key).toString().encodeToByteArray())
+                add(RemoteFile(name, provider, path, File(directory, hash.toHexString())))
+            }
+        }
+    }
+
+    internal suspend fun cachedFiles(document: ConfigDocument): Map<String, File> = withContext(Dispatchers.IO) {
+        if (document.targetCore != CoreType.Mihomo || document.nativeSnapshotId == null ||
+            !providerDirectory(document.id).isDirectory) return@withContext emptyMap()
+        val config = parseNativeConfig(raw(document), document.targetCore)
+        val cached = mutableMapOf<String, File>()
+        for ((_, _, path, file) in remoteFiles(document, config)) {
+            if (!file.isFile || !document.validFilePath(path)) continue
+            if (document.files.keys.any { path == it || path.startsWith("$it/") || it.startsWith("$path/") }) continue
+            if (cached.keys.none { path.startsWith("$it/") || it.startsWith("$path/") }) cached.putIfAbsent(path, file)
+        }
+        cached
+    }
+
+    internal suspend fun profileFile(document: ConfigDocument, path: String): File {
+        val snapshot = document.files[path]
+        return if (snapshot != null) snapshotFile(document, snapshot) else cachedFiles(document).getValue(path)
+    }
+
     suspend fun save(document: ConfigDocument, source: String = "editor"): ConfigDocument = database.withTransaction {
         ConfigValidator.validate(document).requireValid()
         val previous = dao.findDocument(document.id)
@@ -150,8 +187,22 @@ class ConfigRepository(context: Context) {
     internal suspend fun putFile(document: ConfigDocument, path: String, bytes: ByteArray) =
         storeFiles(document, "file", listOf(path)) { bytes.inputStream() }
 
+    internal suspend fun changePath(document: ConfigDocument, path: String, target: String? = null, replace: Boolean = false): ConfigDocument {
+        val files = document.files
+        val selected = files.filterKeys { it == path || it.startsWith("$path/") }
+        require(selected.isNotEmpty()) { "找不到关联文件" }
+        val remaining = files - selected.keys
+        if (target == null) return save(document.copy(files = remaining), "remove")
+        require(target != path && !target.startsWith("$path/")) { "不能移入自身目录" }
+        require((replace && path in files || target !in files) && files.keys.none { it.startsWith("$target/") }) {
+            "目标文件或目录已存在"
+        }
+        val renamed = selected.mapKeys { (key, _) -> target + key.removePrefix(path) }
+        return save(document.copy(files = remaining + renamed), "rename")
+    }
+
     internal suspend fun exportFile(document: ConfigDocument, path: String, destination: Uri) = withContext(Dispatchers.IO) {
-        snapshotFile(document, document.files.getValue(path)).inputStream().use { input ->
+        profileFile(document, path).inputStream().use { input ->
             output(destination).use { input.copyTo(it) }
         }
     }

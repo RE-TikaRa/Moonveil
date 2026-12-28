@@ -54,7 +54,6 @@ import java.io.IOException
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -333,34 +332,22 @@ class ConfigGenerationPipeline(context: Context) {
 
     // Validate the original paths before binding remote providers to app-owned cache files.
     private fun prepareProviders(config: JSONObject, document: ConfigDocument, directory: File, running: Boolean): Int {
-        val cache = repository.providerDirectory(document.id)
-        var count = 0
-        for (section in listOf("proxy-providers", "rule-providers")) {
-            val providers = config.optJSONObject(section) ?: continue
-            for (name in providers.keys()) {
-                val provider = providers.getJSONObject(name)
-                if (provider.optString("type") != "http") continue
-                val path = provider.optString("path").removePrefix("./")
-                val snapshot = document.files[path]
-                val key = listOf(section, name, provider.getString("url"), provider.optString("header"), snapshot)
-                val hash = MessageDigest.getInstance("SHA-256").digest(org.json.JSONArray(key).toString().encodeToByteArray())
-                val target = File(cache, hash.toHexString())
-                count++
-                if (running) provider.put("path", target.absolutePath)
-                if (target.isFile) continue
-                if (snapshot != null) {
-                    File(directory, path).copyTo(target)
-                } else if (!running && document.source != null && provider.optString("proxy").isEmpty() &&
-                    provider.optString("path-in-bundle").isEmpty()) {
-                    try {
-                        downloadProvider(provider, target, document.source.throughProxy)
-                    } catch (error: IOException) {
-                        throw IOException("下载资源失败 · $name · ${error.message}", error)
-                    }
+        val files = repository.remoteFiles(document, config)
+        for ((name, provider, path, target) in files) {
+            if (running) provider.put("path", target.absolutePath)
+            if (target.isFile) continue
+            if (path in document.files) {
+                File(directory, path).copyTo(target)
+            } else if (!running && document.source != null && provider.optString("proxy").isEmpty() &&
+                provider.optString("path-in-bundle").isEmpty()) {
+                try {
+                    downloadProvider(provider, target, document.source.throughProxy)
+                } catch (error: IOException) {
+                    throw IOException("下载资源失败 · $name · ${error.message}", error)
                 }
             }
         }
-        return count
+        return files.size
     }
 
     private fun downloadProvider(provider: JSONObject, target: File, throughProxy: Boolean) {
