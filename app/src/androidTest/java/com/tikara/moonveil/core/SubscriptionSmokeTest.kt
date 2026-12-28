@@ -100,8 +100,9 @@ class SubscriptionSmokeTest {
             val reachable = delays.filterValues { it > 0 }
             report("tested=${delays.size} reachable=${reachable.size} minMs=${reachable.values.minOrNull() ?: 0}")
             val group = active.filter { it.type == "Selector" && it.name != "GLOBAL" }
-                .maxBy { it.proxies.count(reachable::containsKey) }
+                .maxByOrNull { it.proxies.count(reachable::containsKey) } ?: error("No manual proxy group")
             val candidates = group.proxies.filter(reachable::containsKey).sortedBy { reachable[it] }
+            check(candidates.isNotEmpty()) { "No selectable proxy reached the test URL" }
             val selected = candidates.firstOrNull { it != group.now } ?: candidates.first()
             controller.selectProxy(group.name, selected)
             sessions.select(session, group.name, selected)

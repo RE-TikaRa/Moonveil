@@ -46,9 +46,13 @@ data class MihomoRuntimeState(
     val providerErrors: Map<Pair<String, String>, String> = emptyMap(),
     val error: String? = null,
     val testing: Set<String> = emptySet(),
-    val testTotal: Int = 0,
-    val testCompleted: Int = 0,
+    val tested: Map<String, Long> = emptyMap(),
 ) {
+    val testTotal get() = testing.size + tested.size
+
+    internal fun failedProxies(targets: Collection<String>) =
+        tested.filter { (name, delay) -> delay < 0 && name in targets }.keys.toList()
+
     internal fun visibleGroups(selectorsOnly: Boolean): List<ProxyGroup> {
         if (core != CoreType.Mihomo) return groups
         if (mode.equals("direct", true)) return emptyList()
@@ -135,7 +139,7 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
                 current.update { state ->
                     result.copy(core = session.coreType, loading = false, testing = state.testing,
                         updatingProvider = state.updatingProvider, providerErrors = state.providerErrors,
-                        testTotal = state.testTotal, testCompleted = state.testCompleted,
+                        tested = state.tested,
                         groups = result.groups.map { group ->
                             group.copy(delays = group.delays + state.groups.find { it.name == group.name }?.delays.orEmpty())
                         })
@@ -155,12 +159,12 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
         val session = RuntimeMonitor.status.value.session ?: return
         val targets = proxies.distinct()
         if (targets.isEmpty() || session.coreType == CoreType.Xray) return
-        current.update { it.copy(testing = targets.toSet(), testTotal = targets.size, testCompleted = 0, error = null) }
+        current.update { it.copy(testing = targets.toSet(), tested = emptyMap(), error = null) }
         delayJob = viewModelScope.launch {
             try {
                 measureDelays(targets, session.clash()::delay) { proxy, delay ->
                     if (RuntimeMonitor.status.value.session === session) current.update { state ->
-                        state.copy(testing = state.testing - proxy, testCompleted = state.testCompleted + 1,
+                        state.copy(testing = state.testing - proxy, tested = state.tested + (proxy to delay),
                             groups = state.groups.map { group ->
                                 if (proxy in group.proxies) group.copy(delays = group.delays + (proxy to delay)) else group
                             })

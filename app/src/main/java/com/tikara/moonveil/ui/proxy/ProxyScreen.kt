@@ -70,7 +70,7 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
     val session = status.session
     LaunchedEffect(Unit) { viewModel.show(RuntimePage.Groups) }
     fun label(tag: String) = state.labels[tag] ?: tag
-    val targets = state.groups.flatMap { it.testable }.distinct()
+    val targets = state.groups.flatMapTo(linkedSetOf()) { it.testable }
     val direct = state.core == CoreType.Mihomo && state.mode.equals("direct", true)
     val groups = state.visibleGroups(layout.selectorsOnly)
     var selected by rememberSaveable(session?.profileId, state.mode) { mutableStateOf<String?>(null) }
@@ -91,7 +91,7 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                 if (state.core != null && state.core != CoreType.Xray && (!direct || state.testing.isNotEmpty())) {
                     if (state.testing.isNotEmpty()) TextButton(onClick = viewModel::cancelTests) {
                         Text(stringResource(R.string.proxy_test_cancel))
-                    } else Button(onClick = { viewModel.testDelays(targets) }, enabled = targets.isNotEmpty() && !state.loading) {
+                    } else Button(onClick = { viewModel.testDelays(targets.toList()) }, enabled = targets.isNotEmpty() && !state.loading) {
                         Text(stringResource(R.string.proxy_test_all))
                     }
                 }
@@ -100,11 +100,20 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                 }
             }
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (state.testTotal > 0) {
-                Text(stringResource(R.string.proxy_test_progress, state.testCompleted, state.testTotal),
+            if (state.testing.isNotEmpty()) {
+                Text(stringResource(R.string.proxy_test_progress, state.tested.size, state.testTotal),
                     style = MaterialTheme.typography.bodySmall)
-                if (state.testing.isNotEmpty()) LinearProgressIndicator(
-                    progress = { state.testCompleted.toFloat() / state.testTotal }, modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(progress = { state.tested.size.toFloat() / state.testTotal }, modifier = Modifier.fillMaxWidth())
+            } else if (state.tested.isNotEmpty() && !direct) {
+                val failed = state.failedProxies(targets)
+                val reachable = state.tested.values.count { it > 0 }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.proxy_test_result, reachable, state.tested.size),
+                        color = if (reachable == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (failed.isNotEmpty()) TextButton(onClick = { viewModel.testDelays(failed) }, enabled = !state.loading) {
+                        Text(stringResource(R.string.proxy_test_retry))
+                    }
+                }
             }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }

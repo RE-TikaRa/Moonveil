@@ -417,6 +417,8 @@
     <string name="proxy_test_group">本组测速</string>
     <string name="proxy_test_cancel">取消测速</string>
     <string name="proxy_test_progress">已测 %1$d / %2$d 个节点</string>
+    <string name="proxy_test_result">本次测速 %1$d / %2$d 个节点可达</string>
+    <string name="proxy_test_retry">重测失败节点</string>
     <string name="application_settings">应用设置</string>
     <string name="application_settings_description">自动重启、主题、应用图标、最近任务和流量通知</string>
     <string name="auto_restart">自动重启服务</string>

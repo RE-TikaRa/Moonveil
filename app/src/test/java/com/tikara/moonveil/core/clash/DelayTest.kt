@@ -44,6 +44,12 @@ class DelayTest {
     }
 
     @Test
+    fun retryOmitsSuccessfulRemovedAndUntestedNodes() {
+        val state = MihomoRuntimeState(tested = mapOf("Alpha" to 25L, "Beta" to -1L, "Removed" to -1L))
+        assertEquals(listOf("Beta"), state.failedProxies(setOf("Alpha", "Beta", "Gamma")))
+    }
+
+    @Test
     fun cancellationDoesNotPublishUnreachableResults() = runBlocking {
         val started = CompletableDeferred<Unit>()
         val results = mutableListOf<Long>()
