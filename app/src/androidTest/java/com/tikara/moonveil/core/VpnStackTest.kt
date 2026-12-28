@@ -124,7 +124,7 @@ class VpnStackTest {
                 if (last != null) {
                     sessions.save(last)
                     if (resume == null) sessions.stopped()
-                }
+                } else store.setTunEnabled(previous.tunEnabled)
                 repository.delete(document.id)
                 assertEquals(last, sessions.lastRequest.first())
                 assertEquals(resume, sessions.resumeRequest.first())

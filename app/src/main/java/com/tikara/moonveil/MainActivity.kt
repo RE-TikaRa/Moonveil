@@ -206,7 +206,6 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
     val configurations: ConfigStudioViewModel = viewModel { ConfigStudioViewModel(context.applicationContext) }
     val library by configurations.library.collectAsStateWithLifecycle()
     val loading by configurations.loading.collectAsStateWithLifecycle()
-    var selectedProfileId by rememberSaveable { mutableStateOf<String?>(null) }
     var addingSubscription by rememberSaveable { mutableStateOf(false) }
     var importingFile by rememberSaveable { mutableStateOf(false) }
     var config by rememberSaveable { mutableIntStateOf(R.string.nav_config_studio) }
@@ -232,8 +231,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
     val sessionViewModel = viewModel { CoreSessionViewModel(context.moonveilDataStore) }
     val status by sessionViewModel.status.collectAsStateWithLifecycle()
     val lastRequest by sessionViewModel.lastRequest.collectAsStateWithLifecycle()
-    val selected = library.documents.find { it.id == selectedProfileId }
-        ?: library.documents.find { it.id == status.session?.profileId }
+    val selected = library.documents.find { it.id == status.session?.profileId }
         ?: library.documents.find { it.id == lastRequest?.profileId }
         ?: library.documents.firstOrNull { it.source == null || it.nativeSnapshotId != null }
         ?: library.documents.firstOrNull()
@@ -241,7 +239,6 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
     fun launch(request: StartRequest) {
         context.startForegroundService(MoonveilVpnService.startIntent(context, request))
         selectedDestination = MoonveilDestination.Home
-        selectedProfileId = request.profileId
     }
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -251,7 +248,6 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
     }
 
     fun start(request: StartRequest) {
-        preferences.setTunEnabled(request.tunEnabled)
         val permission = if (request.tunEnabled) VpnService.prepare(context) else null
         if (permission == null) {
             launch(request)
@@ -259,6 +255,11 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
             pendingId = request.profileId
             vpnPermissionLauncher.launch(permission)
         }
+    }
+
+    fun imported(id: String) {
+        if (RuntimeMonitor.status.value.session == null) sessionViewModel.choose(id)
+        selectedDestination = MoonveilDestination.Home
     }
 
     if (addingSubscription || subscription != null) {
@@ -269,10 +270,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
         androidx.compose.runtime.key(subscription?.source?.location) {
             AddProfileSheet(existing = null, incoming = subscription, onDismissRequest = ::closeImport) { profile ->
                 closeImport()
-                profiles.save(profile) {
-                    selectedProfileId = it
-                    selectedDestination = MoonveilDestination.Home
-                }
+                profiles.save(profile, ::imported)
                 selectedDestination = MoonveilDestination.Config
                 config = R.string.nav_subscriptions
             }
@@ -280,7 +278,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
     }
 
     val control = when (action) {
-        MoonveilVpnService.ACTION_START -> R.string.home_resume
+        MoonveilVpnService.ACTION_START -> R.string.home_connect
         MoonveilVpnService.ACTION_STOP -> R.string.home_runtime_stop
         MoonveilVpnService.ACTION_RELOAD -> R.string.home_runtime_reload
         else -> null
@@ -288,7 +286,7 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
     if (control != null) {
         val active = status.session
         val available = status.state != CoreState.Starting && when (action) {
-            MoonveilVpnService.ACTION_START -> lastRequest != null && active == null
+            MoonveilVpnService.ACTION_START -> lastRequest != null && selected?.id == lastRequest?.profileId && active == null
             else -> active != null
         }
         AlertDialog(
@@ -299,7 +297,8 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
                     status.state == CoreState.Starting -> stringResource(R.string.vpn_service_notification_text)
                     active != null -> stringResource(R.string.control_active, active.name)
                     lastRequest == null -> stringResource(R.string.control_no_profile)
-                    action == MoonveilVpnService.ACTION_START -> stringResource(R.string.control_resume)
+                    action == MoonveilVpnService.ACTION_START -> stringResource(R.string.control_resume,
+                        selected?.name.orEmpty(), stringResource(if (defaultTun) R.string.home_mode_vpn else R.string.home_mode_proxy))
                     else -> stringResource(R.string.home_stopped)
                 }
                 Text(message)
@@ -369,7 +368,11 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
                         selected = selected,
                         tunEnabled = defaultTun,
                         onTunChange = preferences::setTunEnabled,
-                        onSelect = { selectedProfileId = it },
+                        onSelect = { id ->
+                            val active = status.session
+                            if (active == null) sessionViewModel.choose(id)
+                            else if (active.profileId != id) start(active.request.copy(profileId = id))
+                        },
                         onConnect = { selected?.let { start(StartRequest(it.id, status.session?.tunEnabled ?: defaultTun)) } },
                         onConfigure = {
                             selectedDestination = MoonveilDestination.Config
@@ -396,17 +399,11 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
                         importRequested = importingFile,
                         onImportHandled = { importingFile = false },
                         onSubscribe = { addingSubscription = true },
-                        onImported = {
-                            selectedProfileId = it
-                            selectedDestination = MoonveilDestination.Home
-                        },
+                        onImported = ::imported,
                     ) { start(StartRequest(it, defaultTun)) }
                     R.string.nav_subscriptions -> ProfilesScreen(padding, defaultTun, profiles, library.profiles,
                         onEdit = { configurations.edit(it) },
-                        onImported = {
-                            selectedProfileId = it
-                            selectedDestination = MoonveilDestination.Home
-                        }, onStart = ::start)
+                        onImported = ::imported, onStart = ::start)
                     R.string.settings_access_title -> AppAccessScreen(padding)
                     R.string.nav_connections -> ConnectionsScreen(padding)
                     R.string.nav_providers -> ProviderScreen(padding)

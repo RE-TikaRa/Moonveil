@@ -9,8 +9,8 @@
     <string name="quick_tile_label">Moonveil</string>
     <string name="control_request">外部控制请求</string>
     <string name="control_active">当前运行的配置为 %s。</string>
-    <string name="control_no_profile">请在应用中选择配置并启动一次。</string>
-    <string name="control_resume">将使用上次的配置和运行模式重新连接。</string>
+    <string name="control_no_profile">请先在 Moonveil 中选择配置。</string>
+    <string name="control_resume">%1$s · %2$s</string>
     <string name="nav_home">首页</string>
     <string name="startup_data_error">启动时未能完成数据恢复或迁移</string>
     <string name="nav_proxy">节点</string>
@@ -217,7 +217,6 @@
     <string name="diagnostics_refresh">生成诊断信息</string>
     <string name="diagnostics_export">导出诊断信息</string>
     <string name="home_stopped">尚未连接</string>
-    <string name="home_resume">重新连接</string>
     <string name="provider_no_history">还没有更新记录</string>
     <string name="restore_version">恢复</string>
     <string name="revision_history">历史版本</string>
@@ -390,7 +389,7 @@
     <string name="home_selected_profile">连接配置</string>
     <string name="home_choose_profile">选择配置</string>
     <string name="home_manage_profiles">管理配置</string>
-    <string name="home_switch_profile">切换并连接</string>
+    <string name="home_switch_profile">切换配置</string>
     <string name="home_connection_mode">连接方式</string>
     <string name="home_mode_vpn">VPN</string>
     <string name="home_mode_proxy">本地代理</string>

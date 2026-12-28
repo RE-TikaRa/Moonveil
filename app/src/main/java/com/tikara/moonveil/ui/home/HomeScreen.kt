@@ -214,12 +214,9 @@ internal fun HomeScreen(
                         Text(selected?.name.orEmpty(), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         selected?.let { Text(it.targetCore.title(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (!available) Text(stringResource(R.string.update_first), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (session != null && selected?.id != session.profileId) {
-                            Button(onClick = onConnect, enabled = available && !starting) { Text(stringResource(R.string.home_switch_profile)) }
-                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { choosing = true }, enabled = !starting) {
-                                Text(stringResource(R.string.home_choose_profile))
+                                Text(stringResource(if (session == null) R.string.home_choose_profile else R.string.home_switch_profile))
                             }
                             TextButton(onClick = onConfigure) { Text(stringResource(R.string.home_manage_profiles)) }
                         }

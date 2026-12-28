@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.tikara.moonveil.core.config.PlatformNetworkPolicy
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.model.ProxyGroup
+import com.tikara.moonveil.core.settings.tunKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
@@ -53,7 +54,6 @@ data class CoreSession(
 
 class CoreSessionStore(private val dataStore: DataStore<Preferences>) {
     private val profileIdKey = stringPreferencesKey("runtime_profile_id")
-    private val tunEnabledKey = booleanPreferencesKey("runtime_tun_enabled")
     private val resumeKey = booleanPreferencesKey("runtime_resume")
 
     private val columnKey = intPreferencesKey("proxy_columns")
@@ -77,12 +77,12 @@ class CoreSessionStore(private val dataStore: DataStore<Preferences>) {
     }
 
     val lastRequest = dataStore.data.map { values ->
-        values[profileIdKey]?.let { StartRequest(it, values[tunEnabledKey] ?: false) }
+        values[profileIdKey]?.let { StartRequest(it, values[tunKey] ?: false) }
     }
 
     val resumeRequest = dataStore.data.map { values ->
         if (values[resumeKey] != true) return@map null
-        values[profileIdKey]?.let { StartRequest(it, values[tunEnabledKey] ?: false) }
+        values[profileIdKey]?.let { StartRequest(it, values[tunKey] ?: false) }
     }
 
     private fun selectionKey(id: String) = stringPreferencesKey("runtime_selectors_$id")
@@ -101,10 +101,17 @@ class CoreSessionStore(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    suspend fun choose(id: String) {
+        dataStore.edit {
+            it[profileIdKey] = id
+            it[resumeKey] = false
+        }
+    }
+
     suspend fun save(request: StartRequest) {
         dataStore.edit {
             it[profileIdKey] = request.profileId
-            it[tunEnabledKey] = request.tunEnabled
+            it[tunKey] = request.tunEnabled
             it[resumeKey] = true
         }
     }
@@ -119,7 +126,6 @@ class CoreSessionStore(private val dataStore: DataStore<Preferences>) {
             it.remove(groupKey(id))
             if (it[profileIdKey] == id) {
                 it.remove(profileIdKey)
-                it.remove(tunEnabledKey)
                 it.remove(resumeKey)
             }
         }

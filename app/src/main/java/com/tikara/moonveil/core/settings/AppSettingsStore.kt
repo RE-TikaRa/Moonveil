@@ -54,10 +54,11 @@ data class AppSettings(
     }
 }
 
+internal val tunKey = booleanPreferencesKey("settings_tun_enabled")
+
 class AppSettingsStore(
     private val dataStore: DataStore<Preferences>,
 ) {
-    private val tunKey = booleanPreferencesKey("settings_tun_enabled")
     private val notificationsKey = booleanPreferencesKey("settings_notifications_enabled")
     private val autoStartKey = booleanPreferencesKey("settings_auto_start_enabled")
     private val autoBackupKey = booleanPreferencesKey("settings_auto_backup_enabled")

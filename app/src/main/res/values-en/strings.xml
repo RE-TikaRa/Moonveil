@@ -9,8 +9,8 @@
     <string name="quick_tile_label">Moonveil</string>
     <string name="control_request">External control request</string>
     <string name="control_active">Active profile: %s</string>
-    <string name="control_no_profile">Start a profile in Moonveil first.</string>
-    <string name="control_resume">Reconnect with the last profile and mode.</string>
+    <string name="control_no_profile">Choose a profile in Moonveil first.</string>
+    <string name="control_resume">%1$s · %2$s</string>
     <string name="nav_home">Home</string>
     <string name="startup_data_error">Could not finish restoring or migrating data at startup</string>
     <string name="nav_proxy">Proxies</string>
@@ -217,7 +217,6 @@
     <string name="diagnostics_refresh">Generate report</string>
     <string name="diagnostics_export">Export report</string>
     <string name="home_stopped">Disconnected</string>
-    <string name="home_resume">Reconnect</string>
     <string name="provider_no_history">No updates yet</string>
     <string name="restore_version">Restore</string>
     <string name="revision_history">Revision history</string>
@@ -390,7 +389,7 @@
     <string name="home_selected_profile">Connection profile</string>
     <string name="home_choose_profile">Choose profile</string>
     <string name="home_manage_profiles">Manage profiles</string>
-    <string name="home_switch_profile">Switch and connect</string>
+    <string name="home_switch_profile">Switch profile</string>
     <string name="home_connection_mode">Connection mode</string>
     <string name="home_mode_vpn">VPN</string>
     <string name="home_mode_proxy">Local proxy</string>

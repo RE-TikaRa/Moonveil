@@ -19,6 +19,7 @@ import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.runtime.CoreSessionStore
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.StartRequest
+import com.tikara.moonveil.core.settings.AppSettingsStore
 import com.tikara.moonveil.core.vpn.MoonveilVpnService
 import java.io.File
 import java.net.HttpURLConnection
@@ -76,6 +77,8 @@ class SubscriptionSmokeTest {
         val configs = ConfigRepository(app)
         val sessions = CoreSessionStore(app.moonveilDataStore)
         val previous = sessions.lastRequest.first()
+        val settings = AppSettingsStore(app.moonveilDataStore)
+        val mode = settings.settings.first().tunEnabled
         val resume = sessions.resumeRequest.first()
         val policy = PlatformNetworkPolicy(allowedApplications = setOf("com.android.shell"))
         val document = subscriptions.profiles.first().singleOrNull { it.source?.location == source.location }
@@ -128,6 +131,9 @@ class SubscriptionSmokeTest {
             if (previous != null) {
                 sessions.save(previous)
                 if (resume == null) sessions.stopped()
+            } else {
+                sessions.forget(saved.id)
+                settings.setTunEnabled(mode)
             }
         }
     }

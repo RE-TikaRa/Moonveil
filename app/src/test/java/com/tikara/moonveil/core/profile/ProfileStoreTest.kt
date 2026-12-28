@@ -112,6 +112,19 @@ class ProfileStoreTest {
     }
 
     @Test
+    fun choosingWhileStoppedChangesTheTileWithoutEnablingAutoStart() = runBlocking {
+        val sessions = CoreSessionStore(preferences)
+        sessions.save(StartRequest("first", true))
+        sessions.stopped()
+        sessions.choose("second")
+        val reopened = CoreSessionStore(preferences)
+        assertEquals(StartRequest("second", true), reopened.lastRequest.first())
+        assertNull(reopened.resumeRequest.first())
+        AppSettingsStore(preferences).setTunEnabled(false)
+        assertEquals(StartRequest("second", false), reopened.lastRequest.first())
+    }
+
+    @Test
     fun proxyLayoutRemembersTheGroupPerProfile() = runBlocking {
         val store = CoreSessionStore(preferences)
         val layout = ProxyLayout(3, ProxyOrder.Latency, true, "Main")
