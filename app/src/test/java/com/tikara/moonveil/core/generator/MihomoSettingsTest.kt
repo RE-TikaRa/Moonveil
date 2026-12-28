@@ -15,6 +15,33 @@ class MihomoSettingsTest {
     private val context = GenerationContext(File("."), controllerSecret = "local")
 
     @Test
+    fun androidKeepsSupportedListenersAndLeavesInvalidTypesForValidation() {
+        val raw = """{
+            "interface-name":"eth0","routing-mark":42,"tun":{"enable":true},
+            "listeners":[{"type":"tun"},{"type":"mixed","port":8123},{"type":"redir"},{"type":"tproxy"},{"type":"invalid"}]
+        }"""
+        val profile = prepareMihomo(JSONObject(raw), context, native = true)
+        assertFalse(profile.has("interface-name"))
+        assertFalse(profile.has("routing-mark"))
+        assertFalse(profile.has("tun"))
+        assertFalse(profile.has("mixed-port"))
+        val listeners = profile.getJSONArray("listeners")
+        assertEquals(2, listeners.length())
+        assertEquals(8123, listeners.getJSONObject(0).getInt("port"))
+        assertEquals("invalid", listeners.getJSONObject(1).getString("type"))
+    }
+
+    @Test
+    fun localProxyDefaultsApplyAfterRemovingPlatformListeners() {
+        val raw = """{"listeners":[{"type":"tun"},{"type":"redir"},{"type":"tproxy"}]}"""
+        val local = context.copy(tunEnabled = false)
+        assertEquals(7890, prepareMihomo(JSONObject(raw), local, native = true).getInt("mixed-port"))
+        assertFalse(prepareMihomo(JSONObject(raw), local.copy(tunEnabled = true), native = true).has("mixed-port"))
+        val disabled = local.copy(mihomo = mapOf("mixed-port" to "0"))
+        assertEquals(0, prepareMihomo(JSONObject(raw), disabled, native = true).getInt("mixed-port"))
+    }
+
+    @Test
     fun activeDnsReflectsOverridesAndHidesUrlCredentials() {
         val profile = JSONObject("""{"dns":{"enable":true,"enhanced-mode":"fake-ip"}}""")
         val result = prepareMihomo(profile, context.copy(mihomo = mapOf(

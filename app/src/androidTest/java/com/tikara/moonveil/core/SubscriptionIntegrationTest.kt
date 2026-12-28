@@ -187,6 +187,36 @@ class SubscriptionIntegrationTest {
     }
 
     @Test
+    fun desktopRoutingSettingsStayInTheSourceProfile() = runBlocking(Dispatchers.IO) {
+        val source = """
+            interface-name: eth0
+            routing-mark: 42
+            listeners:
+              - {type: tun, name: desktop}
+              - {type: redir, name: redirect, port: 7892}
+              - {type: tproxy, name: transparent, port: 7893}
+            rules: ['MATCH,DIRECT']
+        """.trimIndent()
+        val document = configs.saveNative(ConfigDocument(name = "Desktop", targetCore = CoreType.Mihomo), source, "import")
+        val pipeline = ConfigGenerationPipeline(app)
+        try {
+            val session = pipeline.generate(StartRequest(document.id, false), emptyMap())
+            val runtime = MihomoRuntime(app.cacheDir)
+            try {
+                runtime.start(session.configurationPath)
+                assertEquals(7890, session.localProxies.single().port)
+                assertTrue(session.clash().version().isNotBlank())
+                assertEquals(source, configs.raw(document))
+            } finally {
+                runtime.stop()
+                pipeline.release(session)
+            }
+        } finally {
+            configs.delete(document.id)
+        }
+    }
+
+    @Test
     fun groupChecksUseTheProfileUrlAndExpectedStatus() = runBlocking(Dispatchers.IO) {
         val host = InetAddress.getByName("127.0.0.1")
         ServerSocket(0, 4, host).use { server ->

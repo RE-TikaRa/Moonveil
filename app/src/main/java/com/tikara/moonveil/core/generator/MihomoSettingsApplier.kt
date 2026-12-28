@@ -23,8 +23,18 @@ internal fun JSONObject.dnsSummary(): DnsSummary? {
 }
 
 internal fun prepareMihomo(config: JSONObject, context: GenerationContext, native: Boolean = false): JSONObject = with(config) {
-    // Only explicit app settings may publish the controller.
+    // Android owns the VPN interface and selects the underlying network.
     remove("tun")
+    remove("interface-name")
+    remove("routing-mark")
+    optJSONArray("listeners")?.let { listeners ->
+        for (i in listeners.length() - 1 downTo 0) {
+            when (listeners.getJSONObject(i).optString("type")) {
+                "tun", "redir", "tproxy" -> listeners.remove(i)
+            }
+        }
+    }
+    // Only explicit app settings may publish the controller.
     remove("external-controller-unix")
     remove("external-controller-tls")
     remove("external-controller-pipe")
