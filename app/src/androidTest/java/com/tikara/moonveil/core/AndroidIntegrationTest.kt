@@ -143,6 +143,7 @@ class AndroidIntegrationTest {
             config.writeText("""
                 mixed-port: $mixed
                 external-controller: 127.0.0.1:$controller
+                profile: {store-selected: false}
                 proxy-groups:
                   - {name: Route, type: select, proxies: [DIRECT, REJECT]}
                 rules: ['MATCH,Route']
