@@ -274,6 +274,69 @@ class SubscriptionIntegrationTest {
     }
 
     @Test
+    fun mixedGroupsCheckEachProviderAndTheCurrentNestedExit() = runBlocking(Dispatchers.IO) {
+        ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).use { server ->
+            val raw = """
+                proxies:
+                  - {type: http, name: Node, server: 127.0.0.1, port: ${server.localPort}}
+                proxy-providers:
+                  first:
+                    type: inline
+                    payload: [{type: http, name: One, server: 127.0.0.1, port: ${server.localPort}}]
+                    health-check: {enable: false, url: http://example.invalid/first, expected-status: 204}
+                  second:
+                    type: inline
+                    payload: [{type: http, name: Two, server: 127.0.0.1, port: ${server.localPort}}]
+                    health-check: {enable: false, url: http://example.invalid/second, expected-status: 200}
+                proxy-groups:
+                  - {name: Nested, type: select, proxies: [Node]}
+                  - {name: Mixed, type: select, proxies: [Nested], use: [first, second]}
+                  - {name: All, type: select, include-all: true, url: http://example.invalid/all, expected-status: 204}
+                rules: ['MATCH,Mixed']
+            """.trimIndent()
+            val document = configs.saveNative(ConfigDocument(name = "Mixed", targetCore = CoreType.Mihomo), raw, "import")
+            val pipeline = ConfigGenerationPipeline(app)
+            val session = pipeline.generate(StartRequest(document.id, false), emptyMap())
+            val runtime = MihomoRuntime(app.cacheDir)
+            try {
+                runtime.start(session.configurationPath)
+                val controller = session.clash()
+                val groups = controller.proxyGroups().associateBy { it.name }
+                val mixed = groups.getValue("Mixed")
+                assertEquals(listOf("Nested", "One", "Two"), mixed.groupTargets)
+                assertEquals(listOf("Node", "One", "Two"), mixed.testable)
+                server.soTimeout = 10000
+                val response = launch {
+                    repeat(6) {
+                        server.accept().use { client ->
+                            client.soTimeout = 5000
+                            val input = client.getInputStream().bufferedReader()
+                            while (!input.readLine().isNullOrEmpty()) {}
+                            client.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n".encodeToByteArray())
+                            assertTrue(input.readLine().startsWith("HEAD /"))
+                            while (!input.readLine().isNullOrEmpty()) {}
+                            client.getOutputStream().write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".encodeToByteArray())
+                        }
+                    }
+                }
+                val results = controller.checkGroup(mixed)
+                assertTrue(results.getValue("Nested") > 0)
+                assertTrue(results.getValue("One") > 0)
+                assertEquals(-1L, results.getValue("Two"))
+                val all = controller.checkGroup(groups.getValue("All"))
+                assertEquals(setOf("Node", "One", "Two"), all.keys)
+                assertTrue(all.values.all { it > 0 })
+                assertEquals(-1L, controller.proxyGroups().single { it.name == "Mixed" }.delays["Two"])
+                response.join()
+            } finally {
+                runtime.stop()
+                pipeline.release(session)
+                configs.delete(document.id)
+            }
+        }
+    }
+
+    @Test
     fun freshProfilesLoadGeoAndBundledRulesWithoutDownloads() = runBlocking(Dispatchers.IO) {
         val pipeline = ConfigGenerationPipeline(app)
         for (dat in listOf(false, true)) {

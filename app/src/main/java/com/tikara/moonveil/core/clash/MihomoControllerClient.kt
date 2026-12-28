@@ -14,12 +14,15 @@ import com.tikara.moonveil.core.model.ProxyGroup
 import com.tikara.moonveil.core.model.RuleInfo
 import com.tikara.moonveil.core.model.ProviderInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.Proxy
+import java.util.concurrent.ConcurrentHashMap
 
 class MihomoControllerClient(
     private val baseUrl: String,
@@ -40,33 +43,44 @@ class MihomoControllerClient(
         return JSONObject(request("GET", "$path?timeout=5000&url=$url&expected=$expected")).getLong("delay")
     }
 
-    suspend fun checkGroup(group: ProxyGroup): Map<String, Long> {
+    suspend fun checkGroup(group: ProxyGroup): Map<String, Long> = coroutineScope {
         val check = healthChecks[group.name]
-        val encoded = Uri.encode(group.name)
-        // Mihomo creates a same-named provider for inline members. Its ten workers time each probe independently.
-        if (check != null && check.inlineCount == group.proxies.size && group.providers.isEmpty()) {
-            val batches = (check.inlineCount + 9L) / 10
-            request("GET", "/providers/proxies/$encoded/healthcheck", probeMillis = batches * check.timeoutMillis)
-            val delays = proxyGroups().first { it.name == group.name }.delays
-            return group.testable.associateWith { delays[it] ?: -1L }
+        val results = ConcurrentHashMap<String, Long>()
+        val pending = group.groupTargets.toMutableSet()
+        if (check != null) {
+            val providers = proxyProviders()
+            val tasks = check.providers.toMutableMap()
+            if (providers.optJSONObject(group.name)?.string("vehicleType") == "Compatible") {
+                tasks[group.name] = check.timeoutMillis
+            }
+            for ((name, timeout) in tasks) {
+                val provider = providers.getJSONObject(name)
+                val url = check.url ?: provider.string("testUrl") ?: continue
+                val members = provider.objects("proxies")
+                val targets = members.map { it.getString("name") }.filter { pending.remove(it) }
+                val urls = healthChecks.values.filter { name in it.providers }.mapNotNull { it.url }.toSet() +
+                    listOfNotNull(provider.string("testUrl"))
+                val batches = (members.size.toLong() * urls.size + 9) / 10
+                launch {
+                    val path = "/providers/proxies/${Uri.encode(name)}"
+                    request("GET", "$path/healthcheck", probeMillis = batches * timeout)
+                    val updated = JSONObject(request("GET", path)).objects("proxies").associateBy { it.getString("name") }
+                    for (tag in targets) results[tag] = updated[tag]?.lastDelay(url) ?: -1L
+                }
+            }
         }
-        val url = Uri.encode(group.testUrl ?: PROBE_URL)
-        val expected = Uri.encode(group.expectedStatus.orEmpty())
-        val timeout = check?.timeoutMillis ?: 5000
-        val path = "/group/$encoded/delay?timeout=$timeout&keep-fixed=true&url=$url&expected=$expected"
-        val result = try {
-            JSONObject(request("GET", path, probeMillis = timeout.toLong()))
-        } catch (error: ControllerError) {
-            if (error.status != 504) throw error
-            return group.testable.associateWith { -1L }
-        }
-        // The controller reports round-trip time even when the HTTP status did not match.
-        val history = if (group.expectedStatus != null && group.expectedStatus != "*") {
-            proxyGroups().first { it.name == group.name }.delays
-        } else null
-        return group.testable.associateWith { name ->
-            if (history != null) history[name] ?: -1L else result.optLong(name, -1L)
-        }
+        measureDelays(pending.toList(), { delay(it, group.providers[it], group) }) { tag, ms -> results[tag] = ms }
+        results
+    }
+
+    private suspend fun proxyProviders() =
+        JSONObject(request("GET", "/providers/proxies")).getJSONObject("providers")
+
+    private fun JSONObject.lastDelay(url: String): Long? {
+        val source = if (has("extra")) optJSONObject("extra")?.optJSONObject(url) else this
+        val history = source?.optJSONArray("history") ?: return null
+        val ms = history.optJSONObject(history.length() - 1)?.optLong("delay") ?: return null
+        return if (ms > 0) ms else -1L
     }
 
     suspend fun closeAll() {
@@ -95,7 +109,7 @@ class MihomoControllerClient(
         val missing = core == CoreType.Mihomo && proxies.keys().asSequence().any { name ->
             proxies.getJSONObject(name).optJSONArray("all")?.toStringList()?.any { !proxies.has(it) } == true
         }
-        val providers = if (missing) JSONObject(request("GET", "/providers/proxies")).getJSONObject("providers") else null
+        val providers = if (missing) proxyProviders() else null
         return withContext(Dispatchers.Default) { decodeProxyGroups(root, providers) }
     }
 
@@ -112,7 +126,7 @@ class MihomoControllerClient(
             }
         }
         val nodes = entries.filterValues {
-            !it.has("all") && it.optString("type") !in setOf("Direct", "Reject", "RejectDrop", "Compatible", "Pass")
+            !it.has("all") && it.optString("type") !in setOf("Direct", "Reject", "RejectDrop", "Compatible", "Pass", "PassRule")
         }.keys
         val titles = mutableMapOf<String, String>()
         val subtitles = nodes.associateWith { name ->
@@ -130,13 +144,13 @@ class MihomoControllerClient(
         }
         return entries.filterValues { it.has("all") }.map { (name, item) ->
             val proxies = item.optJSONArray("all")?.toStringList().orEmpty()
-            val testUrl = item.string("testUrl")
+            val check = healthChecks[name]
+            val testUrl = check?.url ?: item.string("testUrl")
             val testable = members(name, mutableSetOf())
             val delays = proxies.mapNotNull { tag ->
                 val proxy = entries[tag] ?: return@mapNotNull null
-                val extra = proxy.optJSONObject("extra")?.optJSONObject(testUrl ?: PROBE_URL)
-                val history = (extra ?: proxy).optJSONArray("history")
-                history?.optJSONObject(history.length() - 1)?.optLong("delay")?.let { tag to if (it > 0) it else -1L }
+                val providerUrl = owners[tag]?.let { providers?.optJSONObject(it)?.string("testUrl") }
+                proxy.lastDelay(check?.url ?: providerUrl ?: testUrl ?: PROBE_URL)?.let { tag to it }
             }.toMap()
             ProxyGroup(
                 name = name,
@@ -145,6 +159,7 @@ class MihomoControllerClient(
                 proxies = proxies,
                 delays = delays,
                 testable = testable,
+                groupTargets = if (check == null) testable else proxies.filter { it in nodes || entries[it]?.has("all") == true },
                 providers = testable.mapNotNull { tag -> owners[tag]?.let { tag to it } }.toMap(),
                 titles = titles,
                 subtitles = subtitles,

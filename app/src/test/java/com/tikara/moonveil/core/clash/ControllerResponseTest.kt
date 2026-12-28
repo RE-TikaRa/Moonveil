@@ -33,10 +33,10 @@ class ControllerResponseTest {
     fun latencyTargetsExpandGroupsWithoutTestingBuiltinsOrDuplicates() {
         controller(CoreType.Mihomo, "/proxies", """
             {"proxies":{
-              "DIRECT":{"type":"Direct"},"REJECT":{"type":"Reject"},
+              "DIRECT":{"type":"Direct"},"REJECT":{"type":"Reject"},"PASS-RULE":{"type":"PassRule"},
               "Alpha":{"type":"Shadowsocks","history":[{"delay":12}]},
               "Beta":{"type":"VLESS","history":[{"delay":0}]},
-              "Route":{"type":"Selector","all":["Alpha","Beta","DIRECT"]},
+              "Route":{"type":"Selector","all":["Alpha","Beta","DIRECT","PASS-RULE"]},
               "GLOBAL":{"type":"Selector","all":["Route","Alpha","REJECT","Loop"]},
               "Loop":{"type":"Selector","all":["GLOBAL"]}
             }}

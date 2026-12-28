@@ -1,6 +1,11 @@
 package com.tikara.moonveil.core.model
 
-data class GroupHealthCheck(val expectedStatus: String?, val timeoutMillis: Int, val inlineCount: Int)
+data class GroupHealthCheck(
+    val url: String?,
+    val expectedStatus: String?,
+    val timeoutMillis: Int,
+    val providers: Map<String, Int>,
+)
 
 data class ProxyGroup(
     val name: String,
@@ -9,6 +14,7 @@ data class ProxyGroup(
     val proxies: List<String>,
     val delays: Map<String, Long> = emptyMap(),
     val testable: List<String> = emptyList(),
+    val groupTargets: List<String> = testable,
     val hidden: Boolean = false,
     val providers: Map<String, String> = emptyMap(),
     val titles: Map<String, String> = emptyMap(),

@@ -141,7 +141,7 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
                         updatingProvider = state.updatingProvider, providerErrors = state.providerErrors,
                         tested = state.tested,
                         groups = result.groups.map { group ->
-                            group.copy(delays = group.delays + state.groups.find { it.name == group.name }?.delays.orEmpty())
+                            group.copy(delays = state.groups.find { it.name == group.name }?.delays.orEmpty() + group.delays)
                         })
                 }
             }
@@ -167,12 +167,14 @@ class MihomoRuntimeViewModel(private val libraries: File, private val sessions: 
                 fun record(proxy: String, delay: Long) {
                     if (RuntimeMonitor.status.value.session === session) current.update { state ->
                         state.copy(testing = state.testing - proxy, tested = state.tested + (proxy to delay),
-                            groups = state.groups.map { group ->
-                                if (proxy in group.proxies) group.copy(delays = group.delays + (proxy to delay)) else group
+                            groups = state.groups.map { item ->
+                                if (proxy in item.proxies && (group == null || item.name == group.name)) {
+                                    item.copy(delays = item.delays + (proxy to delay))
+                                } else item
                             })
                     }
                 }
-                if (group != null && session.coreType == CoreType.Mihomo && group.proxies.toSet() == targets.toSet()) {
+                if (group != null && session.coreType == CoreType.Mihomo) {
                     client.checkGroup(group).forEach { (name, ms) -> record(name, ms) }
                 } else {
                     measureDelays(targets, { client.delay(it, owners[it], group) }, ::record)

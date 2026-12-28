@@ -212,7 +212,7 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                     Text(label(group.name), style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f),
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (group.testable.isNotEmpty()) TextButton(onClick = { viewModel.testDelays(group.testable, group) },
+                    if (group.groupTargets.isNotEmpty()) TextButton(onClick = { viewModel.testDelays(group.groupTargets, group) },
                         enabled = state.testing.isEmpty()) { Text(stringResource(R.string.proxy_test_group)) }
                 }
                 val current = group.now
@@ -244,6 +244,10 @@ fun ProxyScreen(innerPadding: PaddingValues, onConnect: () -> Unit) {
                             val child = state.groups.firstOrNull { it.name == tag }?.now
                             if (child != null) Text(label(child), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelMedium)
+                            if (delay != null && tag in group.groupTargets) {
+                                Text(if (delay > 0) "$delay ms" else stringResource(R.string.proxy_unreachable),
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                     if (layout.columns == 1) {

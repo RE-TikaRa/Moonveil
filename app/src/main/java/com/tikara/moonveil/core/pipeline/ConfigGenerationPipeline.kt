@@ -292,12 +292,22 @@ class ConfigGenerationPipeline(context: Context) {
                     throw IllegalArgumentException("clash-for-android.ui-subtitle-pattern · ${error.description}")
                 }
             },
-            healthChecks = config.objects("proxy-groups").associate { group ->
-                group.getString("name") to GroupHealthCheck(group.string("expected-status"),
-                    group.optInt("timeout").takeIf { it > 0 } ?: 5000, group.optJSONArray("proxies")?.length() ?: 0)
-            },
+            healthChecks = healthChecks(config),
             providerIdentity = identity?.let { uri -> { repository.openFile(uri.toUri()).use { it.readBytes() } } })
         Artifact(session, context.resourceFiles)
+    }
+
+    private fun healthChecks(config: JSONObject): Map<String, GroupHealthCheck> {
+        fun JSONObject?.timeout() = this?.optInt("timeout")?.takeIf { it > 0 } ?: 5000
+        val providers = config.optJSONObject("proxy-providers") ?: JSONObject()
+        val timeouts = providers.keys().asSequence().sorted().associateWith {
+            providers.getJSONObject(it).optJSONObject("health-check").timeout()
+        }
+        return config.objects("proxy-groups").associate { group ->
+            val use = if (group.optBoolean("include-all") || group.optBoolean("include-all-providers")) timeouts
+                else group.values("use").associateWith { timeouts.getValue(it) }
+            group.getString("name") to GroupHealthCheck(group.string("url"), group.string("expected-status"), group.timeout(), use)
+        }
     }
 
     private fun installGeo(config: JSONObject, directory: File) {
