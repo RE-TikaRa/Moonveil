@@ -283,7 +283,7 @@ class ConfigGenerationPipeline(context: Context) {
         if (core == CoreType.SingBox && !context.tunEnabled && entries.all { it in tunnels }) {
             root.arrayAt("inbounds").put(JSONObject().put("type", "mixed").put("listen", "127.0.0.1").put("listen_port", 7890))
         }
-        if (settings.dnsEnabled || (context.tunEnabled && !root.has("dns"))) {
+        if (settings.dnsEnabled || (core != CoreType.Mihomo && context.tunEnabled && !root.has("dns"))) {
             val defaults = ConfigDocument(name = document.name, targetCore = core, dns = document.dns, platformPolicy = context.platformPolicy)
             val generator = CoreGeneratorFactory().create(core)
             generator.validate(defaults, context).requireValid()
@@ -298,7 +298,7 @@ class ConfigGenerationPipeline(context: Context) {
                 require(!root.has("outbounds") && !root.has("routing")) { "所选文件不是 Mihomo 配置" }
                 val geoIp = document.geoResources.firstOrNull { it.fileName in setOf("geoip.dat", "country.mmdb") }
                 root.put("geodata-mode", if (geoIp == null) root.optBoolean("geodata-mode") else geoIp.fileName == "geoip.dat")
-                prepareMihomo(root, context)
+                prepareMihomo(root, context, native = true)
             }
             CoreType.Xray -> prepareXray(root, context, tunName)
             CoreType.SingBox -> prepareSingBox(root, context, tunName)

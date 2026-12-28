@@ -5,18 +5,31 @@ import com.tikara.moonveil.core.config.values
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal fun prepareMihomo(config: JSONObject, context: GenerationContext): JSONObject = with(config) {
+internal fun prepareMihomo(config: JSONObject, context: GenerationContext, native: Boolean = false): JSONObject = with(config) {
     // Only explicit app settings may publish the controller.
     remove("tun")
     remove("external-controller-unix")
     remove("external-controller-tls")
     remove("external-controller-pipe")
     val options = context.mihomo
-    val builtIn = options["dns.enable"] == "false"
+    val dnsConfig = if (has("dns")) getJSONObject("dns") else null
+    val forceBuiltIn = options["dns.enable"] == "false"
+    val profileDns = dnsConfig?.takeIf { it.has("enable") }?.getBoolean("enable") == true
+    val builtIn = forceBuiltIn || (native && "dns.enable" !in options && !profileDns)
+    if (builtIn) {
+        put("dns", JSONObject().put("enable", true).put("enhanced-mode", "fake-ip").put("fake-ip-range", "28.0.0.0/8")
+            .put("nameserver", JSONArray(listOf("223.5.5.5", "119.29.29.29", "8.8.4.4", "1.0.0.1")))
+            .put("fake-ip-filter", JSONArray(listOf(
+                "+.stun.*.*", "+.stun.*.*.*", "+.stun.*.*.*.*", "+.stun.*.*.*.*.*",
+                "lens.l.google.com", "*.n.n.srv.nintendo.net", "+.stun.playstation.net",
+                "xbox.*.*.microsoft.com", "*.*.xboxlive.com", "*.msftncsi.com", "*.msftconnecttest.com",
+                "*.mcdn.bilivideo.cn", "WORKGROUP",
+            ))))
+    }
     put("external-controller", context.controllerAddress)
     put("secret", context.controllerSecret)
     for ((path, text) in options) {
-        if (builtIn && (path.startsWith("dns.") || path == "clash-for-android.append-system-dns")) continue
+        if (forceBuiltIn && (path.startsWith("dns.") || path == "clash-for-android.append-system-dns")) continue
         val keys = path.split('.')
         var parent = config
         for (key in keys.dropLast(1)) {
@@ -41,17 +54,8 @@ internal fun prepareMihomo(config: JSONObject, context: GenerationContext): JSON
         }
         require(tls.substringAfterLast(':') != getString("external-controller").substringAfterLast(':')) { "HTTP 与 TLS 控制器端口重复" }
     }
-    if (builtIn) {
-        put("dns", JSONObject().put("enable", true).put("enhanced-mode", "fake-ip").put("fake-ip-range", "28.0.0.0/8")
-            .put("nameserver", JSONArray(listOf("223.5.5.5", "119.29.29.29", "8.8.4.4", "1.0.0.1")))
-            .put("fake-ip-filter", JSONArray(listOf(
-                "+.stun.*.*", "+.stun.*.*.*", "+.stun.*.*.*.*", "+.stun.*.*.*.*.*",
-                "lens.l.google.com", "*.n.n.srv.nintendo.net", "+.stun.playstation.net",
-                "xbox.*.*.microsoft.com", "*.*.xboxlive.com", "*.msftncsi.com", "*.msftconnecttest.com",
-                "*.mcdn.bilivideo.cn", "WORKGROUP",
-            ))))
-    }
-    if (builtIn || optJSONObject("clash-for-android")?.optBoolean("append-system-dns") == true) {
+    val appendSystem = optJSONObject("clash-for-android")?.optBoolean("append-system-dns", builtIn) ?: builtIn
+    if (forceBuiltIn || appendSystem) {
         val dns = objectAt("dns")
         val servers = if (dns.has("nameserver")) dns.values("nameserver") else listOf("https://doh.pub/dns-query", "tls://223.5.5.5:853")
         if ("system://" !in servers) dns.put("nameserver", JSONArray(servers + "system://"))

@@ -15,6 +15,27 @@ class MihomoSettingsTest {
     private val context = GenerationContext(File("."), controllerSecret = "local")
 
     @Test
+    fun nativeProfilesWithoutEnabledDnsUseTheAndroidResolversInBothModes() {
+        for (tun in listOf(false, true)) {
+            val mode = context.copy(tunEnabled = tun)
+            for (raw in listOf("{}", """{"dns":{}}""", """{"dns":{"enable":false}}""")) {
+                val dns = prepareMihomo(JSONObject(raw), mode, native = true).getJSONObject("dns")
+                assertTrue(dns.getBoolean("enable"))
+                assertEquals("fake-ip", dns.getString("enhanced-mode"))
+                assertEquals(listOf("223.5.5.5", "119.29.29.29", "8.8.4.4", "1.0.0.1", "system://"), dns.values("nameserver"))
+            }
+            val custom = mode.copy(mihomo = mapOf("dns.nameserver" to "127.0.0.1", "clash-for-android.append-system-dns" to "false"))
+            val partial = prepareMihomo(JSONObject(), custom, native = true).getJSONObject("dns")
+            assertEquals(listOf("127.0.0.1"), partial.values("nameserver"))
+            val profile = JSONObject("""{"dns":{"enable":false,"nameserver":["127.0.0.1"]}}""")
+            val forced = mode.copy(mihomo = mapOf("dns.enable" to "true"))
+            val dns = prepareMihomo(profile, forced, native = true).getJSONObject("dns")
+            assertEquals(listOf("127.0.0.1"), dns.values("nameserver"))
+            assertTrue(runCatching { prepareMihomo(JSONObject("""{"dns":{"enable":"invalid"}}"""), mode, native = true) }.isFailure)
+        }
+    }
+
+    @Test
     fun partialOverridesPreserveOtherFieldsAndExplicitEmptyListsClear() {
         val config = JSONObject("""{
             "external-controller":"0.0.0.0:9000","external-controller-tls":":9001","secret":"remote",
