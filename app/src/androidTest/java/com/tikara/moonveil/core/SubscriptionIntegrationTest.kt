@@ -274,6 +274,41 @@ class SubscriptionIntegrationTest {
     }
 
     @Test
+    fun freshProfilesLoadGeoAndBundledRulesWithoutDownloads() = runBlocking(Dispatchers.IO) {
+        val pipeline = ConfigGenerationPipeline(app)
+        for (dat in listOf(false, true)) {
+            val raw = """
+                geodata-mode: $dat
+                geox-url: {geoip: &offline 'http://127.0.0.1:1/', mmdb: *offline, asn: *offline, geosite: *offline}
+                rule-providers:
+                  local: {type: http, url: *offline, format: mrs, behavior: domain, path-in-bundle: geo/geosite/cn.mrs}
+                rules: ['RULE-SET,local,REJECT', 'GEOSITE,cn,DIRECT', 'GEOIP,CN,DIRECT', 'IP-ASN,13335,DIRECT', 'MATCH,DIRECT']
+            """.trimIndent()
+            val document = configs.saveNative(ConfigDocument(name = "Geo", targetCore = CoreType.Mihomo), raw, "import")
+            try {
+                pipeline.validateNative(document, raw)
+                val session = pipeline.generate(StartRequest(document.id, false), emptyMap())
+                val runtime = MihomoRuntime(app.cacheDir)
+                try {
+                    val directory = File(session.configurationPath).parentFile
+                    for (file in listOf(if (dat) "geoip.dat" else "geoip.metadb", "ASN.mmdb", "geosite.dat", "BundleMRS.7z")) {
+                        assertTrue(file, File(directory, file).length() > 0)
+                    }
+                    runtime.start(session.configurationPath)
+                    assertTrue(session.clash().providers().any { it.name == "local" && it.type == "rules" })
+                    assertTrue(configs.providerDirectory(document.id).listFiles().orEmpty().single().length() > 0)
+                    assertEquals(raw, configs.raw(document))
+                } finally {
+                    runtime.stop()
+                    pipeline.release(session)
+                }
+            } finally {
+                configs.delete(document.id)
+            }
+        }
+    }
+
+    @Test
     fun remoteProvidersSurviveAnOfflineStartAndReload() = runBlocking(Dispatchers.IO) {
         val source = files.newFile()
         val (identity, recipient) = Age.generateKeyPair(false)

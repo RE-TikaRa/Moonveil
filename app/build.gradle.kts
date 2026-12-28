@@ -29,7 +29,14 @@ val prepareLibbox = tasks.register<Exec>("prepareLibbox") {
     commandLine("pwsh", "-File", rootProject.file("scripts/build-libbox.ps1"))
 }
 
-tasks.named("preBuild").configure { dependsOn(prepareCores, prepareLibbox) }
+val geoAssets = layout.buildDirectory.dir("generated/geoAssets")
+val prepareGeo = tasks.register<Exec>("prepareGeo") {
+    inputs.files(rootProject.file("gradle/geo.properties"), rootProject.file("scripts/build-geo.ps1"))
+    outputs.dir(geoAssets)
+    commandLine("pwsh", "-File", rootProject.file("scripts/build-geo.ps1"), geoAssets.get().asFile)
+}
+
+tasks.named("preBuild").configure { dependsOn(prepareCores, prepareLibbox, prepareGeo) }
 
 if (hostChecks) {
     android.sourceSets.named("test") { kotlin.directories.add("src/hostTest/kotlin") }
@@ -95,6 +102,7 @@ android {
         compose = true
     }
 
+    sourceSets["main"].assets.directories.add(geoAssets.get().asFile.path)
     sourceSets["main"].jniLibs.directories.apply {
         clear()
         add("native")

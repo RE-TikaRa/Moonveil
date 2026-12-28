@@ -12,6 +12,8 @@ Moonveil 是面向 Android 12 及以上的 arm64 和 x86_64 设备的多核心�
 
 Clash 配置和 VMess、Shadowsocks 节点订阅都选 **Mihomo**。节点列表支持明文和 Base64，每行一条链接。导入纯节点列表后，默认通过所选节点转发流量。Xray 和 sing-box 读取各自的原生 JSON 配置。
 
+Mihomo 随包提供 GeoIP、GeoSite、ASN 和 BundleMRS。首次离线启动时，核心可读取本地数据库，并按 `path-in-bundle` 提取规则。配置关联的文件、绑定的资源和手动导入的数据库优先于内置数据。
+
 订阅名称留空时使用来源域名。高级选项可设置更新周期和请求方式。添加两条以上的远程订阅后，可在「配置 → 订阅」中选择「全部更新」。某条更新失败时保留上次可用的配置，其他订阅继续更新。
 
 首次启动 VPN 需由系统授权。本地代理模式使用配置中的监听端口。各核心能表达的节点、路由和控制能力见[映射表](docs/design/core-generators.md)。部分支持的功能需要确认语义差异，无法表达的设置会阻止生成。
@@ -26,7 +28,7 @@ Clash 配置和 VMess、Shadowsocks 节点订阅都选 **Mihomo**。节点列表
 .\gradlew.bat testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
 ```
 
-[应用构建配置](app/build.gradle.kts)在 `preBuild` 中准备原生组件。首次构建需要下载上游源码、Go 模块和 libbox。原生构建产物位于 `app/native/<ABI>`，libbox 位于 `app/libs`。软件包名为 `com.tikara.moonveil`。
+[应用构建配置](app/build.gradle.kts)在 `preBuild` 中准备原生组件和[离线数据](gradle/geo.properties)。首次构建需要下载上游源码、Go 模块、libbox 和 MetaCubeX 数据文件。原生构建产物位于 `app/native/<ABI>`，libbox 位于 `app/libs`。软件包名为 `com.tikara.moonveil`。
 
 | 组件 | Android 接入 |
 | --- | --- |

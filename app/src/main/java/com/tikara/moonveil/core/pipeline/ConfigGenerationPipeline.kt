@@ -261,6 +261,8 @@ class ConfigGenerationPipeline(context: Context) {
             File(directory, "config.${core.configExtension}").apply { writeText(config.nativeText(core)) }
         }
         report.stage = "nativeCheck"
+        val config = JSONObject(file.readText())
+        if (core == CoreType.Mihomo && !exporting) installGeo(config, directory)
         nativeValidator.validate(core, file)
         report.stage = "session"
         val labels = buildMap {
@@ -269,7 +271,6 @@ class ConfigGenerationPipeline(context: Context) {
                 com.tikara.moonveil.core.generator.compileRoutes(document.routeRules).forEach { put(it.id, it.name) }
             }
         }
-        val config = JSONObject(file.readText())
         if (raw != null && core == CoreType.Mihomo) {
             report.stage = "providers"
             val count = prepareProviders(config, document, directory, context.runtime)
@@ -297,6 +298,27 @@ class ConfigGenerationPipeline(context: Context) {
             },
             providerIdentity = identity?.let { uri -> { repository.openFile(uri.toUri()).use { it.readBytes() } } })
         Artifact(session, context.resourceFiles)
+    }
+
+    private fun installGeo(config: JSONObject, directory: File) {
+        val existing = directory.listFiles().orEmpty().map { it.name.lowercase() }.toSet()
+        fun install(asset: String, name: String = asset) {
+            if (name.lowercase() in existing) return
+            app.assets.open("geo/$asset").use { input ->
+                File(directory, name).outputStream().use { output -> input.copyTo(output, 65536) }
+            }
+        }
+        if (config.optBoolean("geodata-mode")) {
+            install("geoip.dat")
+        } else if ("country.mmdb" !in existing && "geoip.db" !in existing) {
+            install("geoip.metadb")
+        }
+        install("geosite.dat")
+        install("GeoLite2-ASN.mmdb", "ASN.mmdb")
+        val rules = config.optJSONObject("rule-providers")
+        if (rules != null && rules.keys().asSequence().any { rules.getJSONObject(it).string("path-in-bundle") != null }) {
+            install("BundleMRS.7z")
+        }
     }
 
     // Validate the original paths before binding remote providers to app-owned cache files.

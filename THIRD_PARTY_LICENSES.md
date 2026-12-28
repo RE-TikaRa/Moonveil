@@ -12,6 +12,7 @@ Moonveil 原创代码和项目素材（另有说明的内容除外）使用 Apac
 | Gradle Wrapper | Apache-2.0 | [Gradle](https://github.com/gradle/gradle) |
 | JUnit 4 | EPL-1.0 | [JUnit 4](https://github.com/junit-team/junit4) |
 | Mihomo Android core | GPL-3.0 | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) |
+| GeoIP、GeoSite、ASN、BundleMRS | 生成工具 GPL-3.0，数据遵循各上游许可 | [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) · [MaxMind GeoLite2](https://www.maxmind.com/) |
 | Xray-core | MPL-2.0 | [XTLS/Xray-core](https://github.com/XTLS/Xray-core) |
 | sing-box / libbox | GPL-3.0 | [SagerNet/sing-box](https://github.com/SagerNet/sing-box) · [libbox-android](https://github.com/singbox-libbox/libbox-android) |
 | QuickJS-NG | MIT | [quickjs-ng/quickjs](https://github.com/quickjs-ng/quickjs) |
