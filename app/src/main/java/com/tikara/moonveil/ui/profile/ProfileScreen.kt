@@ -344,6 +344,13 @@ internal fun AddProfileSheet(
             Text(stringResource(if (existing == null) R.string.profile_dialog_title else R.string.edit_source),
                 style = MaterialTheme.typography.titleLarge)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (existing == null && sourceType == ProfileSourceType.Url) {
+                    SubscriptionImport { profile ->
+                        sourceValue = requireNotNull(profile.source).location
+                        coreType = profile.targetCore
+                        if (name.isBlank()) name = profile.name
+                    }
+                }
                 if (sourceType == ProfileSourceType.File) {
                     OutlinedButton(onClick = {
                         filePicker.launch(arrayOf("application/yaml", "application/json", "text/yaml", "text/plain"))

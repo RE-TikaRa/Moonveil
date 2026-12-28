@@ -334,6 +334,9 @@
     <string name="wg_mtu">MTU</string>
     <string name="wg_keepalive">保活间隔（秒）</string>
     <string name="ech_config">ECH 配置（Base64）</string>
+    <string name="qr_camera">拍摄二维码</string>
+    <string name="qr_image">从图片识别</string>
+    <string name="qr_invalid">未能读取有效的订阅地址，请检查二维码或来源应用。</string>
     <string name="share_qr">订阅二维码</string>
     <string name="qr_too_long">链接过长，无法生成二维码。</string>
     <string name="user_agent">User-Agent</string>

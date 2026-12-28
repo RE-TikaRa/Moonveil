@@ -1,5 +1,8 @@
 package com.tikara.moonveil.core
 
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigRepository
@@ -9,6 +12,9 @@ import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
 import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.runtime.StartRequest
+import com.tikara.moonveil.ui.profile.decodeCode
+import com.tikara.moonveil.ui.profile.subscription
+import com.tikara.moonveil.ui.profile.subscriptionCode
 import java.io.File
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +31,28 @@ class SubscriptionIntegrationTest {
     private val subscriptions = ProfileRepository(app)
     private val configs = ConfigRepository(app)
     @get:Rule val files = TemporaryFolder(app.cacheDir)
+
+    @Test
+    fun subscriptionImagesAndExternalSourcesKeepTheOriginalUrl() {
+        val url = "https://example.org/config?x=a+b&v=a%26b"
+        val matrix = subscriptionCode("组 A", url, "sing-box")
+        val pixels = IntArray(matrix.width * matrix.height) {
+            if (matrix[it % matrix.width, it / matrix.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        }
+        val file = files.newFile("code.png")
+        file.outputStream().use {
+            Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+                .compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        val profile = requireNotNull(app.decodeCode(Uri.fromFile(file)))
+        assertEquals("组 A", profile.name)
+        assertEquals(url, profile.source?.location)
+        assertEquals(CoreType.SingBox, profile.targetCore)
+        assertEquals("External", url.toUri().subscription("External")?.name)
+        assertTrue("file:///tmp/demo".toUri().subscription() == null)
+        assertTrue("clash://install-config?src=file:///demo".toUri().subscription() == null)
+        assertTrue("clash://install-config?url=https://example.org&core=bad".toUri().subscription() == null)
+    }
 
     @Test
     fun nodeSubscriptionsPreserveTransportAndRejectPartialImports() = runBlocking(Dispatchers.IO) {

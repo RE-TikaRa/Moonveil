@@ -1,0 +1,136 @@
+package com.tikara.moonveil.ui.profile
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.core.net.toUri
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import com.tikara.moonveil.R
+import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.config.ConfigSource
+import com.tikara.moonveil.core.model.CoreType
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val PROVIDE_URL = "com.github.metacubex.clash.action.PROVIDE_URL"
+
+internal fun Uri.subscription(name: String? = null): ConfigDocument? {
+    val link = scheme in setOf("clash", "clashmeta") && host == "install-config"
+    val url = if (link) getQueryParameter("url") ?: getQueryParameter("src") ?: return null else toString()
+    val address = url.toUri()
+    if (address.scheme !in setOf("https", "http") || address.host.isNullOrBlank()) return null
+    val title = if (link) getQueryParameter("name") else name
+    val type = if (link) getQueryParameter("core") else null
+    val core = if (type == null) CoreType.Mihomo else CoreType.entries.find { it.directoryName == type } ?: return null
+    return ConfigDocument(name = title?.takeIf(String::isNotBlank) ?: address.host.orEmpty(),
+        targetCore = core, source = ConfigSource(url))
+}
+
+internal fun Context.decodeCode(uri: Uri): ConfigDocument? {
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val size = maxOf(info.size.width, info.size.height)
+        if (size > 2048) decoder.setTargetSampleSize((size + 2047) / 2048)
+    }
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
+    return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text.trim().toUri().subscription()
+}
+
+@Composable
+internal fun SubscriptionImport(onResult: (ConfigDocument) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var picture by rememberSaveable { mutableStateOf<File?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    var invalid by rememberSaveable { mutableStateOf(false) }
+
+    fun accept(document: ConfigDocument?) {
+        invalid = document == null
+        if (document != null) onResult(document)
+    }
+
+    fun read(uri: Uri, temporary: File? = null) {
+        reading = true
+        invalid = false
+        scope.launch {
+            try {
+                accept(withContext(Dispatchers.IO) { context.decodeCode(uri) })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                invalid = true
+            } finally {
+                temporary?.delete()
+                reading = false
+            }
+        }
+    }
+
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        picture?.let { file -> if (taken) read(Uri.fromFile(file), file) else file.delete() }
+        picture = null
+    }
+    val image = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) read(uri)
+    }
+    val provider = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            accept(result.data?.data?.subscription(result.data?.getStringExtra("name")))
+        }
+    }
+    val pm = context.packageManager
+    val camera = remember(pm) { Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(pm) != null }
+    val providers = remember(pm) { pm.queryIntentActivities(Intent(PROVIDE_URL), 0).filter { it.activityInfo.exported } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (camera) TextButton(enabled = !reading, onClick = {
+            val directory = File(context.cacheDir, "qr").apply { mkdirs() }
+            try {
+                val file = File.createTempFile("capture-", ".jpg", directory)
+                picture = file
+                photo.launch(FileProvider.getUriForFile(context, "${context.packageName}.qr", file))
+            } catch (_: Exception) {
+                picture?.delete()
+                picture = null
+                invalid = true
+            }
+        }) { Text(stringResource(R.string.qr_camera)) }
+        TextButton(enabled = !reading, onClick = { image.launch(arrayOf("image/*")) }) {
+            Text(stringResource(R.string.qr_image))
+        }
+        for (entry in providers) TextButton(enabled = !reading, onClick = {
+            provider.launch(Intent(PROVIDE_URL).setClassName(entry.activityInfo.packageName, entry.activityInfo.name))
+        }) { Text(entry.loadLabel(pm).toString()) }
+    }
+    if (reading) LinearProgressIndicator()
+    if (invalid) Text(stringResource(R.string.qr_invalid), color = MaterialTheme.colorScheme.error)
+}

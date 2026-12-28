@@ -60,11 +60,10 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.window.core.layout.WindowSizeClass
-import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.config.ConfigDocument
-import com.tikara.moonveil.core.config.ConfigSource
+import com.tikara.moonveil.ui.profile.subscription
 import com.tikara.moonveil.core.runtime.CoreSessionViewModel
 import com.tikara.moonveil.core.vpn.MoonveilVpnService
 import com.tikara.moonveil.ui.theme.MoonveilTheme
@@ -164,17 +163,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         val data = intent.data ?: return
-        if (data.scheme != "clash" && data.scheme != "clashmeta") return
-        if (data.host != "install-config") return
-        val url = data.getQueryParameter("url") ?: data.getQueryParameter("src") ?: return
-        val address = url.toUri()
-        if (address.scheme !in setOf("http", "https") || address.host.isNullOrBlank()) return
-        val title = data.getQueryParameter("name")?.takeIf { it.isNotBlank() } ?: address.host.orEmpty()
-        val core = data.getQueryParameter("core")?.let { value ->
-            CoreType.entries.find { it.directoryName == value } ?: return
-        } ?: CoreType.Mihomo
+        if (data.scheme !in setOf("clash", "clashmeta")) return
+        val profile = data.subscription() ?: return
         action = null
-        subscription = ConfigDocument(name = title, targetCore = core, source = ConfigSource(url))
+        subscription = profile
     }
 }
 private const val ACTION_PROXY = "com.tikara.moonveil.action.PROXY"
