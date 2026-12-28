@@ -332,6 +332,13 @@
     <string name="handler_count">Inbounds %1$d · Outbounds %2$d</string>
     <string name="close_all">Close all connections</string>
     <string name="logs_export">Export filtered logs</string>
+    <string name="log_capture">Start recording</string>
+    <string name="log_stop_capture">Stop recording</string>
+    <string name="log_history">Recordings · %1$d</string>
+    <string name="log_delete_all">Delete all recordings</string>
+    <string name="log_live">Live logs</string>
+    <string name="log_confirm_delete">Delete the selected recordings?</string>
+    <string name="log_confirm_clear">Clear the live log?</string>
     <string name="logs_clear">Clear logs</string>
     <string name="logs_restart">Restart logger</string>
     <string name="wg_private">WireGuard private key</string>

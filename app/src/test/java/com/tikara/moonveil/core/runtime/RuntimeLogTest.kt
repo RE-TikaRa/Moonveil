@@ -2,9 +2,31 @@ package com.tikara.moonveil.core.runtime
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class RuntimeLogTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test
+    fun recordingsOnlyContainRedactedEventsWithinTheCaptureWindow() {
+        RuntimeLog.append("info", "before")
+        RuntimeLog.startRecording(temp.root)
+        try {
+            RuntimeLog.append("info", "fetch https://example.org/private")
+            RuntimeLog.append("warning", "password=secret")
+            assertEquals(emptyList<java.io.File>(), RuntimeLog.recordings(temp.root))
+        } finally {
+            RuntimeLog.stopRecording()
+        }
+        RuntimeLog.append("info", "after")
+        val file = RuntimeLog.recordings(temp.root).single()
+        assertFalse(file.readText().contains("private"))
+        assertFalse(file.readText().contains("secret"))
+        assertEquals(listOf("fetch [URL]", "password=[…]"), RuntimeLog.read(file).map { it.message })
+    }
+
     @Test
     fun knownSecretFieldsAndIdentityTextAreMaskedBeforeExport() {
         val raw = """

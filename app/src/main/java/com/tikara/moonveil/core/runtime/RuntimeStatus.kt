@@ -76,6 +76,34 @@ object RuntimeLog {
         .replace(privatePath, "[路径]")
         .replace(identifier, "[ID]")
 
+    private val capture = MutableStateFlow<File?>(null)
+    val recording = capture.asStateFlow()
+
+    @Synchronized
+    fun startRecording(cache: File) {
+        if (capture.value != null) return
+        val directory = File(cache, "logs").apply { mkdirs() }
+        capture.value = File.createTempFile("capture-", ".jsonl", directory)
+    }
+
+    @Synchronized
+    fun stopRecording() {
+        capture.value = null
+    }
+
+    fun recordings(cache: File) = File(cache, "logs").listFiles().orEmpty()
+        .filter { it.isFile && it.extension == "jsonl" && it != capture.value }
+        .sortedByDescending { it.lastModified() }
+
+    fun read(file: File): List<LogEntry> = file.useLines { lines ->
+        lines.mapNotNull { line ->
+            runCatching {
+                val item = JSONObject(line)
+                LogEntry(item.getString("level"), redact(item.getString("message")), item.getLong("time"))
+            }.getOrNull()
+        }.toList()
+    }
+
     @Synchronized
     fun open(directory: File) {
         if (journal != null) return
@@ -83,15 +111,7 @@ object RuntimeLog {
         journal = file
         if (!file.isFile) return
         try {
-            val saved = file.useLines { lines ->
-                lines.mapNotNull { line ->
-                    runCatching {
-                        val item = JSONObject(line)
-                        LogEntry(item.getString("level"), redact(item.getString("message")), item.getLong("time"))
-                    }.getOrNull()
-                }.toList()
-            }
-            history.value = (saved + history.value).takeLast(MAX_ENTRIES)
+            history.value = (read(file) + history.value).takeLast(MAX_ENTRIES)
         } catch (error: java.io.IOException) {
             android.util.Log.w("Moonveil", "Log journal unavailable", error)
         }
@@ -101,6 +121,15 @@ object RuntimeLog {
     fun append(level: String, message: String) {
         val entry = LogEntry(level.lowercase(), redact(message))
         history.value = (history.value + entry).takeLast(MAX_ENTRIES)
+        capture.value?.let { output ->
+            try {
+                output.appendText(serialize(entry))
+            } catch (error: java.io.IOException) {
+                stopRecording()
+                val failure = LogEntry("error", redact(error.message.orEmpty()))
+                history.value = (history.value + failure).takeLast(MAX_ENTRIES)
+            }
+        }
         val file = journal ?: return
         try {
             if (file.length() > 1024 * 1024) {
@@ -123,7 +152,7 @@ object RuntimeLog {
 
     @Synchronized
     fun clear() {
-        journal?.delete()
+        journal?.takeIf(File::exists)?.let { if (!it.delete()) throw java.io.IOException("无法清空运行日志") }
         history.value = emptyList()
     }
 }

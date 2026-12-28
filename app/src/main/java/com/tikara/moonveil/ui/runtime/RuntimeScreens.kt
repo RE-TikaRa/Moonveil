@@ -3,7 +3,14 @@ package com.tikara.moonveil.ui.runtime
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -231,6 +238,7 @@ internal fun ConnectionInfo.conditions(document: ConfigDocument) = buildList {
     if (network in setOf("tcp", "udp")) add(RouteCondition.Network(network))
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LogsScreen(innerPadding: PaddingValues) {
     val context = LocalContext.current
@@ -242,7 +250,26 @@ fun LogsScreen(innerPadding: PaddingValues) {
     var query by rememberSaveable { mutableStateOf("") }
     var level by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    val visible = logs.asReversed().filter {
+    val recording by RuntimeLog.recording.collectAsStateWithLifecycle()
+    var archive by rememberSaveable { mutableStateOf<String?>(null) }
+    var showArchives by rememberSaveable { mutableStateOf(false) }
+    var captures by remember { mutableStateOf<List<java.io.File>>(emptyList()) }
+    var saved by remember { mutableStateOf<List<LogEntry>>(emptyList()) }
+    var delete by remember { mutableStateOf<List<java.io.File>?>(null) }
+    fun refresh() {
+        scope.launch { captures = withContext(Dispatchers.IO) { RuntimeLog.recordings(context.cacheDir) } }
+    }
+    LaunchedEffect(recording) { refresh() }
+    LaunchedEffect(archive, captures) {
+        saved = emptyList()
+        val file = captures.find { it.name == archive } ?: return@LaunchedEffect
+        try {
+            saved = withContext(Dispatchers.IO) { RuntimeLog.read(file) }
+        } catch (failure: java.io.IOException) {
+            error = RuntimeLog.redact(failure.message.orEmpty())
+        }
+    }
+    val visible = (if (archive == null) logs else saved).asReversed().filter {
         (level.isEmpty() || it.level == level) && (it.message.contains(query, true) || it.level.contains(query, true))
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -258,8 +285,75 @@ fun LogsScreen(innerPadding: PaddingValues) {
             }.onFailure { error = it.message }
         }
     }
+    delete?.let { files ->
+        val cancel = remember { FocusRequester() }
+        ModalBottomSheet(onDismissRequest = { delete = null }) {
+            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(if (files.isEmpty()) R.string.log_confirm_clear else R.string.log_confirm_delete),
+                    style = MaterialTheme.typography.titleLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { delete = null }, modifier = Modifier.focusRequester(cancel)) {
+                        Text(stringResource(R.string.profile_cancel))
+                    }
+                    Button(colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError), onClick = {
+                        delete = null
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    if (files.isEmpty()) RuntimeLog.clear()
+                                    for (file in files) if (!file.delete()) throw java.io.IOException("无法删除录制文件")
+                                }
+                            } catch (failure: java.io.IOException) {
+                                error = RuntimeLog.redact(failure.message.orEmpty())
+                            } finally {
+                                if (files.any { it.name == archive }) archive = null
+                                refresh()
+                            }
+                        }
+                    }) { Text(stringResource(R.string.profile_delete)) }
+                }
+                LaunchedEffect(Unit) { cancel.requestFocus() }
+            }
+        }
+    }
     RuntimeHeader(title = stringResource(R.string.logs_title), innerPadding = innerPadding, error = error, onRefresh = null) {
         item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (archive == null) TextButton(enabled = recording != null || status.session != null, onClick = {
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                if (recording == null) RuntimeLog.startRecording(context.cacheDir)
+                                else RuntimeLog.stopRecording()
+                            }
+                        } catch (failure: java.io.IOException) {
+                            error = RuntimeLog.redact(failure.message.orEmpty())
+                        }
+                    }
+                }) { Text(stringResource(if (recording == null) R.string.log_capture else R.string.log_stop_capture)) }
+                if (captures.isNotEmpty()) TextButton(onClick = { showArchives = !showArchives }) {
+                    Text(stringResource(R.string.log_history, captures.size))
+                }
+                if (archive != null) TextButton(onClick = { archive = null; showArchives = false }) {
+                    Text(stringResource(R.string.log_live))
+                }
+            }
+            captures.find { it.name == archive }?.let { file ->
+                Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified())))
+            }
+            if (showArchives && captures.isNotEmpty()) {
+                TextButton(onClick = { delete = captures }) { Text(stringResource(R.string.log_delete_all)) }
+                for (file in captures) {
+                    ListItem(
+                        modifier = Modifier.clickable { archive = file.name; showArchives = false },
+                        supportingContent = { Text(Formatter.formatShortFileSize(context, file.length())) },
+                        trailingContent = {
+                            TextButton(onClick = { delete = listOf(file) }) { Text(stringResource(R.string.profile_delete)) }
+                        },
+                    ) { Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))) }
+                }
+            }
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.logs_search)) }, singleLine = true)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -271,7 +365,7 @@ fun LogsScreen(innerPadding: PaddingValues) {
                 TextButton(onClick = { export.launch("moonveil.log") }, enabled = visible.isNotEmpty()) {
                     Text(stringResource(R.string.logs_export))
                 }
-                TextButton(onClick = { scope.launch(Dispatchers.IO) { RuntimeLog.clear() } }) { Text(stringResource(R.string.logs_clear)) }
+                if (archive == null) TextButton(onClick = { delete = emptyList() }) { Text(stringResource(R.string.logs_clear)) }
                 if (status.session?.coreType == CoreType.Xray) {
                     TextButton(onClick = viewModel::restartLogger) { Text(stringResource(R.string.logs_restart)) }
                 }

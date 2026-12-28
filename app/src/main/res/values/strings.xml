@@ -332,6 +332,13 @@
     <string name="handler_count">入站 %1$d · 出站 %2$d</string>
     <string name="close_all">关闭全部连接</string>
     <string name="logs_export">导出筛选结果</string>
+    <string name="log_capture">开始录制</string>
+    <string name="log_stop_capture">停止录制</string>
+    <string name="log_history">录制记录 · %1$d</string>
+    <string name="log_delete_all">删除全部录制文件</string>
+    <string name="log_live">返回实时日志</string>
+    <string name="log_confirm_delete">删除选中的录制文件？</string>
+    <string name="log_confirm_clear">清空运行日志？</string>
     <string name="logs_clear">清空日志</string>
     <string name="logs_restart">重启日志服务</string>
     <string name="wg_private">WireGuard 私钥</string>
