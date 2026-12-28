@@ -1,5 +1,7 @@
 package com.tikara.moonveil.core.diagnostics
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.net.Uri
 import com.tikara.moonveil.core.config.ConfigRepository
@@ -10,12 +12,30 @@ import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.settings.AppSettingsStore
 import com.tikara.moonveil.BuildConfig
 import com.tikara.moonveil.core.model.CoreState
+import com.tikara.moonveil.core.model.CoreType
+import java.io.File
 import com.tikara.moonveil.core.resource.ResourceRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal data class StartupHealth(val missing: List<String>, val crashTime: Long?, val reason: Int?) {
+    val hasIssue get() = missing.isNotEmpty() || crashTime != null
+}
+
+internal fun Context.startupHealth(): StartupHealth {
+    val folder = File(applicationInfo.nativeLibraryDir)
+    val binaries = CoreType.entries.mapNotNull { it.executableName } +
+        listOf("libmoonveil_core.so", "libmoonveil_jni.so", "libmoonveil_runtime.so", "libbox.so")
+    val missing = binaries.filterNot { File(folder, it).canExecute() && File(folder, it).length() > 0 }
+    val last = getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(packageName, 0, 1)
+        .firstOrNull { it.processName == packageName && it.reason in setOf(
+            ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR,
+        ) }
+    return StartupHealth(missing, last?.timestamp, last?.reason)
+}
 
 class DiagnosticsRepository(
     context: Context,
@@ -25,6 +45,7 @@ class DiagnosticsRepository(
     private val settingsStore = AppSettingsStore(appContext.moonveilDataStore)
 
     suspend fun collect(): String = withContext(Dispatchers.IO) {
+        val health = appContext.startupHealth()
         val library = configRepository.library.first()
         val documents = library.documents
         val settings = settingsStore.settings.first()
@@ -34,6 +55,9 @@ class DiagnosticsRepository(
         val network = appContext.getSystemService(android.net.ConnectivityManager::class.java)
         val link = network.getLinkProperties(network.activeNetwork)
         JSONObject()
+            .put("missingLibraries", JSONArray(health.missing))
+            .put("lastCrashTime", health.crashTime)
+            .put("lastExitReason", health.reason)
             .put("operations", OperationReport.snapshot())
             .put("network", link?.let {
                 JSONObject().put("interface", it.interfaceName)

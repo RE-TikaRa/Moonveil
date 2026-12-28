@@ -20,6 +20,7 @@ import com.tikara.moonveil.core.config.MoonveilDatabaseProvider
 import com.tikara.moonveil.core.config.PendingPreferences
 import com.tikara.moonveil.core.config.ScriptDefinition
 import com.tikara.moonveil.core.config.ScriptStage
+import com.tikara.moonveil.core.diagnostics.startupHealth
 import com.tikara.moonveil.core.engine.MihomoRuntime
 import com.tikara.moonveil.core.generator.CoreGeneratorFactory
 import com.tikara.moonveil.core.generator.GenerationContext
@@ -54,6 +55,7 @@ class AndroidIntegrationTest {
 
     @Test
     fun packagedCoresAcceptGeneratedConfigurations() = runBlocking {
+        assertEquals(emptyList<String>(), app.startupHealth().missing)
         val validator = NativeConfigValidator(app)
         for (core in CoreType.entries) {
             val doc = ConfigDocument(name = "Local", targetCore = core,

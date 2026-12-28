@@ -19,11 +19,13 @@ import com.tikara.moonveil.R
 import com.tikara.moonveil.core.config.ConfigDocument
 import com.tikara.moonveil.core.config.ConfigSource
 import com.tikara.moonveil.core.config.PlatformNetworkPolicy
+import com.tikara.moonveil.core.diagnostics.StartupHealth
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.runtime.CoreSession
 import com.tikara.moonveil.core.runtime.RuntimeStatus
 import com.tikara.moonveil.core.runtime.StartRequest
+import com.tikara.moonveil.ui.diagnostics.StartupNotice
 import com.tikara.moonveil.ui.profile.AddProfileSheet
 import com.tikara.moonveil.ui.theme.MoonveilTheme
 import org.junit.Assert.assertEquals
@@ -59,6 +61,29 @@ class HomeInteractionTest {
                 onStop, onReload = {}, onConfigure = {}, onSubscribe = onSubscribe, onImport = onImport,
                 onProxies = {}, onConnections = {})
         }
+    }
+
+    @Test
+    fun startupNoticeOpensDiagnosticsOnlyOnRequest() {
+        var health by mutableStateOf(StartupHealth(emptyList(), null, null))
+        var inspections = 0
+        compose.setContent { MoonveilTheme { StartupNotice(health) { inspections++ } } }
+        val inspect = compose.onNodeWithText(app.getString(R.string.diagnostics_title))
+        inspect.assertDoesNotExist()
+        compose.runOnIdle { health = StartupHealth(emptyList(), 1000L, android.app.ApplicationExitInfo.REASON_ANR) }
+        compose.onNodeWithText(app.getString(R.string.previous_crash)).assertIsDisplayed()
+        inspect.performClick()
+        inspect.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, inspections) }
+    }
+
+    @Test
+    fun missingCoreNoticeCanBeDismissed() {
+        val health = StartupHealth(listOf("libmihomo.so"), null, null)
+        compose.setContent { MoonveilTheme { StartupNotice(health) { error("Unexpected navigation") } } }
+        compose.onNodeWithText("libmihomo.so").assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.profile_editor_close)).performClick()
+        compose.onNodeWithText("libmihomo.so").assertDoesNotExist()
     }
 
     @Test

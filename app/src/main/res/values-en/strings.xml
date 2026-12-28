@@ -218,6 +218,8 @@
     <string name="provider_empty">No managed resources yet.</string>
     <string name="nav_diagnostics">Diagnostics</string>
     <string name="diagnostics_title">Runtime diagnostics</string>
+    <string name="incomplete_apk">Missing core files</string>
+    <string name="previous_crash">Moonveil exited unexpectedly</string>
     <string name="diagnostics_refresh">Generate report</string>
     <string name="diagnostics_export">Export report</string>
     <string name="home_stopped">Disconnected</string>

@@ -14,12 +14,16 @@ class DiagnosticsViewModel(
     val report: StateFlow<String?> = _report
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
+    val busy = MutableStateFlow(false)
 
     fun refresh() {
+        if (busy.value) return
+        busy.value = true
         viewModelScope.launch {
             runCatching { repository.collect() }
                 .onSuccess { _report.value = it; _error.value = null }
                 .onFailure { _error.value = it.message ?: "生成诊断信息失败" }
+            busy.value = false
         }
     }
 

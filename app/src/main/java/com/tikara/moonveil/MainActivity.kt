@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -63,6 +64,8 @@ import androidx.window.core.layout.WindowSizeClass
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.profile.ProfileRepository
 import com.tikara.moonveil.core.config.ConfigDocument
+import com.tikara.moonveil.core.diagnostics.StartupHealth
+import com.tikara.moonveil.core.diagnostics.startupHealth
 import com.tikara.moonveil.ui.profile.subscription
 import com.tikara.moonveil.core.runtime.CoreSessionViewModel
 import com.tikara.moonveil.core.vpn.MoonveilVpnService
@@ -81,6 +84,7 @@ import com.tikara.moonveil.ui.config.ConfigTextEditor
 import com.tikara.moonveil.ui.home.HomeScreen
 import com.tikara.moonveil.ui.profile.AddProfileSheet
 import com.tikara.moonveil.ui.diagnostics.DiagnosticsScreen
+import com.tikara.moonveil.ui.diagnostics.StartupNotice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -200,6 +204,9 @@ private enum class MoonveilDestination(
 @Composable
 private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, action: String?, preferences: AppSettingsViewModel, dismiss: () -> Unit) {
     val context = LocalContext.current
+    val health by produceState<StartupHealth?>(null) {
+        value = withContext(Dispatchers.IO) { context.startupHealth() }
+    }
     var selectedDestination by rememberSaveable { mutableStateOf(MoonveilDestination.Home) }
     val screens = rememberSaveableStateHolder()
     val profiles: ProfileViewModel = viewModel { ProfileViewModel(ProfileRepository(context.applicationContext)) }
@@ -360,6 +367,10 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, acti
                 }
             }
             screens.SaveableStateProvider(current) {
+                if (current == R.string.nav_home) StartupNotice(health) {
+                    tools = R.string.nav_diagnostics
+                    selectedDestination = MoonveilDestination.Tools
+                }
                 when (current) {
                     R.string.nav_home -> HomeScreen(
                         innerPadding = padding,
