@@ -362,7 +362,6 @@ class MoonveilVpnService : VpnService() {
     }
 
     private fun closeSession() {
-        RuntimeLog.stopRecording()
         val session = active
         try {
             stopRuntime()

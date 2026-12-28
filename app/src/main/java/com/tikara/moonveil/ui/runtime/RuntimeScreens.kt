@@ -25,6 +25,7 @@ import com.tikara.moonveil.core.config.RouteCondition
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.pipeline.ConfigGenerationPipeline
 import com.tikara.moonveil.core.runtime.RuntimeLog
+import com.tikara.moonveil.core.runtime.LogRecordingService
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.RuntimeUpdate
 import com.tikara.moonveil.ui.config.RuleEditor
@@ -320,16 +321,12 @@ fun LogsScreen(innerPadding: PaddingValues) {
     RuntimeHeader(title = stringResource(R.string.logs_title), innerPadding = innerPadding, error = error, onRefresh = null) {
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (archive == null) TextButton(enabled = recording != null || status.session != null, onClick = {
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                if (recording == null) RuntimeLog.startRecording(context.cacheDir)
-                                else RuntimeLog.stopRecording()
-                            }
-                        } catch (failure: java.io.IOException) {
-                            error = RuntimeLog.redact(failure.message.orEmpty())
-                        }
+                if (archive == null || recording != null) TextButton(onClick = {
+                    val service = android.content.Intent(context, LogRecordingService::class.java)
+                    try {
+                        if (recording == null) context.startForegroundService(service) else context.stopService(service)
+                    } catch (failure: IllegalStateException) {
+                        error = RuntimeLog.redact(failure.message.orEmpty())
                     }
                 }) { Text(stringResource(if (recording == null) R.string.log_capture else R.string.log_stop_capture)) }
                 if (captures.isNotEmpty()) TextButton(onClick = { showArchives = !showArchives }) {

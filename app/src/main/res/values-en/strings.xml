@@ -351,6 +351,7 @@
     <string name="close_all">Close all connections</string>
     <string name="logs_export">Export filtered logs</string>
     <string name="log_capture">Start recording</string>
+    <string name="log_recording">Recording runtime logs</string>
     <string name="log_stop_capture">Stop recording</string>
     <string name="log_history">Recordings · %1$d</string>
     <string name="log_delete_all">Delete all recordings</string>

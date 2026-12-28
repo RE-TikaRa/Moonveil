@@ -21,6 +21,8 @@ import com.tikara.moonveil.core.config.RouteRule
 import com.tikara.moonveil.core.model.CoreType
 import com.tikara.moonveil.core.profile.moonveilDataStore
 import com.tikara.moonveil.core.runtime.CoreSessionStore
+import com.tikara.moonveil.core.runtime.LogRecordingService
+import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.StartRequest
 import com.tikara.moonveil.core.settings.AppSettingsStore
@@ -78,7 +80,12 @@ class VpnStackTest {
                     RouteRule(name = "Local HTTP", condition = RouteCondition.Port(server.localPort), action = RouteAction.Direct),
                     RouteRule(name = "Block", action = RouteAction.Block))))
             val executor = Executors.newSingleThreadExecutor()
+            val recording = android.content.Intent(app, LogRecordingService::class.java)
+            check(RuntimeLog.recording.value == null)
+            app.startForegroundService(recording)
+            val capture = withTimeout(10000) { requireNotNull(RuntimeLog.recording.first { it != null }) }
             try {
+                RuntimeLog.append("info", "Before connecting https://example.org/private")
                 val stacks = InstrumentationRegistry.getArguments().getString("stacks")?.split(',') ?: listOf("gvisor", "system", "mixed", "mips")
                 for (stack in stacks) {
                     val connectivity = app.getSystemService(ConnectivityManager::class.java)
@@ -123,7 +130,7 @@ class VpnStackTest {
                             client.soTimeout = 5000
                             val input = client.getInputStream().bufferedReader()
                             val request = input.readLine()
-                            com.tikara.moonveil.core.runtime.RuntimeLog.append("debug", "$stack proxy request $request")
+                            RuntimeLog.append("debug", "$stack proxy request $request")
                             check(request.startsWith("CONNECT ") || request.startsWith("GET "))
                             while (!input.readLine().isNullOrEmpty()) {}
                             if (request.startsWith("CONNECT ")) {
@@ -151,6 +158,9 @@ class VpnStackTest {
                 executor.shutdownNow()
                 app.startService(MoonveilVpnService.stopIntent(app))
                 withTimeout(10000) { RuntimeMonitor.status.first { it.session == null } }
+                RuntimeLog.append("info", "After disconnecting")
+                app.stopService(recording)
+                withTimeout(10000) { RuntimeLog.recording.first { it == null } }
                 store.setVpn(previous.dnsHijacking, previous.allowBypass, previous.systemProxy, previous.tunStack)
                 if (last != null) {
                     sessions.save(last)
@@ -159,6 +169,9 @@ class VpnStackTest {
                 repository.delete(document.id)
                 assertEquals(last, sessions.lastRequest.first())
                 assertEquals(resume, sessions.resumeRequest.first())
+                val messages = RuntimeLog.read(capture).map { it.message }
+                check("Before connecting [URL]" in messages && "After disconnecting" in messages)
+                check(capture.delete())
             }
         }
     }

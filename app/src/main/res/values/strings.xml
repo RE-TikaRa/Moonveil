@@ -351,6 +351,7 @@
     <string name="close_all">关闭全部连接</string>
     <string name="logs_export">导出筛选结果</string>
     <string name="log_capture">开始录制</string>
+    <string name="log_recording">正在录制运行日志</string>
     <string name="log_stop_capture">停止录制</string>
     <string name="log_history">录制记录 · %1$d</string>
     <string name="log_delete_all">删除全部录制文件</string>

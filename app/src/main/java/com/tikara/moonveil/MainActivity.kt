@@ -30,6 +30,7 @@ import com.tikara.moonveil.core.access.ControlApp
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.backup.BackupRepository
 import com.tikara.moonveil.core.runtime.RuntimeLog
+import com.tikara.moonveil.core.runtime.LogRecordingService
 import com.tikara.moonveil.core.runtime.RuntimeMonitor
 import com.tikara.moonveil.core.runtime.StartRequest
 import com.tikara.moonveil.core.settings.AppSettingsStore
@@ -180,7 +181,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action != Intent.ACTION_VIEW) {
             val name = when (val request = intent.action) {
                 Intent.ACTION_APPLICATION_PREFERENCES, TileService.ACTION_QS_TILE_PREFERENCES -> Intent.ACTION_APPLICATION_PREFERENCES
-                ACTION_PROXY, ACTION_SUBSCRIPTIONS, ACTION_CONNECTIONS,
+                ACTION_PROXY, ACTION_SUBSCRIPTIONS, ACTION_CONNECTIONS, LogRecordingService.OPEN_LOGS,
                 MoonveilVpnService.ACTION_START, MoonveilVpnService.ACTION_STOP, MoonveilVpnService.ACTION_RELOAD -> request
                 "com.github.metacubex.clash.meta.action.START_CLASH" -> MoonveilVpnService.ACTION_START
                 "com.github.metacubex.clash.meta.action.STOP_CLASH" -> MoonveilVpnService.ACTION_STOP
@@ -247,9 +248,9 @@ private fun MoonveilApp(defaultTun: Boolean, subscription: ConfigDocument?, requ
                 selectedDestination = MoonveilDestination.Config
                 config = R.string.nav_subscriptions
             }
-            ACTION_CONNECTIONS -> {
+            ACTION_CONNECTIONS, LogRecordingService.OPEN_LOGS -> {
                 selectedDestination = MoonveilDestination.Tools
-                tools = R.string.nav_connections
+                tools = if (action == LogRecordingService.OPEN_LOGS) R.string.nav_logs else R.string.nav_connections
             }
             else -> return@LaunchedEffect
         }
