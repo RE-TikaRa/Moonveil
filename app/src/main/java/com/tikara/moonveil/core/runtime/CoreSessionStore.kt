@@ -40,6 +40,7 @@ data class CoreSession(
     val selectors: Map<String, List<String>> = emptyMap(),
     val resourceIds: Set<String> = emptySet(),
     val defaultMode: String = "rule",
+    val providerIdentity: (() -> ByteArray)? = null,
 ) {
     val profileId get() = request.profileId
     val tunEnabled get() = request.tunEnabled

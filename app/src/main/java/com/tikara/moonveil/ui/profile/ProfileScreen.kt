@@ -440,7 +440,7 @@ internal fun AddProfileSheet(
                         }
                         if (identity != null) TextButton(onClick = { identity = null }) { Text(stringResource(R.string.age_clear)) }
                     }
-                    if (identity != null) Text(stringResource(R.string.age_import_info), style = MaterialTheme.typography.bodySmall)
+                    if (identity != null) Text(stringResource(R.string.age_subscription_info), style = MaterialTheme.typography.bodySmall)
                     if (permissionDenied) Text(stringResource(R.string.profile_permission), color = MaterialTheme.colorScheme.error)
                     if (sourceType == ProfileSourceType.Url) {
                         OutlinedTextField(userAgent, { userAgent = it }, modifier = Modifier.fillMaxWidth(),

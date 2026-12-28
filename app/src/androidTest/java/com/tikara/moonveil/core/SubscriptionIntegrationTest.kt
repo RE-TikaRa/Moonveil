@@ -141,10 +141,14 @@ class SubscriptionIntegrationTest {
     @Test
     fun remoteProvidersSurviveAnOfflineStartAndReload() = runBlocking(Dispatchers.IO) {
         val source = files.newFile()
+        val (identity, recipient) = Age.generateKeyPair(false)
+        val key = files.newFile().apply { writeText(identity) }
+        val proxies = "proxies: [{name: Local, type: http, server: 127.0.0.1, port: 8888}]"
+        val encrypted = Age.encrypt(proxies.encodeToByteArray(), recipient.encodeToByteArray())
+        val armor = Base64.getEncoder().encodeToString(encrypted).chunked(64).joinToString("\n")
         val initial = subscriptions.save(ConfigDocument(name = "Offline providers", targetCore = CoreType.Mihomo,
-            source = ConfigSource(source.path)))
+            source = ConfigSource(source.path, identity = Uri.fromFile(key).toString())))
         val pipeline = ConfigGenerationPipeline(app)
-        val runtime = MihomoRuntime(app.cacheDir)
         val cache = configs.providerDirectory(initial.id)
         try {
             ServerSocket(0, 2, InetAddress.getByName("127.0.0.1")).use { server ->
@@ -167,7 +171,7 @@ class SubscriptionIntegrationTest {
                             val headers = generateSequence(input::readLine).takeWhile { it.isNotEmpty() }.toList()
                             val data = if (request.contains("/proxies")) {
                                 assertTrue(headers.any { it.equals("X-Test: offline", true) })
-                                "proxies: [{name: Local, type: http, server: 127.0.0.1, port: 8888}]"
+                                "-----BEGIN AGE ENCRYPTED FILE-----\n$armor\n-----END AGE ENCRYPTED FILE-----\n"
                             } else "payload: ['example.org']"
                             val header = "HTTP/1.1 200 OK\r\nContent-Length: ${data.length}\r\nConnection: close\r\n\r\n"
                             client.getOutputStream().write((header + data).encodeToByteArray())
@@ -180,7 +184,9 @@ class SubscriptionIntegrationTest {
             assertEquals(2, cache.listFiles()?.size)
             repeat(2) {
                 val session = pipeline.generate(StartRequest(initial.id, false), emptyMap())
+                val runtime = MihomoRuntime(app.cacheDir, providerIdentity = session.providerIdentity)
                 try {
+                    assertTrue(!File(session.configurationPath).readText().contains(identity))
                     runtime.start(session.configurationPath)
                     val controller = session.clash()
                     val group = controller.proxyGroups().single { it.name == "Select" }
@@ -193,6 +199,7 @@ class SubscriptionIntegrationTest {
                     pipeline.release(session)
                 }
             }
+            assertTrue(cache.listFiles().orEmpty().all { !it.readText().contains(proxies) })
             assertEquals(source.readText(), configs.raw(requireNotNull(configs.find(initial.id))))
         } finally {
             subscriptions.delete(initial)

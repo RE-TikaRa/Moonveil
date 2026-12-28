@@ -68,7 +68,9 @@ func cstring(value *C.char) string {
 }
 
 //export moonveilStart
-func moonveilStart(storage, configPath, protector *C.char) C.int {
+func moonveilStart(storage, configPath, protector *C.char, identity unsafe.Pointer, size C.int) C.int {
+	key := unsafe.Slice((*byte)(identity), int(size))
+	defer clear(key)
 	if socket := cstring(protector); socket != "" {
 		dialer.DefaultSocketHook = protectSocket(socket)
 		process.DefaultPackageNameResolver = packageResolver(socket)
@@ -97,9 +99,26 @@ func moonveilStart(storage, configPath, protector *C.char) C.int {
 		return 2
 	}
 	resolver.StoreFakePoolState()
-	if err := hub.Parse(content); err != nil {
+	raw, err := config.UnmarshalRawConfig(content)
+	if err != nil {
 		return 3
 	}
+	if len(key) != 0 {
+		if _, err := age.ParseIdentities(bytes.NewReader(key)); err != nil {
+			return 4
+		}
+		secret := string(key)
+		for _, provider := range raw.ProxyProvider {
+			if existing, _ := provider["age-secret-key"].(string); existing == "" {
+				provider["age-secret-key"] = secret
+			}
+		}
+	}
+	cfg, err := config.ParseRawConfig(raw)
+	if err != nil {
+		return 3
+	}
+	hub.ApplyConfig(cfg)
 	return 0
 }
 

@@ -64,7 +64,11 @@ internal class DnsNetworks(private val publish: (String) -> Unit) {
     }
 }
 
-internal class MihomoRuntime(private val storage: File, private val service: android.net.VpnService? = null) : CoreRuntime {
+internal class MihomoRuntime(
+    private val storage: File,
+    private val service: android.net.VpnService? = null,
+    private val providerIdentity: (() -> ByteArray)? = null,
+) : CoreRuntime {
     private val current = MutableStateFlow<CoreState>(CoreState.Stopped)
     override val state = current.asStateFlow()
     private var started = false
@@ -117,9 +121,16 @@ internal class MihomoRuntime(private val storage: File, private val service: and
         return LocalProxy("127.0.0.1", port, socks = false)
     }
 
-    fun applyConfig(configurationPath: String) {
+    fun applyConfig(configurationPath: String, identity: (() -> ByteArray)?) {
         val cache = File(storage, "mihomo").apply { mkdirs() }
-        val result = NativeCore.start(cache.absolutePath, configurationPath, protector?.name.orEmpty())
+        val key = identity?.invoke()
+        val result = try {
+            require(key == null || key.isNotEmpty()) { "age 身份文件为空" }
+            NativeCore.start(cache.absolutePath, configurationPath, protector?.name.orEmpty(), key)
+        } finally {
+            key?.fill(0)
+        }
+        check(result != 4) { "代理集的 age 身份文件无效" }
         check(result == 0) { "Mihomo 加载配置失败 · $result" }
     }
 
@@ -129,7 +140,7 @@ internal class MihomoRuntime(private val storage: File, private val service: and
         try {
             if (tun != null) protector = SocketProtector(requireNotNull(service))
             connectivity?.let(::observeDns)
-            applyConfig(configurationPath)
+            applyConfig(configurationPath, providerIdentity)
             started = true
             if (tun != null) {
                 // sing-tun takes ownership of the descriptor and closes it with the listener.

@@ -39,11 +39,15 @@ JNIEXPORT jbyteArray JNICALL Java_com_tikara_moonveil_core_config_Age_generateKe
 }
 
 JNIEXPORT jint JNICALL Java_com_tikara_moonveil_core_clash_NativeCore_nativeStart(
-    JNIEnv *env, jclass klass, jstring storage, jstring config_path, jstring protector) {
+    JNIEnv *env, jclass klass, jstring storage, jstring config_path, jstring protector, jbyteArray identity) {
+    jsize size = identity ? (*env)->GetArrayLength(env, identity) : 0;
+    jbyte *key = size ? (*env)->GetByteArrayElements(env, identity, NULL) : NULL;
+    if (size && !key) return 4;
     const char *storage_chars = (*env)->GetStringUTFChars(env, storage, 0);
     const char *config_chars = (*env)->GetStringUTFChars(env, config_path, 0);
     const char *protector_chars = (*env)->GetStringUTFChars(env, protector, 0);
-    int result = moonveilStart((char *)storage_chars, (char *)config_chars, (char *)protector_chars);
+    int result = moonveilStart((char *)storage_chars, (char *)config_chars, (char *)protector_chars, key, size);
+    if (key) (*env)->ReleaseByteArrayElements(env, identity, key, JNI_ABORT);
     (*env)->ReleaseStringUTFChars(env, storage, storage_chars);
     (*env)->ReleaseStringUTFChars(env, config_path, config_chars);
     (*env)->ReleaseStringUTFChars(env, protector, protector_chars);

@@ -7,6 +7,7 @@ import android.system.OsConstants
 import android.system.StructPollfd
 import com.tikara.moonveil.core.model.CoreState
 import com.tikara.moonveil.core.model.CoreType
+import com.tikara.moonveil.core.runtime.CoreSession
 import com.tikara.moonveil.core.runtime.RuntimeLog
 import com.tikara.moonveil.core.xray.XrayCommandController
 import java.io.File
@@ -18,8 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class CoreRuntimeFactory(private val service: VpnService) {
-    fun create(type: CoreType): CoreRuntime = when (type) {
-        CoreType.Mihomo -> MihomoRuntime(service.noBackupFilesDir, service)
+    fun create(session: CoreSession): CoreRuntime = when (session.coreType) {
+        CoreType.Mihomo -> MihomoRuntime(service.noBackupFilesDir, service, session.providerIdentity)
         CoreType.Xray -> XrayRuntime(File(service.applicationInfo.nativeLibraryDir))
         CoreType.SingBox -> SingBoxLibboxRuntime(service)
     }

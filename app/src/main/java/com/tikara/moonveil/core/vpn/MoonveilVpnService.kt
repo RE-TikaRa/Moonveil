@@ -249,7 +249,7 @@ class MoonveilVpnService : VpnService() {
             if (engine is MihomoRuntime && previous != null && previous.canReload(candidate)) {
                 report.stage = "reload"
                 stopMonitoring()
-                engine.applyConfig(candidate.configurationPath)
+                engine.applyConfig(candidate.configurationPath, candidate.providerIdentity)
                 monitor(engine, candidate, selections, RuntimeMonitor.status.value.startedAt)
             } else {
                 report.stage = "stopPrevious"
@@ -281,7 +281,7 @@ class MoonveilVpnService : VpnService() {
     }
 
     private suspend fun startRuntime(session: CoreSession, selections: Map<String, String>) {
-        val engine = CoreRuntimeFactory(this).create(session.coreType)
+        val engine = CoreRuntimeFactory(this).create(session)
         runtime = engine
         if (session.tunEnabled) tunnel = establishTun(session, engine)
         engine.start(session.configurationPath, tunnel)

@@ -2,6 +2,7 @@ package com.tikara.moonveil.core.pipeline
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.net.toUri
 import com.tikara.moonveil.R
 import com.tikara.moonveil.core.access.AccessMode
 import com.tikara.moonveil.core.access.AppAccessSettings
@@ -272,10 +273,12 @@ class ConfigGenerationPipeline(context: Context) {
         }
         val address = if (core == CoreType.Mihomo) config.getString("external-controller").controllerClientAddress() else context.controllerAddress
         val secret = if (core == CoreType.Mihomo) config.getString("secret") else context.controllerSecret
+        val identity = document.source?.identity?.takeIf { core == CoreType.Mihomo && config.has("proxy-providers") }
         val session = CoreSession(StartRequest(original.id, tun), file.absolutePath, core, document.revision,
             document.name, effective, address, secret, labels, localProxies(config, core),
             outboundIds = document.outbounds.associate { it.tag(core) to it.id }, selectors = selectors,
-            resourceIds = context.resourceFiles.keys, defaultMode = config.optString("mode", "rule"))
+            resourceIds = context.resourceFiles.keys, defaultMode = config.optString("mode", "rule"),
+            providerIdentity = identity?.let { uri -> { repository.openFile(uri.toUri()).use { it.readBytes() } } })
         Artifact(session, context.resourceFiles)
     }
 
