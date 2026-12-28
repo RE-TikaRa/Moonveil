@@ -124,14 +124,13 @@ internal fun SubscriptionImport(onResult: (ConfigDocument) -> Unit) {
         }.distinctBy { it.second.component }
     }
     if (scanning) {
-        SubscriptionScanner(onError = {
+        SubscriptionScanner(onDismiss = { scanning = false }, onError = {
             scanning = false
             cameraError = R.string.qr_camera_error
         }) { text ->
             scanning = false
             accept(text.trim().toUri().subscription())
         }
-        TextButton(onClick = { scanning = false }) { Text(stringResource(R.string.profile_cancel)) }
         return
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
