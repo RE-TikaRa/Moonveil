@@ -70,8 +70,6 @@ Mihomo 随包提供两种 GeoIP 数据库、GeoSite、ASN 和 BundleMRS。配置
 
 [产品目标](docs/GOALS.md) · [系统架构](docs/ARCHITECTURE.md) · [详细设计](docs/design/README.md) · [架构决策](docs/decisions/README.md) · [界面规范](docs/UI_GUIDELINES.md)
 
-项目使用 Serena 管理 Kotlin、YAML、JSON 和 Markdown 语言服务。项目记忆的引用可在根目录通过 `serena memories check` 检查。
-
 ## 许可与协议
 
 [LICENSE](LICENSE) · [NOTICE](NOTICE) · [第三方组件](THIRD_PARTY_LICENSES.md) · [用户许可](EULA.md) · [服务条款](TERMS.md) · [免责声明](DISCLAIMER.md)
