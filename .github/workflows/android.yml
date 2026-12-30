@@ -2,9 +2,12 @@ name: Android APK
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -35,3 +38,14 @@ jobs:
           path: app/build/outputs/apk/debug/app-x86_64-debug.apk
           archive: false
           if-no-files-found: error
+
+      - name: Publish tagged release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          git log -1 --format=%B $env:GITHUB_SHA | Set-Content -Path $notesPath
+          $assets = Get-ChildItem app/build/outputs/apk/debug/*.apk | ForEach-Object { $_.FullName }
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title $tag --notes-file $notesPath $assets
